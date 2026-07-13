@@ -33,7 +33,7 @@ typedef enum
     ANGLE_AND_SPEED_LOOP = 0b0110,
     ALL_THREE_LOOP = 0b0111,
 } Closeloop_Type_e;
-/* */
+
 typedef enum
 {
     FEEDFORWARD_NONE = 0b00,
@@ -62,7 +62,6 @@ typedef enum
     FEEDBACK_DIRECTION_NORMAL = 0,
     FEEDBACK_DIRECTION_REVERSE = 1
 } Feedback_Reverse_Flag_e;
-/*电机工作类型*/
 typedef enum
 {
     MOTOR_STOP = 0,
@@ -74,7 +73,7 @@ typedef struct
 {
     Closeloop_Type_e outer_loop_type;              // 最外层的闭环,未设置时默认为最高级的闭环
     Closeloop_Type_e close_loop_type;              // 使用几个闭环(串级)
-    Motor_Reverse_Flag_e motor_reverse_flag;       // 是否反转 
+    Motor_Reverse_Flag_e motor_reverse_flag;       // 是否反转
     Feedback_Reverse_Flag_e feedback_reverse_flag; // 反馈是否反向
     Feedback_Source_e angle_feedback_source;       // 角度反馈类型
     Feedback_Source_e speed_feedback_source;       // 速度反馈类型

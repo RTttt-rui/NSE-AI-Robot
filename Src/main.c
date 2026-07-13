@@ -36,7 +36,10 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "robot.h"
+//#include "bsp_init.h"
 #include "bsp_log.h"
+// #include "dji_motor.h"
+// #include "remote_control.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,6 +49,34 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+// int16_t speed_ref;
+// Motor_Init_Config_s config = {
+//   .motor_type = M3508,  // 要注册的电机为3508电机
+//   .can_init_config = {.can_handle = &hcan1, // 挂载在CAN1
+//        .tx_id = 1},          // C620每隔一段时间闪动1次,设置为1
+//   // 采用电机编码器角度与速度反馈,启用速度环和电流环,不反转,最外层闭环为速度环
+//         .controller_setting_init_config = {.angle_feedback_source = MOTOR_FEED, 
+             
+//             .outer_loop_type = SPEED_LOOP,
+//             .close_loop_type = SPEED_LOOP | CURRENT_LOOP, 
+//              .speed_feedback_source = MOTOR_FEED, 
+//              .motor_reverse_flag = MOTOR_DIRECTION_NORMAL},
+//      // 电流环和速度环PID参数的设置,不采用计算优化则不需要传入Improve参数
+//         // 不使用其他数据来源(如IMU),不需要传入反馈数据变量指针
+//   .controller_param_init_config = {.current_PID = {.Improve = 0,
+//                                                          .Kp = 1,
+//                                                          .Ki = 0,
+//                                                          .Kd = 0,
+//                                                          .DeadBand = 0,
+//                                                          .MaxOut = 4000},
+//            .speed_PID = {.Improve = 0,
+//                                                        .Kp = 1,
+//                                                        .Ki = 0,
+//                                                        .Kd = 0,
+//                                                        .DeadBand = 0,
+//                                                        .MaxOut = 4000}}};
+// DJIMotorInstance *djimotor;
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -78,7 +109,7 @@ void MX_FREERTOS_Init(void);
 int main(void)
 {
   /* USER CODE BEGIN 1 */
-
+  // HAL_Delay(10); // 延时1秒,等待上电稳定,避免上电瞬间的干扰导致初始化失败 
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -121,7 +152,15 @@ int main(void)
   MX_DAC_Init();
   /* USER CODE BEGIN 2 */
 	RobotInit(); // 唯一的初始化函数
+  // BSPInit();
+  // RC_ctrl_t *rc_ctrl=RemoteControlInit(&huart3);
+  
+
   LOGINFO("[main] SystemInit() and RobotInit() done");
+
+  
+
+  // djimotor = DJIMotorInit(&config);// 设置好参数后进行初始化并保留返回的指针
   /* USER CODE END 2 */
 
   /* Call init function for freertos objects (in freertos.c) */
@@ -136,7 +175,24 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
+    // speed_ref = rc_ctrl->rc.rocker_l1; // 以左摇杆竖直方向作为速度参考
+    // DJIMotorSetRef(djimotor, speed_ref*10);
+    // DJIMotorControl();
 
+    // static uint32_t last_log_tick = 0;  
+
+    // if (HAL_GetTick() - last_log_tick >= 10)
+    // {
+    //       last_log_tick = HAL_GetTick();
+
+    //       float speed_rpm = djimotor->measure.speed_aps ;
+    //       char speed_str[16];
+    //       Float2Str(speed_str, speed_rpm);
+    //       LOGINFO("[main] speed_rpm:%s", speed_str);
+    //       LOGINFO("[main] speed_ref:%d", speed_ref);
+    // }
+
+    // HAL_Delay(1);
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */

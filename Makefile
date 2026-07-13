@@ -115,6 +115,7 @@ bsp/iic/bsp_iic.c \
 bsp/can/bsp_can.c \
 bsp/usart/bsp_usart.c \
 bsp/usb/bsp_usb.c \
+bsp/bsp_init.c \
 bsp/log/bsp_log.c \
 bsp/flash/bsp_flash.c \
 bsp/bsp_tools.c \
@@ -207,7 +208,7 @@ C_DEFS =  \
 -DUSE_HAL_DRIVER \
 -DSTM32F407xx \
 -DARM_MATH_CM4 \
--DDISABLE_LOG_SYSTEM 
+-DDISABLE_LOG_SYSTEM=0 
 
 # AS includes
 AS_INCLUDES =  \
