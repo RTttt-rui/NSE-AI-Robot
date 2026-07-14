@@ -16,6 +16,10 @@
 // 私有宏,自动将编码器转换成角度值
 #define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
+#define RC_ROCKER_VALUE_MAX 660.0f
+#define GIMBAL_YAW_ABS_RANGE 180.0f     // 左摇杆水平打满对应归中点左右各180度,覆盖单圈
+#define GIMBAL_PITCH_ABS_MIN_ANGLE -20.0f
+#define GIMBAL_PITCH_ABS_MAX_ANGLE 20.0f
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
 #ifdef GIMBAL_BOARD // 对双板的兼容,条件编译
@@ -48,6 +52,41 @@ static Robot_Status_e robot_state; // 机器人整体工作状态
 
 BMI088Instance *bmi088_test; // 云台IMU
 BMI088_Data_t bmi088_data;
+
+static float LimitFloat(float value, float min, float max)
+{
+    if (value < min)
+        return min;
+    if (value > max)
+        return max;
+    return value;
+}
+
+static float LoopAngle360(float angle)
+{
+    while (angle >= 360.0f)
+        angle -= 360.0f;
+    while (angle < 0.0f)
+        angle += 360.0f;
+    return angle;
+}
+
+static float AngleDiff180(float target, float measure)
+{
+    float diff = target - measure;
+    while (diff > 180.0f)
+        diff -= 360.0f;
+    while (diff < -180.0f)
+        diff += 360.0f;
+    return diff;
+}
+
+static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
+{
+    float ratio = LimitFloat((float)channel / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
+    return min_angle + (ratio + 1.0f) * 0.5f * (max_angle - min_angle);
+}
+
 void RobotCMDInit()
 {
     // BMI088_Init_Config_s bmi088_config = {
@@ -173,9 +212,16 @@ static void RemoteControlSet()
     }
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
     if (switch_is_down(rc_data[TEMP].rc.switch_left) || vision_recv_data->target_state == NO_TARGET)
-    { // 按照摇杆的输出大小进行角度增量,增益系数需调整
-        gimbal_cmd_send.yaw += 0.005f * (float)rc_data[TEMP].rc.rocker_l_;
-        gimbal_cmd_send.pitch += 0.001f * (float)rc_data[TEMP].rc.rocker_l1;
+    { // 左摇杆绝对角度控制: 通道值直接映射到云台目标角度
+        float yaw_single_ref = YAW_ALIGN_ANGLE +
+                               GIMBAL_YAW_ABS_RANGE * LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
+        yaw_single_ref = LoopAngle360(yaw_single_ref);
+
+        gimbal_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle +
+                              AngleDiff180(yaw_single_ref, gimbal_fetch_data.yaw_motor_single_round_angle);
+        gimbal_cmd_send.pitch = RCChannelToAngle(rc_data[TEMP].rc.rocker_l1,
+                                                 GIMBAL_PITCH_ABS_MIN_ANGLE,
+                                                 GIMBAL_PITCH_ABS_MAX_ANGLE);
     }
     // 云台软件限位
 
