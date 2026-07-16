@@ -32,6 +32,11 @@ void VisionSetAltitude(float yaw, float pitch, float roll)
     send_data.roll = roll;
 }
 
+uint8_t VisionIsOnline()
+{
+    return DaemonIsOnline(vision_daemon_instance);
+}
+
 /**
  * @brief 离线回调函数,将在daemon.c中被daemon task调用
  * @attention 由于HAL库的设计问题,串口开启DMA接收之后同时发送有概率出现__HAL_LOCK()导致的死锁,使得无法

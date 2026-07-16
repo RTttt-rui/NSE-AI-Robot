@@ -111,4 +111,11 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
  */
 void VisionSetAltitude(float yaw, float pitch, float roll);
 
+/**
+ * @brief 查询视觉通信是否在线(由 daemon 判断),离线时上层应回退到非视觉控制
+ *
+ * @return 1 在线, 0 离线
+ */
+uint8_t VisionIsOnline();
+
 #endif // !MASTER_PROCESS_H

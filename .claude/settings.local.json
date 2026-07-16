@@ -1,7 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Bash(xargs grep -l \"uxTopUsedPriority\")"
+      "Bash(xargs grep -l \"uxTopUsedPriority\")",
+      "Bash(xargs grep -l \"Vision_Recv_s\")",
+      "Bash(mingw32-make -j8)",
+      "Bash(mingw32-make)"
     ]
   }
 }

@@ -5,10 +5,15 @@
 #include "message_center.h"
 #include "general_def.h"
 #include "bmi088.h"
-
+#include "bsp_log.h"
+#include "arm_math.h"
 
 static attitude_t *gimba_IMU_data; // 云台IMU数据
 static DJIMotorInstance *yaw_motor, *pitch_motor;
+
+static float pitch_gravity_comp = 0.0f; // pitch 重力补偿前馈量,每周期由 GimbalPitchGravityComp 更新
+static float pitch_angle_feed = 0.0f;   // pitch 角度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
+static float pitch_speed_feed = 0.0f;   // pitch 角速度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
 
 static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd)
 static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
@@ -16,6 +21,21 @@ static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
 
 // static BMI088Instance *bmi088; // 云台IMU
+
+/**
+ * @brief pitch 重力补偿前馈,由 COD 哨兵自瞄的 Compensation 移植
+ *        公式 t = m*g*r*cos(theta+phi),theta 为当前 pitch 角,phi 为水平零位偏置
+ *        标定前 GIMBAL_WEIGHT 等为 0,等效关闭;标定后填入实测值
+ *        结果写入 pitch_gravity_comp,经 current_feedforward_ptr 注入 pitch 电机电流前馈通道
+ *
+ */
+static void GimbalPitchGravityComp()
+{
+    // pitch 角度转弧度,IMU 反馈单位为度
+    float pitch_rad = gimba_IMU_data->Pitch * 0.01745329f;
+    pitch_gravity_comp = GIMBAL_WEIGHT * 9.8f * GIMBAL_MOMENT_ARM * arm_cos_f32(GIMBAL_OFFSET_ANGLE + pitch_rad);
+}
+
 void GimbalInit()
 {   
     gimba_IMU_data = INS_Init(); // IMU先初始化,获取姿态数据指针赋给yaw电机的其他数据来源
@@ -42,7 +62,7 @@ void GimbalInit()
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 3000,
-                .MaxOut = 20000,
+                .MaxOut = GIMBAL_YAW_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
             },
             .other_angle_feedback_ptr = &gimba_IMU_data->YawTotalAngle,
             // 还需要增加角速度额外反馈指针,注意方向,ins_task.md中有c板的bodyframe坐标系说明
@@ -59,7 +79,7 @@ void GimbalInit()
     // PITCH
     Motor_Init_Config_s pitch_config = {
         .can_init_config = {
-            .can_handle = &hcan2,
+            .can_handle = &hcan1,
             .tx_id = 2,
         },
         .controller_param_init_config = {
@@ -73,15 +93,17 @@ void GimbalInit()
             },
             .speed_PID = {
                 .Kp = 50,  // 50
-                .Ki = 350, // 350
+                .Ki = 0, // 350
                 .Kd = 0,   // 0
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 2500,
-                .MaxOut = 20000,
+                .MaxOut = GIMBAL_PITCH_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
             },
-            .other_angle_feedback_ptr = &gimba_IMU_data->Pitch,
-            // 还需要增加角速度额外反馈指针,注意方向,ins_task.md中有c板的bodyframe坐标系说明
-            .other_speed_feedback_ptr = (&gimba_IMU_data->Gyro[0]),
+            // pitch 角度/角速度反馈均走镜像,乘 GYRO2GIMBAL_DIR_PITCH 统一修正方向(向上为正)
+            .other_angle_feedback_ptr = &pitch_angle_feed,
+            .other_speed_feedback_ptr = &pitch_speed_feed,
+            // 重力补偿电流前馈,由 GimbalPitchGravityComp 每周期更新 pitch_gravity_comp
+            .current_feedforward_ptr = &pitch_gravity_comp,
         },
         .controller_setting_init_config = {
             .angle_feedback_source = OTHER_FEED,
@@ -89,6 +111,7 @@ void GimbalInit()
             .outer_loop_type = ANGLE_LOOP,
             .close_loop_type = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
+            .feedforward_flag = CURRENT_FEEDFORWARD, // 启用电流前馈通道(重力补偿)
         },
         .motor_type = GM6020,
     };
@@ -106,6 +129,13 @@ void GimbalTask()
     // 获取云台控制数据
     // 后续增加未收到数据的处理
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
+
+    // 更新 pitch 重力补偿前馈量,供 pitch 电机电流前馈通道使用
+    GimbalPitchGravityComp();
+    // 更新 pitch 角度/角速度反馈镜像(乘方向系数),供 pitch 电机串级环使用
+    // Pitch/Gyro[1] 均为"向上为负",乘 -1 后回到"向上为正"的机械系,内外环同为负反馈
+    pitch_angle_feed = gimba_IMU_data->Pitch * GYRO2GIMBAL_DIR_PITCH;
+    pitch_speed_feed = gimba_IMU_data->Gyro[1] * GYRO2GIMBAL_DIR_PITCH;
 
     // @todo:现在已不再需要电机反馈,实际上可以始终使用IMU的姿态数据来作为云台的反馈,yaw电机的offset只是用来跟随底盘
     // 根据控制模式进行电机反馈切换和过渡,视觉模式在robot_cmd模块就已经设置好,gimbal只看yaw_ref和pitch_ref
@@ -138,13 +168,20 @@ void GimbalTask()
         DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处理好多圈和单圈
         DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
         break;
+    // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算(有目标跟随,无目标扫描)
+    case GIMBAL_VISION_MODE:
+        DJIMotorEnable(yaw_motor);
+        DJIMotorEnable(pitch_motor);
+        DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+        DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+        DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
+        DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
+        DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw);
+        DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch); // pitch 重力补偿由电流前馈通道注入
+        break;
     default:
         break;
     }
-
-    // 在合适的地方添加pitch重力补偿前馈力矩
-    // 根据IMU姿态/pitch电机角度反馈计算出当前配重下的重力矩
-    // ...
 
     // 设置反馈数据,主要是imu和yaw的ecd
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;
