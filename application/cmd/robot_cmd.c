@@ -263,13 +263,20 @@ static void RemoteControlSet()
     // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
     if (switch_is_down(rc_data[TEMP].rc.switch_left) || vision_recv_data->target_state == NO_TARGET)
-    { // 左摇杆绝对角度控制: 通道值直接映射到云台目标角度
-        float yaw_single_ref = YAW_ALIGN_ANGLE +
-                               GIMBAL_YAW_ABS_RANGE * LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
-        yaw_single_ref = LoopAngle360(yaw_single_ref);
+    { // 左摇杆绝对角度控制: 以初始化时IMU陀螺仪角度为零点,通道值直接映射到云台目标角度
+        static uint8_t yaw_imu_zero_inited = 0;
+        static float yaw_imu_zero;
 
-        gimbal_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle +
-                              AngleDiff180(yaw_single_ref, gimbal_fetch_data.yaw_motor_single_round_angle);
+        if (!yaw_imu_zero_inited)
+        {
+            yaw_imu_zero = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+            yaw_imu_zero_inited = 1;
+        }
+
+        float yaw_target = yaw_imu_zero +
+                           GIMBAL_YAW_ABS_RANGE * LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
+
+        gimbal_cmd_send.yaw = yaw_target;
         gimbal_cmd_send.pitch = RCChannelToAngle(rc_data[TEMP].rc.rocker_l1,
                                                  GIMBAL_PITCH_ABS_MIN_ANGLE,
                                                  GIMBAL_PITCH_ABS_MAX_ANGLE);
