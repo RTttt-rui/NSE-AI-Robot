@@ -32,7 +32,7 @@ static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
 static void GimbalPitchGravityComp()
 {
     // pitch 角度转弧度,IMU 反馈单位为度
-    float pitch_rad = gimba_IMU_data->Pitch * 0.01745329f;
+    float pitch_rad = gimba_IMU_data->Roll * 0.01745329f;
     pitch_gravity_comp = GIMBAL_WEIGHT * 9.8f * GIMBAL_MOMENT_ARM * arm_cos_f32(GIMBAL_OFFSET_ANGLE + pitch_rad);
 }
 
@@ -134,7 +134,7 @@ void GimbalTask()
     GimbalPitchGravityComp();
     // 更新 pitch 角度/角速度反馈镜像(乘方向系数),供 pitch 电机串级环使用
     // Pitch/Gyro[1] 均为"向上为负",乘 -1 后回到"向上为正"的机械系,内外环同为负反馈
-    pitch_angle_feed = gimba_IMU_data->Pitch * GYRO2GIMBAL_DIR_PITCH;
+    pitch_angle_feed = gimba_IMU_data->Roll * GYRO2GIMBAL_DIR_PITCH;
     pitch_speed_feed = gimba_IMU_data->Gyro[1] * GYRO2GIMBAL_DIR_PITCH;
 
     // @todo:现在已不再需要电机反馈,实际上可以始终使用IMU的姿态数据来作为云台的反馈,yaw电机的offset只是用来跟随底盘
