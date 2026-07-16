@@ -18,8 +18,7 @@
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
 #define RC_ROCKER_VALUE_MAX 660.0f
 #define GIMBAL_YAW_ABS_RANGE 180.0f     // 左摇杆水平打满对应归中点左右各180度,覆盖单圈
-#define GIMBAL_PITCH_ABS_MIN_ANGLE -20.0f
-#define GIMBAL_PITCH_ABS_MAX_ANGLE 20.0f
+// GIMBAL_PITCH_ABS_MIN/MAX_ANGLE 已移至 robot_def.h,与其他视觉自瞄参数集中管理
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
 #ifdef GIMBAL_BOARD // 对双板的兼容,条件编译
@@ -85,6 +84,62 @@ static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
 {
     float ratio = LimitFloat((float)channel / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
     return min_angle + (ratio + 1.0f) * 0.5f * (max_angle - min_angle);
+}
+
+/**
+ * @brief 视觉自瞄目标解算,由 COD 哨兵自瞄的 Gimbal_Target_Update(Vision+Auto) 移植
+ *        有目标且视觉在线:用视觉给定 yaw/pitch 作为参考;否则 pitch 在限位内往复扫描(哨兵搜索)
+ *        本函数只生成 gimbal_cmd_send.yaw/pitch 与模式,具体电机控制由 gimbal 应用执行
+ * @note  视觉 yaw 为瞬时误差(target-current),ref = 当前yaw + 误差,云台趋近目标时误差收敛到0
+ *        若出现 yaw 持续自转(runaway),通常是符号反了,把 robot_def.h 的 VISION_YAW_DIR 改为 -1
+ *
+ */
+static void VisionAutoAimSet()
+{
+    static float scan_pitch = 0.0f; // 扫描累积的 pitch 目标(度)
+    static int8_t scan_dir = 1;     // 扫描方向,1 上 / -1 下
+
+    gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
+
+    // 仅在视觉在线且抓到目标时跟踪,否则回退到哨兵扫描(避免离线/坏帧导致自转)
+    if (vision_recv_data->target_state != NO_TARGET && VisionIsOnline())
+    {
+        // 视觉 yaw 误差:加方向、限幅、死区,防正反馈自转与坏帧剧烈转动
+        float vis_yaw = vision_recv_data->yaw * VISION_YAW_DIR;
+        if (vis_yaw > VISION_YAW_ERR_MAX)
+            vis_yaw = VISION_YAW_ERR_MAX;
+        else if (vis_yaw < -VISION_YAW_ERR_MAX)
+            vis_yaw = -VISION_YAW_ERR_MAX;
+        if (vis_yaw > -VISION_YAW_DEADBAND && vis_yaw < VISION_YAW_DEADBAND)
+            vis_yaw = 0.0f;
+        // ref = 当前 yaw + 误差,误差随云台趋近目标收敛到0,不会持续自转
+        gimbal_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle + vis_yaw;
+        // 视觉 pitch 作为绝对目标角(COD 同款),软件限位见函数末尾
+        gimbal_cmd_send.pitch = vision_recv_data->pitch;
+        // 复位扫描基准,使丢失目标后从当前位置继续扫描
+        scan_pitch = gimbal_fetch_data.gimbal_imu_data.Pitch;
+    }
+    else
+    {
+        // 无目标/视觉离线:哨兵自瞄扫描,pitch 在限位间往复,直到视觉再次抓到目标
+        scan_pitch += scan_dir * VISION_SCAN_PITCH_STEP;
+        if (scan_pitch >= VISION_SCAN_PITCH_MAX)
+        {
+            scan_pitch = VISION_SCAN_PITCH_MAX;
+            scan_dir = -1;
+        }
+        else if (scan_pitch <= VISION_SCAN_PITCH_MIN)
+        {
+            scan_pitch = VISION_SCAN_PITCH_MIN;
+            scan_dir = 1;
+        }
+        gimbal_cmd_send.pitch = scan_pitch;
+        // 无目标时 yaw 保持当前指向,不旋转
+        gimbal_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+    }
+
+    // pitch 软件限位,防止超出机械行程
+    gimbal_cmd_send.pitch = LimitFloat(gimbal_cmd_send.pitch, GIMBAL_PITCH_ABS_MIN_ANGLE, GIMBAL_PITCH_ABS_MAX_ANGLE);
 }
 
 void RobotCMDInit()
@@ -205,11 +260,7 @@ static void RemoteControlSet()
     }
 
     // 云台参数,确定云台控制数据
-    if (switch_is_mid(rc_data[TEMP].rc.switch_left)) // 左侧开关状态为[中],视觉模式
-    {
-        // 待添加,视觉会发来和目标的误差,同样将其转化为total angle的增量进行控制
-        // ...
-    }
+    // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
     if (switch_is_down(rc_data[TEMP].rc.switch_left) || vision_recv_data->target_state == NO_TARGET)
     { // 左摇杆绝对角度控制: 通道值直接映射到云台目标角度
@@ -380,16 +431,24 @@ void RobotCMDTask()
     // 纯底盘调试：没有云台反馈时，底盘坐标系和遥控坐标系直接对齐
     // chassis_cmd_send.offset_angle = 0.0f;
     CalcOffsetAngle();
-    // 根据遥控器左侧开关,确定当前使用的控制模式为遥控器调试还是键鼠
+    // 根据遥控器左侧开关,确定当前使用的控制模式为遥控器调试/键鼠/视觉自瞄
     if (switch_is_down(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[下],遥控器控制
         RemoteControlSet();
     else if (switch_is_up(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[上],键盘控制
         MouseKeySet();
+    else if (switch_is_mid(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[中],视觉自瞄
+        VisionAutoAimSet();
 
     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
 
-    // 设置视觉发送数据,还需增加加速度和角速度数据
-    // VisionSetFlag(chassis_fetch_data.enemy_color,,chassis_fetch_data.bullet_speed)
+    // 设置视觉发送数据,将云台 IMU 姿态与敌方颜色/弹速发给小电脑(对应 COD 的 MiniPC_Task 发送)
+    // 注意:发给小电脑的 yaw 用单圈有界 Yaw(对应 COD 的 INS_Info.Yaw_Angle),不能用多圈 YawTotalAngle,
+    // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
+    VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
+                      gimbal_fetch_data.gimbal_imu_data.Pitch,
+                      gimbal_fetch_data.gimbal_imu_data.Roll);
+    VisionSetFlag(chassis_fetch_data.enemy_color, VISION_MODE_AIM, chassis_fetch_data.bullet_speed);
+    VisionSend();
 
     // 推送消息,双板通信,视觉通信等
     // 其他应用所需的控制数据在remotecontrolsetmode和mousekeysetmode中完成设置

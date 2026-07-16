@@ -31,6 +31,28 @@
 #define PITCH_HORIZON_ECD 3412      // 云台处于水平位置时编码器值,若对云台有机械改动需要修改
 #define PITCH_MAX_ANGLE 0           // 云台竖直方向最大角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 #define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
+
+/* 视觉自瞄参数,由 COD 哨兵自瞄移植而来,需按实际机器人标定 */
+#define GIMBAL_PITCH_ABS_MIN_ANGLE -10.0f // pitch 软件限位下限(度),对应 COD 的 -23
+#define GIMBAL_PITCH_ABS_MAX_ANGLE 10.0f  // pitch 软件限位上限(度),对应 COD 的 18
+#define VISION_SCAN_PITCH_MIN GIMBAL_PITCH_ABS_MIN_ANGLE // 哨兵自瞄扫描下限(度)
+#define VISION_SCAN_PITCH_MAX GIMBAL_PITCH_ABS_MAX_ANGLE // 哨兵自瞄扫描上限(度)
+#define VISION_SCAN_PITCH_STEP 0.05f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关
+
+/* 视觉跟踪参数:小电脑回传的 yaw 误差符号与限幅,用于消除自转/正反馈 */
+#define VISION_YAW_DIR 1.0f       // 视觉 yaw 误差方向,若云台反向 runaway 自转则改为 -1.0f
+#define VISION_YAW_ERR_MAX 30.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
+#define VISION_YAW_DEADBAND 0.5f  // 视觉 yaw 误差死区(度),防抖动
+
+/* pitch 重力补偿前馈物理参数,对应 COD 的 Gimbal_Weight/Moment_Arm/Offset_Angle
+ * 标定前置 0 即等效关闭重力补偿,标定后填入实测值 */
+#define GIMBAL_WEIGHT 0.0f              // 云台+枪管折算质量 kg
+#define GIMBAL_MOMENT_ARM 0.0f          // 重力作用力臂 m
+#define GIMBAL_OFFSET_ANGLE 0.0f        // pitch 水平零位偏置角 rad
+
+/* 力矩限幅:内环 speed_PID.MaxOut 即最终电流(力矩)上限,3D 打印小云台务必取小值实测 */
+#define GIMBAL_PITCH_TORQUE_LIMIT 3000.0f // pitch 内环电流上限
+#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环电流上限
 // 发射参数
 #define ONE_BULLET_DELTA_ANGLE 36    // 发射一发弹丸拨盘转动的距离,由机械设计图纸给出
 #define REDUCTION_RATIO_LOADER 36.0f // 2006拨盘电机的减速比,英雄需要修改为3508的19.0f
@@ -44,7 +66,7 @@
 #define REDUCTION_RATIO_WHEEL 19.0f // 电机减速比,因为编码器量测的是转子的速度而不是输出轴的速度故需进行转换
 
 #define GYRO2GIMBAL_DIR_YAW 1   // 陀螺仪数据相较于云台的yaw的方向,1为相同,-1为相反
-#define GYRO2GIMBAL_DIR_PITCH 1 // 陀螺仪数据相较于云台的pitch的方向,1为相同,-1为相反
+#define GYRO2GIMBAL_DIR_PITCH -1 // 陀螺仪数据相较于云台的pitch的方向,1为相同,-1为相反; pitch 内环跑飞则翻转此值
 #define GYRO2GIMBAL_DIR_ROLL 1  // 陀螺仪数据相较于云台的roll的方向,1为相同,-1为相反
 
 // 检查是否出现主控板定义冲突,只允许一个开发板定义存在,否则编译会自动报错
@@ -94,6 +116,7 @@ typedef enum
     GIMBAL_ZERO_FORCE = 0, // 电流零输入
     GIMBAL_FREE_MODE,      // 云台自由运动模式,即与底盘分离(底盘此时应为NO_FOLLOW)反馈值为电机total_angle;似乎可以改为全部用IMU数据?
     GIMBAL_GYRO_MODE,      // 云台陀螺仪反馈模式,反馈值为陀螺仪pitch,total_yaw_angle,底盘可以为小陀螺和跟随模式
+    GIMBAL_VISION_MODE,    // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算
 } gimbal_mode_e;
 
 // 发射模式设置
