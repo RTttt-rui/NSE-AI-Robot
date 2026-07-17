@@ -124,6 +124,7 @@ modules/algorithm/kalman_filter.c \
 modules/algorithm/QuaternionEKF.c \
 modules/algorithm/crc8.c \
 modules/algorithm/crc16.c \
+modules/algorithm/vision_crc.c \
 modules/algorithm/user_lib.c \
 modules/bluetooth/HC05.c \
 modules/BMI088/bmi088.c \

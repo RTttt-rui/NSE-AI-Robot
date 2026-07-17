@@ -4,7 +4,12 @@
       "Bash(xargs grep -l \"uxTopUsedPriority\")",
       "Bash(xargs grep -l \"Vision_Recv_s\")",
       "Bash(mingw32-make -j8)",
-      "Bash(mingw32-make)"
+      "Bash(mingw32-make)",
+      "Bash(git count-objects *)",
+      "Bash(git rev-list *)",
+      "Bash(git cat-file *)",
+      "Bash(awk '/^blob/ {print $2, $3}')",
+      "Bash(git config *)"
     ]
   }
 }

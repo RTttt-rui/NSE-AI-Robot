@@ -12,12 +12,14 @@
 // bsp
 #include "bsp_dwt.h"
 #include "bsp_log.h"
+#include <math.h>
 
 // 私有宏,自动将编码器转换成角度值
 #define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
 #define RC_ROCKER_VALUE_MAX 660.0f
 #define GIMBAL_YAW_ABS_RANGE 180.0f     // 左摇杆水平打满对应归中点左右各180度,覆盖单圈
+#define RAD_TO_DEG 57.295779513f
 // GIMBAL_PITCH_ABS_MIN/MAX_ANGLE 已移至 robot_def.h,与其他视觉自瞄参数集中管理
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
@@ -88,7 +90,7 @@ static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
 
 /**
  * @brief 视觉自瞄目标解算,由 COD 哨兵自瞄的 Gimbal_Target_Update(Vision+Auto) 移植
- *        有目标且视觉在线:用视觉给定 yaw/pitch 作为参考;否则 pitch 在限位内往复扫描(哨兵搜索)
+ *        有目标且视觉在线:用固定帧 tracking/yaw/x/y/z 生成参考;否则 pitch 在限位内往复扫描(哨兵搜索)
  *        本函数只生成 gimbal_cmd_send.yaw/pitch 与模式,具体电机控制由 gimbal 应用执行
  * @note  视觉 yaw 为瞬时误差(target-current),ref = 当前yaw + 误差,云台趋近目标时误差收敛到0
  *        若出现 yaw 持续自转(runaway),通常是符号反了,把 robot_def.h 的 VISION_YAW_DIR 改为 -1
@@ -102,10 +104,17 @@ static void VisionAutoAimSet()
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
 
     // 仅在视觉在线且抓到目标时跟踪,否则回退到哨兵扫描(避免离线/坏帧导致自转)
-    if (vision_recv_data->target_state != NO_TARGET && VisionIsOnline())
+    if (vision_recv_data->tracking && VisionIsOnline())
     {
         // 视觉 yaw 误差:加方向、限幅、死区,防正反馈自转与坏帧剧烈转动
         float vis_yaw = vision_recv_data->yaw * VISION_YAW_DIR;
+        float dist_h = sqrtf(vision_recv_data->x * vision_recv_data->x +
+                             vision_recv_data->y * vision_recv_data->y);
+        float vis_pitch = gimbal_fetch_data.gimbal_imu_data.Pitch;
+
+        if (dist_h > 0.001f)
+            vis_pitch = atan2f(vision_recv_data->z, dist_h) * RAD_TO_DEG;
+
         if (vis_yaw > VISION_YAW_ERR_MAX)
             vis_yaw = VISION_YAW_ERR_MAX;
         else if (vis_yaw < -VISION_YAW_ERR_MAX)
@@ -114,8 +123,8 @@ static void VisionAutoAimSet()
             vis_yaw = 0.0f;
         // ref = 当前 yaw + 误差,误差随云台趋近目标收敛到0,不会持续自转
         gimbal_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle + vis_yaw;
-        // 视觉 pitch 作为绝对目标角(COD 同款),软件限位见函数末尾
-        gimbal_cmd_send.pitch = vision_recv_data->pitch;
+        // 固定帧没有 pitch 字段,先由 x/y/z 粗算直线俯仰角,弹道补偿后续再接.
+        gimbal_cmd_send.pitch = vis_pitch;
         // 复位扫描基准,使丢失目标后从当前位置继续扫描
         scan_pitch = gimbal_fetch_data.gimbal_imu_data.Pitch;
     }
@@ -262,7 +271,7 @@ static void RemoteControlSet()
     // 云台参数,确定云台控制数据
     // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
-    if (switch_is_down(rc_data[TEMP].rc.switch_left) || vision_recv_data->target_state == NO_TARGET)
+    if (switch_is_down(rc_data[TEMP].rc.switch_left) || !vision_recv_data->tracking)
     { // 左摇杆绝对角度控制: 以初始化时IMU陀螺仪角度为零点,通道值直接映射到云台目标角度
         static uint8_t yaw_imu_zero_inited = 0;
         static float yaw_imu_zero;
