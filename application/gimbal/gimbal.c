@@ -11,6 +11,7 @@
 static attitude_t *gimba_IMU_data; // 云台IMU数据
 static DJIMotorInstance *yaw_motor, *pitch_motor;
 
+static float yaw_speed_feedforward = 0.0f; // yaw 速度前馈,视觉模式下由小电脑 v_yaw 回传注入
 static float pitch_gravity_comp = 0.0f; // pitch 重力补偿前馈量,每周期由 GimbalPitchGravityComp 更新
 static float pitch_angle_feed = 0.0f;   // pitch 角度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
 static float pitch_speed_feed = 0.0f;   // pitch 角速度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
@@ -47,14 +48,14 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 10, // 8
+                .Kp = 14, // 视觉动态目标峰值跟随不足时优先加大外环Kp
                 .Ki = 0,
                 .Kd = 0,
                 .DeadBand = 0.1,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 100,
 
-                .MaxOut = 700,
+                .MaxOut = 1000,
             },
             .speed_PID = {
                 .Kp = 60,  // 50
@@ -67,6 +68,7 @@ void GimbalInit()
             .other_angle_feedback_ptr = &gimba_IMU_data->YawTotalAngle,
             // 还需要增加角速度额外反馈指针,注意方向,ins_task.md中有c板的bodyframe坐标系说明
             .other_speed_feedback_ptr = &gimba_IMU_data->Gyro[2],
+            .speed_feedforward_ptr = &yaw_speed_feedforward,
         },
         .controller_setting_init_config = {
             .angle_feedback_source = OTHER_FEED,
@@ -74,6 +76,7 @@ void GimbalInit()
             .outer_loop_type = ANGLE_LOOP,
             .close_loop_type = ANGLE_LOOP | SPEED_LOOP,
             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
+            .feedforward_flag = SPEED_FEEDFORWARD,
         },
         .motor_type = GM6020};
     // PITCH
@@ -150,6 +153,7 @@ void GimbalTask()
     case GIMBAL_GYRO_MODE: // 后续只保留此模式
         DJIMotorEnable(yaw_motor);
         DJIMotorEnable(pitch_motor);
+        yaw_speed_feedforward = 0.0f;
         DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
@@ -161,6 +165,7 @@ void GimbalTask()
     case GIMBAL_FREE_MODE: // 后续删除,或加入云台追地盘的跟随模式(响应速度更快)
         DJIMotorEnable(yaw_motor);
         DJIMotorEnable(pitch_motor);
+        yaw_speed_feedforward = 0.0f;
         DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
@@ -172,6 +177,7 @@ void GimbalTask()
     case GIMBAL_VISION_MODE:
         DJIMotorEnable(yaw_motor);
         DJIMotorEnable(pitch_motor);
+        yaw_speed_feedforward = gimbal_cmd_recv.yaw_speed_feedforward;
         DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);

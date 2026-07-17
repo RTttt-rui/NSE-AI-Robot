@@ -36,6 +36,7 @@ from vision_serial_test_demo import (
 
 SEND_FRAME_LEN = 48
 RECV_FRAME_LEN = 28
+YAW_PLOT_SCALE_DEG = max(MAX_YAW_DEG, RETURN_YAW_SCALE_DEG)
 
 
 class SerialVisionWorker:
@@ -123,7 +124,7 @@ class SerialVisionWorker:
         for feedback in frames:
             yaw_abs = feedback["yaw_deg"]
             if self.feedback_yaw_zero is None:
-                self.feedback_yaw_zero = yaw_abs
+                self.feedback_yaw_zero = yaw_abs - self.state["yaw_error"]
             yaw_rel = angle_diff_deg(yaw_abs, self.feedback_yaw_zero)
             self.rx_print_count += 1
             rx_line = (
@@ -352,14 +353,14 @@ class VisionGui:
             if len(pts) >= 4:
                 self.canvas.create_line(*pts, fill=color, width=2)
 
-        draw_series(self.yaw_error_history, "#ff6b6b", MAX_YAW_DEG)
-        draw_series(self.imu_yaw_history, "#58a6ff", RETURN_YAW_SCALE_DEG)
-        draw_series(self.imu_pitch_history, "#3fb950", MAX_YAW_DEG)
+        draw_series(self.yaw_error_history, "#ff6b6b", YAW_PLOT_SCALE_DEG)
+        draw_series(self.imu_yaw_history, "#58a6ff", YAW_PLOT_SCALE_DEG)
+        draw_series(self.imu_pitch_history, "#3fb950", YAW_PLOT_SCALE_DEG)
 
         self._text(
             plot_x,
             plot_y + plot_h + 10,
-            f"Scale: sent yaw +/-{MAX_YAW_DEG:g} deg, returned yaw +/-{RETURN_YAW_SCALE_DEG:g} deg, returned pitch +/-{MAX_YAW_DEG:g} deg",
+            f"Scale: all curves +/-{YAW_PLOT_SCALE_DEG:g} deg",
             fill="#8b949e",
         )
         self._text(
@@ -406,7 +407,8 @@ def parse_args():
     parser.add_argument("--port", required=True, help="Serial port, for example COM7.")
     parser.add_argument("--baud", type=int, default=115200, help="Baudrate. Must match STM32.")
     parser.add_argument("--hz", type=float, default=50.0, help="Send frequency.")
-    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG, help="Yaw error amplitude in degrees, max 60.")
+    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG,
+                        help=f"Yaw error amplitude in degrees, max {MAX_YAW_DEG:g}.")
     parser.add_argument("--period", type=float, default=DEFAULT_PERIOD_S, help="Yaw sine period in seconds; larger is slower.")
     parser.add_argument("--x", type=float, default=5.0, help="Target x, meters.")
     parser.add_argument("--y-amp", type=float, default=0.5, help="Target y sine amplitude, meters.")
@@ -420,6 +422,8 @@ def parse_args():
 
 def main():
     args = parse_args()
+    args.amp_yaw = max(0.0, min(MAX_YAW_DEG, args.amp_yaw))
+    print(f"GUI yaw amplitude: +/-{args.amp_yaw:g} deg, plot scale: +/-{YAW_PLOT_SCALE_DEG:g} deg", flush=True)
     worker = SerialVisionWorker(args)
     worker.start()
 

@@ -111,6 +111,7 @@ static void VisionAutoAimSet()
     static float vision_yaw_base = 0.0f;
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
+    gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
 
     // 仅在视觉在线且抓到目标时跟踪,否则回退到哨兵扫描(避免离线/坏帧导致自转)
     //if (vision_recv_data->tracking && VisionIsOnline())
@@ -131,6 +132,21 @@ static void VisionAutoAimSet()
             vis_yaw = -VISION_YAW_ERR_MAX;
         if (vis_yaw > -VISION_YAW_DEADBAND && vis_yaw < VISION_YAW_DEADBAND)
             vis_yaw = 0.0f;
+
+        float vis_yaw_rate = vision_recv_data->v_yaw * VISION_YAW_FF_DIR;
+        float yaw_ff = vis_yaw_rate * VISION_YAW_FF_K;
+        if (yaw_ff > VISION_YAW_FF_MAX)
+            yaw_ff = VISION_YAW_FF_MAX;
+        else if (yaw_ff < -VISION_YAW_FF_MAX)
+            yaw_ff = -VISION_YAW_FF_MAX;
+        gimbal_cmd_send.yaw_speed_feedforward = yaw_ff;
+
+        float yaw_lead = vis_yaw_rate * VISION_YAW_LEAD_TIME;
+        if (yaw_lead > VISION_YAW_LEAD_MAX)
+            yaw_lead = VISION_YAW_LEAD_MAX;
+        else if (yaw_lead < -VISION_YAW_LEAD_MAX)
+            yaw_lead = -VISION_YAW_LEAD_MAX;
+
         if (!vision_yaw_base_valid)
         {
             vision_yaw_base = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
@@ -139,7 +155,7 @@ static void VisionAutoAimSet()
         // Python 固定帧测试发送的是相对锁定基准的角度目标,这里转换为离当前 yaw 最近的多圈目标.
         gimbal_cmd_send.yaw = NearestTotalAngle(
             gimbal_fetch_data.gimbal_imu_data.YawTotalAngle,
-            vision_yaw_base + vis_yaw);
+            vision_yaw_base + vis_yaw + yaw_lead);
         // 固定帧没有 pitch 字段,先由 x/y/z 粗算直线俯仰角,弹道补偿后续再接.
         gimbal_cmd_send.pitch = vis_pitch;
         // 复位扫描基准,使丢失目标后从当前位置继续扫描
@@ -279,11 +295,13 @@ static void RemoteControlSet()
     {
         chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
     }
     else if (switch_is_mid(rc_data[TEMP].rc.switch_right)) // 右侧开关状态[中],底盘和云台分离,底盘保持不转动
     {
         chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
         gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
     }
 
     // 云台参数,确定云台控制数据
@@ -340,6 +358,8 @@ static void RemoteControlSet()
  */
 static void MouseKeySet()
 {
+    gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+
     chassis_cmd_send.vx = rc_data[TEMP].key[KEY_PRESS].w * 300 - rc_data[TEMP].key[KEY_PRESS].s * 300; // 系数待测
     chassis_cmd_send.vy = rc_data[TEMP].key[KEY_PRESS].s * 300 - rc_data[TEMP].key[KEY_PRESS].d * 300;
 

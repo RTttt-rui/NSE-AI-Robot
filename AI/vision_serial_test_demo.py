@@ -58,9 +58,9 @@ CRC16_TABLE = [
 
 SEND_FRAME_LEN = 48
 RECV_FRAME_LEN = 28
-MAX_YAW_DEG = 10.0
+MAX_YAW_DEG = 20.0
 RETURN_YAW_SCALE_DEG = 90.0
-DEFAULT_PERIOD_S = 2
+DEFAULT_PERIOD_S = 1
 
 
 def crc16(data: bytes) -> int:
@@ -197,7 +197,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", required=True, help="Serial port, for example COM7.")
     parser.add_argument("--baud", type=int, default=115200, help="Baudrate. Must match STM32.")
     parser.add_argument("--hz", type=float, default=50.0, help="Send frequency.")
-    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG, help="Yaw error amplitude in degrees, max 60.")
+    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG,
+                        help=f"Yaw error amplitude in degrees, max {MAX_YAW_DEG:g}.")
     parser.add_argument("--period", type=float, default=DEFAULT_PERIOD_S, help="Yaw sine period in seconds; larger is slower.")
     parser.add_argument("--x", type=float, default=5.0, help="Target x, meters.")
     parser.add_argument("--y-amp", type=float, default=0.5, help="Target y sine amplitude, meters.")

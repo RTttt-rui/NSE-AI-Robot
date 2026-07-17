@@ -45,6 +45,11 @@
 #define VISION_YAW_DIR 1.0f       // 视觉 yaw 误差方向,若云台反向 runaway 自转则改为 -1.0f
 #define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
 #define VISION_YAW_DEADBAND 0.5f  // 视觉 yaw 误差死区(度),防抖动
+#define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉 v_yaw 速度前馈方向,一般与 yaw 误差方向一致
+#define VISION_YAW_FF_K 2.0f       // 视觉 yaw 速度前馈增益,趋势对但峰值小则加大
+#define VISION_YAW_FF_MAX 1000.0f  // 视觉 yaw 速度前馈限幅(deg/s),防坏帧直接打满内环
+#define VISION_YAW_LEAD_TIME 0.15f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
+#define VISION_YAW_LEAD_MAX 20.0f  // 视觉 yaw 前瞻补偿限幅(度),防速度坏帧推远目标
 
 /* pitch 重力补偿前馈物理参数,对应 COD 的 Gimbal_Weight/Moment_Arm/Offset_Angle
  * 标定前置 0 即等效关闭重力补偿,标定后填入实测值 */
@@ -179,6 +184,7 @@ typedef struct
 { // 云台角度控制
     float yaw;
     float pitch;
+    float yaw_speed_feedforward;
     float chassis_rotate_wz;
 
     gimbal_mode_e gimbal_mode;
