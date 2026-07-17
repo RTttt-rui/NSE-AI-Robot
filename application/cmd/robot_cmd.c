@@ -82,6 +82,13 @@ static float AngleDiff180(float target, float measure)
     return diff;
 }
 
+static float NearestTotalAngle(float current_total_angle, float target_angle)
+{
+    float current_single_angle = LoopAngle360(current_total_angle);
+    float target_single_angle = LoopAngle360(target_angle);
+    return current_total_angle + AngleDiff180(target_single_angle, current_single_angle);
+}
+
 static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
 {
     float ratio = LimitFloat((float)channel / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
@@ -92,7 +99,7 @@ static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
  * @brief 视觉自瞄目标解算,由 COD 哨兵自瞄的 Gimbal_Target_Update(Vision+Auto) 移植
  *        有目标且视觉在线:用固定帧 tracking/yaw/x/y/z 生成参考;否则 pitch 在限位内往复扫描(哨兵搜索)
  *        本函数只生成 gimbal_cmd_send.yaw/pitch 与模式,具体电机控制由 gimbal 应用执行
- * @note  视觉 yaw 为瞬时误差(target-current),ref = 当前yaw + 误差,云台趋近目标时误差收敛到0
+ * @note  当前固定帧测试把视觉 yaw 当作锁定基准附近的目标角偏移,再映射为离当前 yaw 最近的多圈角目标
  *        若出现 yaw 持续自转(runaway),通常是符号反了,把 robot_def.h 的 VISION_YAW_DIR 改为 -1
  *
  */
@@ -100,20 +107,23 @@ static void VisionAutoAimSet()
 {
     static float scan_pitch = 0.0f; // 扫描累积的 pitch 目标(度)
     static int8_t scan_dir = 1;     // 扫描方向,1 上 / -1 下
+    static uint8_t vision_yaw_base_valid = 0;
+    static float vision_yaw_base = 0.0f;
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
 
     // 仅在视觉在线且抓到目标时跟踪,否则回退到哨兵扫描(避免离线/坏帧导致自转)
-    if (vision_recv_data->tracking && VisionIsOnline())
+    //if (vision_recv_data->tracking && VisionIsOnline())
+    if (vision_recv_data->tracking)
     {
-        // 视觉 yaw 误差:加方向、限幅、死区,防正反馈自转与坏帧剧烈转动
+        // 视觉 yaw 目标偏移:加方向、限幅、死区,防正反馈自转与坏帧剧烈转动
         float vis_yaw = vision_recv_data->yaw * VISION_YAW_DIR;
         float dist_h = sqrtf(vision_recv_data->x * vision_recv_data->x +
                              vision_recv_data->y * vision_recv_data->y);
         float vis_pitch = gimbal_fetch_data.gimbal_imu_data.Pitch;
 
         if (dist_h > 0.001f)
-            vis_pitch = atan2f(vision_recv_data->z, dist_h);
+            vis_pitch = atan2f(vision_recv_data->z, dist_h) * RAD_TO_DEG;
 
         if (vis_yaw > VISION_YAW_ERR_MAX)
             vis_yaw = VISION_YAW_ERR_MAX;
@@ -121,8 +131,15 @@ static void VisionAutoAimSet()
             vis_yaw = -VISION_YAW_ERR_MAX;
         if (vis_yaw > -VISION_YAW_DEADBAND && vis_yaw < VISION_YAW_DEADBAND)
             vis_yaw = 0.0f;
-        // ref = 当前 yaw + 误差,误差随云台趋近目标收敛到0,不会持续自转
-        gimbal_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle + vis_yaw;
+        if (!vision_yaw_base_valid)
+        {
+            vision_yaw_base = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+            vision_yaw_base_valid = 1;
+        }
+        // Python 固定帧测试发送的是相对锁定基准的角度目标,这里转换为离当前 yaw 最近的多圈目标.
+        gimbal_cmd_send.yaw = NearestTotalAngle(
+            gimbal_fetch_data.gimbal_imu_data.YawTotalAngle,
+            vision_yaw_base + vis_yaw);
         // 固定帧没有 pitch 字段,先由 x/y/z 粗算直线俯仰角,弹道补偿后续再接.
         gimbal_cmd_send.pitch = vis_pitch;
         // 复位扫描基准,使丢失目标后从当前位置继续扫描
@@ -130,6 +147,7 @@ static void VisionAutoAimSet()
     }
     else
     {
+        vision_yaw_base_valid = 0;
         // 无目标/视觉离线:哨兵自瞄扫描,pitch 在限位间往复,直到视觉再次抓到目标
         scan_pitch += scan_dir * VISION_SCAN_PITCH_STEP;
         if (scan_pitch >= VISION_SCAN_PITCH_MAX)

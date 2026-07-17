@@ -13,7 +13,6 @@ Example:
 
 import argparse
 import math
-import struct
 import threading
 import time
 import tkinter as tk
@@ -24,12 +23,19 @@ try:
 except ImportError as exc:
     raise SystemExit("pyserial is required. Install it with: pip install pyserial") from exc
 
-from vision_serial_test_demo import MAX_YAW_DEG, crc16, make_frame
+from vision_serial_test_demo import (
+    DEFAULT_PERIOD_S,
+    MAX_YAW_DEG,
+    RETURN_YAW_SCALE_DEG,
+    ReturnFrameParser,
+    angle_diff_deg,
+    make_frame,
+    sine_yaw_sample,
+)
 
 
 SEND_FRAME_LEN = 48
 RECV_FRAME_LEN = 28
-RETURN_YAW_SCALE_DEG = 90.0
 
 
 class SerialVisionWorker:
@@ -38,7 +44,9 @@ class SerialVisionWorker:
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
-        self.rx_buf = bytearray()
+        self.return_parser = ReturnFrameParser()
+        self.feedback_yaw_zero = None
+        self.rx_print_count = 0
         self.state = {
             "ok": False,
             "opened": False,
@@ -65,11 +73,13 @@ class SerialVisionWorker:
             "yaw_error": 0.0,
             "v_yaw": 0.0,
             "imu_yaw": None,
+            "imu_yaw_abs": None,
             "imu_pitch": None,
             "imu_roll": None,
             "color": None,
             "last_rx_age": None,
             "last_rx_time": None,
+            "last_rx_print": "",
         }
 
     def start(self):
@@ -98,52 +108,50 @@ class SerialVisionWorker:
             return self.state[key]
 
     def _parse_rx_stream(self, data: bytes):
+        frames = self.return_parser.feed(data)
         self._set_state(
             rx_bytes=self._bump_state("rx_bytes", len(data)),
             rx_raw_time=time.perf_counter(),
             last_rx_hex=data[-32:].hex(" ").upper(),
+            dropped_bytes=self.return_parser.dropped_bytes,
+            crc_fail=self.return_parser.crc_fail,
+            last_crc_expected=self.return_parser.last_crc_expected,
+            last_crc_got=self.return_parser.last_crc_got,
+            last_bad_frame_hex=self.return_parser.last_bad_frame_hex,
         )
-        self.rx_buf.extend(data)
 
-        while len(self.rx_buf) >= RECV_FRAME_LEN:
-            sof_index = self.rx_buf.find(b"\x5A")
-            if sof_index < 0:
-                self._bump_state("dropped_bytes", len(self.rx_buf))
-                del self.rx_buf[:]
-                return
-            if sof_index > 0:
-                self._bump_state("dropped_bytes", sof_index)
-                del self.rx_buf[:sof_index]
-            if len(self.rx_buf) < RECV_FRAME_LEN:
-                return
-
-            frame = bytes(self.rx_buf[:RECV_FRAME_LEN])
-            del self.rx_buf[:RECV_FRAME_LEN]
-
-            expected = crc16(frame[:-2])
-            got = frame[-2] | (frame[-1] << 8)
-            if expected != got:
-                self._set_state(
-                    crc_fail=self._bump_state("crc_fail"),
-                    last_crc_expected=expected,
-                    last_crc_got=got,
-                    last_bad_frame_hex=frame.hex(" ").upper(),
-                )
-                continue
-
-            header, flags, roll, pitch, yaw, aim_x, aim_y, aim_z, checksum = struct.unpack("<BB6fH", frame)
+        for feedback in frames:
+            yaw_abs = feedback["yaw_deg"]
+            if self.feedback_yaw_zero is None:
+                self.feedback_yaw_zero = yaw_abs
+            yaw_rel = angle_diff_deg(yaw_abs, self.feedback_yaw_zero)
+            self.rx_print_count += 1
+            rx_line = (
+                f"RX#{self.rx_print_count} "
+                f"yaw_abs={yaw_abs:+8.2f} deg "
+                f"yaw_rel={yaw_rel:+8.2f} deg "
+                f"pitch={feedback['pitch_deg']:+8.2f} deg "
+                f"roll={feedback['roll_deg']:+8.2f} deg "
+                f"color={feedback['color']} "
+                f"sent_yaw={self.state['yaw_error']:+8.2f} deg"
+            )
+            print(rx_line, flush=True)
             self._set_state(
                 rx_count=self._bump_state("rx_count"),
-                imu_yaw=yaw,
-                imu_pitch=pitch,
-                imu_roll=roll,
-                color=flags & 0x01,
+                imu_yaw=yaw_rel,
+                imu_yaw_abs=yaw_abs,
+                imu_pitch=feedback["pitch_deg"],
+                imu_roll=feedback["roll_deg"],
+                color=feedback["color"],
                 last_rx_time=time.perf_counter(),
-                last_crc_expected=expected,
-                last_crc_got=got,
+                last_crc_expected=self.return_parser.last_crc_expected,
+                last_crc_got=self.return_parser.last_crc_got,
+                last_rx_print=rx_line,
             )
 
     def _run(self):
+        self.args.hz = max(1.0, self.args.hz)
+        self.args.period = max(0.001, self.args.period)
         interval = 1.0 / self.args.hz
         amp_yaw = max(0.0, min(MAX_YAW_DEG, self.args.amp_yaw))
         start = time.perf_counter()
@@ -154,7 +162,6 @@ class SerialVisionWorker:
 
                 while not self.stop_event.is_set():
                     now = time.perf_counter() - start
-                    phase = 2.0 * math.pi * now / self.args.period
                     tracking = 1
 
                     if self.args.no_target_every > 0:
@@ -162,9 +169,8 @@ class SerialVisionWorker:
                         if cycle < 0.5:
                             tracking = 0
 
-                    yaw_deg = amp_yaw * math.sin(phase)
-                    y = self.args.y_amp * math.sin(phase * 0.5)
-                    v_yaw_deg_s = amp_yaw * (2.0 * math.pi / self.args.period) * math.cos(phase)
+                    yaw_deg, v_yaw_deg_s = sine_yaw_sample(now, amp_yaw, self.args.period)
+                    y = self.args.y_amp * math.sin(math.pi * now / self.args.period)
 
                     frame = make_frame(
                         tracking=tracking,
@@ -287,6 +293,7 @@ class VisionGui:
         self._text(x0 + 16, y0 + 90, f"raw bytes: {snap['rx_bytes']}   dropped before 0x5A: {snap['dropped_bytes']}")
 
         yaw = snap["imu_yaw"]
+        yaw_abs = snap["imu_yaw_abs"]
         pitch = snap["imu_pitch"]
         roll = snap["imu_roll"]
         if yaw is None:
@@ -303,9 +310,11 @@ class VisionGui:
             else:
                 self._text(x0 + 16, y0 + 122, "connect USB-TTL RX to STM32 TX to see feedback", fill="#8b949e")
         else:
-            self._text(x0 + 16, y0 + 112, f"yaw:   {yaw:+8.2f} deg")
+            self._text(x0 + 16, y0 + 112, f"yaw rel: {yaw:+7.2f} deg")
             self._text(x0 + 16, y0 + 138, f"pitch: {pitch:+8.2f} deg")
             self._text(x0 + 16, y0 + 164, f"roll:  {roll:+8.2f} deg")
+            self._text(x0 + 16, y0 + 190, f"yaw abs: {yaw_abs:+7.2f} deg", fill="#8b949e")
+            self._text(x0 + 16, y0 + 218, snap["last_rx_print"], fill="#8b949e", size=8)
 
             gauge_x = x0 + 270
             gauge_y = y0 + 150
@@ -317,7 +326,7 @@ class VisionGui:
 
     def _draw_history(self, snap):
         x0, y0, w, h = 24, 304, 932, 230
-        self._draw_panel(x0, y0, w, h, "History: red=sent yaw error, blue=returned yaw, green=returned pitch")
+        self._draw_panel(x0, y0, w, h, "History: red=sent yaw, blue=returned yaw relative, green=returned pitch")
 
         self.yaw_error_history.append(snap["yaw_error"])
         self.imu_yaw_history.append(snap["imu_yaw"])
@@ -353,6 +362,22 @@ class VisionGui:
             f"Scale: sent yaw +/-{MAX_YAW_DEG:g} deg, returned yaw +/-{RETURN_YAW_SCALE_DEG:g} deg, returned pitch +/-{MAX_YAW_DEG:g} deg",
             fill="#8b949e",
         )
+        self._text(
+            plot_x + 520,
+            plot_y + plot_h + 10,
+            f"now: sent yaw {snap['yaw_error']:+7.2f} deg",
+            fill="#ff6b6b",
+        )
+        if snap["imu_yaw"] is None:
+            returned_text = "returned yaw: --"
+        else:
+            returned_text = f"returned yaw rel {snap['imu_yaw']:+7.2f} deg, abs {snap['imu_yaw_abs']:+7.2f} deg"
+        self._text(
+            plot_x + 520,
+            plot_y + plot_h + 28,
+            returned_text,
+            fill="#58a6ff",
+        )
 
     def _draw_loop(self):
         snap = self.worker.snapshot()
@@ -381,8 +406,8 @@ def parse_args():
     parser.add_argument("--port", required=True, help="Serial port, for example COM7.")
     parser.add_argument("--baud", type=int, default=115200, help="Baudrate. Must match STM32.")
     parser.add_argument("--hz", type=float, default=50.0, help="Send frequency.")
-    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG, help="Yaw error amplitude in degrees, max 50.")
-    parser.add_argument("--period", type=float, default=0.8, help="Yaw sine period in seconds.")
+    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG, help="Yaw error amplitude in degrees, max 60.")
+    parser.add_argument("--period", type=float, default=DEFAULT_PERIOD_S, help="Yaw sine period in seconds; larger is slower.")
     parser.add_argument("--x", type=float, default=5.0, help="Target x, meters.")
     parser.add_argument("--y-amp", type=float, default=0.5, help="Target y sine amplitude, meters.")
     parser.add_argument("--z", type=float, default=0.2, help="Target z, meters.")

@@ -56,7 +56,11 @@ CRC16_TABLE = [
     0x7BC7, 0x6A4E, 0x58D5, 0x495C, 0x3DE3, 0x2C6A, 0x1EF1, 0x0F78,
 ]
 
-MAX_YAW_DEG = 50.0
+SEND_FRAME_LEN = 48
+RECV_FRAME_LEN = 28
+MAX_YAW_DEG = 10.0
+RETURN_YAW_SCALE_DEG = 90.0
+DEFAULT_PERIOD_S = 2
 
 
 def crc16(data: bytes) -> int:
@@ -64,6 +68,89 @@ def crc16(data: bytes) -> int:
     for byte in data:
         crc = ((crc >> 8) ^ CRC16_TABLE[(crc ^ byte) & 0xFF]) & 0xFFFF
     return crc
+
+
+class ReturnFrameParser:
+    """Incremental parser for STM32 -> PC 0x5A attitude frames."""
+
+    def __init__(self) -> None:
+        self.rx_buf = bytearray()
+        self.dropped_bytes = 0
+        self.crc_fail = 0
+        self.last_crc_expected = None
+        self.last_crc_got = None
+        self.last_bad_frame_hex = ""
+
+    def feed(self, data: bytes):
+        frames = []
+        self.rx_buf.extend(data)
+
+        while len(self.rx_buf) >= RECV_FRAME_LEN:
+            sof_index = self.rx_buf.find(b"\x5A")
+            if sof_index < 0:
+                self.dropped_bytes += len(self.rx_buf)
+                del self.rx_buf[:]
+                return frames
+            if sof_index > 0:
+                self.dropped_bytes += sof_index
+                del self.rx_buf[:sof_index]
+            if len(self.rx_buf) < RECV_FRAME_LEN:
+                return frames
+
+            frame = bytes(self.rx_buf[:RECV_FRAME_LEN])
+            del self.rx_buf[:RECV_FRAME_LEN]
+
+            expected = crc16(frame[:-2])
+            got = frame[-2] | (frame[-1] << 8)
+            self.last_crc_expected = expected
+            self.last_crc_got = got
+            if expected != got:
+                self.crc_fail += 1
+                self.last_bad_frame_hex = frame.hex(" ").upper()
+                continue
+
+            _header, flags, roll_deg, pitch_deg, yaw_deg, aim_x, aim_y, aim_z, _checksum = struct.unpack(
+                "<BB6fH", frame
+            )
+            frames.append(
+                {
+                    "flags": flags,
+                    "color": flags & 0x01,
+                    "reset_tracker": (flags >> 1) & 0x01,
+                    "roll_deg": roll_deg,
+                    "pitch_deg": pitch_deg,
+                    "yaw_deg": yaw_deg,
+                    "aim_x": aim_x,
+                    "aim_y": aim_y,
+                    "aim_z": aim_z,
+                }
+            )
+
+        return frames
+
+
+def sine_yaw_sample(
+    now: float,
+    amp_yaw_deg: float,
+    period_s: float,
+):
+    amp_yaw_deg = max(0.0, min(MAX_YAW_DEG, amp_yaw_deg))
+    period_s = max(0.001, period_s)
+
+    omega = 2.0 * math.pi / period_s
+    phase = omega * now
+    yaw_deg = amp_yaw_deg * math.sin(phase)
+    v_yaw_deg_s = amp_yaw_deg * omega * math.cos(phase)
+    return yaw_deg, v_yaw_deg_s
+
+
+def angle_diff_deg(current_deg: float, reference_deg: float) -> float:
+    diff = current_deg - reference_deg
+    while diff > 180.0:
+        diff -= 360.0
+    while diff < -180.0:
+        diff += 360.0
+    return diff
 
 
 def make_frame(
@@ -110,8 +197,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", required=True, help="Serial port, for example COM7.")
     parser.add_argument("--baud", type=int, default=115200, help="Baudrate. Must match STM32.")
     parser.add_argument("--hz", type=float, default=50.0, help="Send frequency.")
-    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG, help="Yaw error amplitude in degrees, max 50.")
-    parser.add_argument("--period", type=float, default=4.0, help="Yaw sine period in seconds.")
+    parser.add_argument("--amp-yaw", type=float, default=MAX_YAW_DEG, help="Yaw error amplitude in degrees, max 60.")
+    parser.add_argument("--period", type=float, default=DEFAULT_PERIOD_S, help="Yaw sine period in seconds; larger is slower.")
     parser.add_argument("--x", type=float, default=5.0, help="Target x, meters.")
     parser.add_argument("--y-amp", type=float, default=0.5, help="Target y sine amplitude, meters.")
     parser.add_argument("--z", type=float, default=0.2, help="Target z, meters.")
@@ -125,17 +212,21 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     args.amp_yaw = max(0.0, min(MAX_YAW_DEG, args.amp_yaw))
+    args.hz = max(1.0, args.hz)
+    args.period = max(0.001, args.period)
     interval = 1.0 / args.hz
+    parser = ReturnFrameParser()
+    last_feedback = None
 
-    with serial.Serial(args.port, args.baud, timeout=0.02) as ser:
+    with serial.Serial(args.port, args.baud, timeout=0.001, write_timeout=0.2) as ser:
         print(f"opened {args.port} @ {args.baud}, sending {args.hz:g} Hz fixed frames")
+        print(f"yaw amplitude limit: +/-{MAX_YAW_DEG:g} deg, period={args.period:g}s")
         print("press Ctrl+C to stop")
         start = time.perf_counter()
         last_print = 0.0
 
         while True:
             now = time.perf_counter() - start
-            phase = 2.0 * math.pi * now / args.period
             tracking = 1
 
             if args.no_target_every > 0:
@@ -143,9 +234,12 @@ def main() -> None:
                 if cycle < 0.5:
                     tracking = 0
 
-            yaw_deg = args.amp_yaw * math.sin(phase)
-            y = args.y_amp * math.sin(phase * 0.5)
-            v_yaw_deg_s = args.amp_yaw * (2.0 * math.pi / args.period) * math.cos(phase)
+            yaw_deg, v_yaw_deg_s = sine_yaw_sample(
+                now,
+                args.amp_yaw,
+                args.period,
+            )
+            y = args.y_amp * math.sin(math.pi * now / args.period)
 
             frame = make_frame(
                 tracking=tracking,
@@ -162,11 +256,29 @@ def main() -> None:
             )
             ser.write(frame)
 
+            read_len = min(4096, ser.in_waiting or RECV_FRAME_LEN)
+            rx = ser.read(read_len)
+            if ser.in_waiting:
+                rx += ser.read(min(4096, ser.in_waiting))
+            if rx:
+                for feedback in parser.feed(rx):
+                    last_feedback = feedback
+
             if now - last_print >= 0.5:
-                print(
+                line = (
                     f"tracking={tracking} yaw={yaw_deg:+6.2f} deg "
-                    f"x={args.x:.2f} y={y:+.2f} z={args.z:.2f} crc=0x{crc16(frame[:-2]):04X}"
+                    f"v_yaw={v_yaw_deg_s:+6.2f} deg/s "
+                    f"period={args.period:.2f}s"
                 )
+                if last_feedback is not None:
+                    line += (
+                        f" | fb yaw={last_feedback['yaw_deg']:+7.2f} deg "
+                        f"pitch={last_feedback['pitch_deg']:+7.2f} deg "
+                        f"roll={last_feedback['roll_deg']:+7.2f} deg"
+                    )
+                else:
+                    line += f" | rx valid=0 crc_fail={parser.crc_fail}"
+                print(line)
                 last_print = now
 
             time.sleep(interval)

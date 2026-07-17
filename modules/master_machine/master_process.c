@@ -83,7 +83,7 @@ Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
     vision_usart_instance = USARTRegister(&conf);
 
     Daemon_Init_Config_s daemon_conf = {
-        .reload_count = 10,
+        .reload_count = 30, // DaemonTask 100Hz: 300ms without valid frames means vision offline.
         .callback = VisionOfflineCallback,
         .owner_id = vision_usart_instance,
     };
@@ -131,7 +131,7 @@ void VisionSend(void)
 
     Vision_Append_CRC16_Check_Sum((uint8_t *)&vision_send_data, sizeof(Vision_Send_s));
     vision_debug_tx_send_cnt++;
-    USARTSend(vision_usart_instance, (uint8_t *)&vision_send_data, sizeof(Vision_Send_s), USART_TRANSFER_IT);
+    USARTSend(vision_usart_instance, (uint8_t *)&vision_send_data, sizeof(Vision_Send_s), USART_TRANSFER_DMA);
 }
 
 uint8_t VisionIsOnline(void)

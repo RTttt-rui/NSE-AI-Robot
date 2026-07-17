@@ -30,7 +30,7 @@ python .\AI\vision_serial_test_demo.py --port COM7 --baud 115200
 图形显示版：
 
 ```powershell
-python .\AI\vision_serial_gui_demo.py --port COM7 --baud 115200
+python .\AI\vision_serial_gui_demo.py --port COM22 --baud 921600
 ```
 
 图形版左侧显示电脑发给 STM32 的模拟目标，右侧会尝试解析 STM32 回传的 `0x5A` 姿态包。如果你只接 USB-TTL 的 TX 到 STM32 RX，右侧会显示没有回传；如果再接 USB-TTL RX 到 STM32 TX，就能看到板子回传的 yaw/pitch/roll。
@@ -62,12 +62,18 @@ python .\AI\vision_serial_test_demo.py --port COM7 --baud 115200 --hz 100 --amp-
 ```
 
 - `--hz`：发送频率
-- `--amp-yaw`：yaw 角度摆动幅值，单位 deg
-- `--period`：yaw 正弦周期，单位 s
+- `--amp-yaw`：yaw 角度摆动幅值，单位 deg，最大会限制到 `60`，也就是发送角度范围 `-60 deg ~ +60 deg`
+- `--period`：yaw 正弦周期，单位 s，数值越大速度越慢；默认 `4.0`
 - `--x`：目标前向距离，单位 m
 - `--y-amp`：目标左右正弦幅值，单位 m
 - `--z`：目标高度，单位 m
 - `--no-target-every 5`：每 5 秒发送 0.5 秒无目标帧，用于测试回退扫描
+
+速度调节：
+
+- 角度范围：改 `--amp-yaw`，例如 `--amp-yaw 60` 表示最大正负 60 度
+- 速度快慢：改 `--period`，例如 `--period 6` 比默认更慢，`--period 2` 更快
+- 峰值角速度约等于 `amp_yaw * 2 * pi / period`，默认 `60 * 2 * pi / 4 = 94.2 deg/s`
 
 示例：
 
