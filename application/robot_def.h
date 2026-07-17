@@ -41,7 +41,7 @@
 
 /* 视觉跟踪参数:小电脑回传的 yaw 误差符号与限幅,用于消除自转/正反馈 */
 #define VISION_YAW_DIR 1.0f       // 视觉 yaw 误差方向,若云台反向 runaway 自转则改为 -1.0f
-#define VISION_YAW_ERR_MAX 30.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
+#define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
 #define VISION_YAW_DEADBAND 0.5f  // 视觉 yaw 误差死区(度),防抖动
 
 /* pitch 重力补偿前馈物理参数,对应 COD 的 Gimbal_Weight/Moment_Arm/Offset_Angle

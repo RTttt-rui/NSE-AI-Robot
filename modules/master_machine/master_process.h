@@ -70,6 +70,21 @@ typedef struct
 #define VISION_RECV_SIZE ((uint8_t)sizeof(Vision_Recv_s))
 #define VISION_SEND_SIZE ((uint8_t)sizeof(Vision_Send_s))
 
+extern volatile uint32_t vision_debug_rx_callback_cnt;
+extern volatile uint32_t vision_debug_header_fail_cnt;
+extern volatile uint32_t vision_debug_crc_fail_cnt;
+extern volatile uint32_t vision_debug_parse_ok_cnt;
+extern volatile uint8_t vision_debug_last_header;
+extern volatile uint8_t vision_debug_last_flags;
+extern volatile float vision_debug_last_x;
+extern volatile float vision_debug_last_y;
+extern volatile float vision_debug_last_z;
+extern volatile float vision_debug_last_yaw;
+extern volatile uint32_t vision_debug_tx_attempt_cnt;
+extern volatile uint32_t vision_debug_tx_send_cnt;
+extern volatile uint32_t vision_debug_tx_busy_skip_cnt;
+extern volatile uint32_t vision_debug_tx_null_skip_cnt;
+
 Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle);
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed);
 void VisionSetAltitude(float yaw, float pitch, float roll);

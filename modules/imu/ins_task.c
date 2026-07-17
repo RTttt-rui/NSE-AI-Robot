@@ -167,7 +167,7 @@ void INS_Task(void)
         INS.Roll = QEKF_INS.Roll;
         INS.YawTotalAngle = QEKF_INS.YawTotalAngle;
 
-        VisionSetAltitude(INS.Yaw, INS.Pitch, INS.Roll);
+        // VisionSetAltitude(INS.Yaw, INS.Pitch, INS.Roll); // 视觉回传姿态统一由 RobotCMDTask 填包，避免 INS 任务和 CMD 任务同时改 vision_send_data
     }
 
     // temperature control

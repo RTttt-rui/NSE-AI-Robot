@@ -13,17 +13,47 @@ static Vision_Send_s vision_send_data;
 static USARTInstance *vision_usart_instance;
 static DaemonInstance *vision_daemon_instance;
 
+volatile uint32_t vision_debug_rx_callback_cnt;
+volatile uint32_t vision_debug_header_fail_cnt;
+volatile uint32_t vision_debug_crc_fail_cnt;
+volatile uint32_t vision_debug_parse_ok_cnt;
+volatile uint8_t vision_debug_last_header;
+volatile uint8_t vision_debug_last_flags;
+volatile float vision_debug_last_x;
+volatile float vision_debug_last_y;
+volatile float vision_debug_last_z;
+volatile float vision_debug_last_yaw;
+volatile uint32_t vision_debug_tx_attempt_cnt;
+volatile uint32_t vision_debug_tx_send_cnt;
+volatile uint32_t vision_debug_tx_busy_skip_cnt;
+volatile uint32_t vision_debug_tx_null_skip_cnt;
+
 static void VisionDecodeCallback(void)
 {
     uint8_t *data = vision_usart_instance->recv_buff;
 
+    vision_debug_rx_callback_cnt++;
+    vision_debug_last_header = data[0];
+    vision_debug_last_flags = data[1];
+
     if (data[0] != 0xA5)
+    {
+        vision_debug_header_fail_cnt++;
         return;
+    }
 
     if (!Vision_Verify_CRC16_Check_Sum(data, sizeof(Vision_Recv_s)))
+    {
+        vision_debug_crc_fail_cnt++;
         return;
+    }
 
     memcpy(&vision_recv_data, data, sizeof(Vision_Recv_s));
+    vision_debug_parse_ok_cnt++;
+    vision_debug_last_x = vision_recv_data.x;
+    vision_debug_last_y = vision_recv_data.y;
+    vision_debug_last_z = vision_recv_data.z;
+    vision_debug_last_yaw = vision_recv_data.yaw;
 
     if (vision_daemon_instance != NULL)
         DaemonReload(vision_daemon_instance);
@@ -85,10 +115,22 @@ void VisionSetAltitude(float yaw, float pitch, float roll)
 
 void VisionSend(void)
 {
-    if (vision_usart_instance == NULL || !USARTIsReady(vision_usart_instance))
+    vision_debug_tx_attempt_cnt++;
+
+    if (vision_usart_instance == NULL)
+    {
+        vision_debug_tx_null_skip_cnt++;
         return;
+    }
+
+    if (!USARTIsReady(vision_usart_instance))
+    {
+        vision_debug_tx_busy_skip_cnt++;
+        return;
+    }
 
     Vision_Append_CRC16_Check_Sum((uint8_t *)&vision_send_data, sizeof(Vision_Send_s));
+    vision_debug_tx_send_cnt++;
     USARTSend(vision_usart_instance, (uint8_t *)&vision_send_data, sizeof(Vision_Send_s), USART_TRANSFER_IT);
 }
 
