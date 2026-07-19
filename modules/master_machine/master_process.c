@@ -6,6 +6,7 @@
 #include "vision_crc.h"
 #include "daemon.h"
 #include "bsp_log.h"
+#include "general_def.h"
 #include <string.h>
 
 static Vision_Recv_s vision_recv_data;
@@ -49,6 +50,12 @@ static void VisionDecodeCallback(void)
     }
 
     memcpy(&vision_recv_data, data, sizeof(Vision_Recv_s));
+
+    // 视觉发来的角度量使用弧度制；电机控制和 robot_cmd 内部统一使用角度制。
+    // 必须先通过 CRC 校验再转换，避免改动参与 CRC 校验的原始接收字节。
+    vision_recv_data.yaw *= RAD_2_DEGREE;
+    vision_recv_data.v_yaw *= RAD_2_DEGREE;
+
     vision_debug_parse_ok_cnt++;
     vision_debug_last_x = vision_recv_data.x;
     vision_debug_last_y = vision_recv_data.y;
@@ -105,9 +112,14 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
 void VisionSetAltitude(float yaw, float pitch, float roll)
 {
     vision_send_data.header = 0x5A;
-    vision_send_data.roll = roll;
-    vision_send_data.pitch = pitch;
-    vision_send_data.yaw = yaw;
+
+    // 发给视觉的姿态量使用弧度制；传入参数来自 IMU/电机控制链路，单位为角度。
+    // 本单片机上的 roll 和 pitch 与视觉协议字段命名相反，这里只在发送边界对调，结构体不变。
+    // CRC 在 VisionSend() 中对转换后的最终字节计算，避免视觉端 CRC 校验错误。
+    vision_send_data.roll = pitch * DEGREE_2_RAD;
+    vision_send_data.pitch = roll * DEGREE_2_RAD;
+    vision_send_data.yaw = yaw * DEGREE_2_RAD;
+
     vision_send_data.aim_x = 0.0f;
     vision_send_data.aim_y = 0.0f;
     vision_send_data.aim_z = 0.0f;

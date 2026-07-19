@@ -35,9 +35,9 @@ typedef struct
     uint8_t detect_color : 1; // 0=red, 1=blue
     uint8_t reset_tracker : 1;
     uint8_t reserved : 6;
-    float roll;  // deg
-    float pitch; // deg
-    float yaw;   // deg
+    float roll;  // wire: rad; filled with internal pitch(deg) because MCU roll/pitch are opposite
+    float pitch; // wire: rad; filled with internal roll(deg) because MCU roll/pitch are opposite
+    float yaw;   // wire: rad; filled with internal yaw(deg)
     float aim_x;
     float aim_y;
     float aim_z;
@@ -54,11 +54,11 @@ typedef struct
     float x;
     float y;
     float z;
-    float yaw; // deg, target yaw offset from lock base
+    float yaw; // wire: rad, converted to deg after decode; target self yaw/orientation in world frame
     float vx;
     float vy;
     float vz;
-    float v_yaw; // deg/s
+    float v_yaw; // wire: rad/s, converted to deg/s after decode; target self yaw rate
     float r1;
     float r2;
     float dz;

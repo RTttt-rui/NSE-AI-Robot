@@ -37,18 +37,18 @@
 #define GIMBAL_PITCH_ABS_MAX_ANGLE 18.0f  // pitch 软件限位上限(度),对应 COD 的 18
 #define VISION_SCAN_PITCH_MIN GIMBAL_PITCH_ABS_MIN_ANGLE // 哨兵自瞄扫描下限(度)
 #define VISION_SCAN_PITCH_MAX GIMBAL_PITCH_ABS_MAX_ANGLE // 哨兵自瞄扫描上限(度)
-#define VISION_SCAN_PITCH_STEP 0.5f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关
+#define VISION_SCAN_PITCH_STEP 0.0f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关
 #define VISION_SCAN_YAW_RANGE 30.0f // 视觉丢失后 yaw 在进入扫描时的位置左右扫荡范围(度)
 #define VISION_SCAN_YAW_STEP 0.2f   // 每个控制周期 yaw 扫描增量(度),RobotCMDTask 约 200Hz 时约 40deg/s
 
 /* 视觉跟踪参数:小电脑回传的 yaw 误差符号与限幅,用于消除自转/正反馈 */
-#define VISION_YAW_DIR 1.0f       // 视觉 yaw 误差方向,若云台反向 runaway 自转则改为 -1.0f
+#define VISION_YAW_DIR -1.0f       // 视觉 yaw 误差方向,若云台反向 runaway 自转则改为 -1.0f
 #define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
-#define VISION_YAW_DEADBAND 0.5f  // 视觉 yaw 误差死区(度),防抖动
+#define VISION_YAW_DEADBAND 0.05f  // 视觉 yaw 误差死区(度),抑制小幅来回抖动
 #define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉 v_yaw 速度前馈方向,一般与 yaw 误差方向一致
-#define VISION_YAW_FF_K 2.0f       // 视觉 yaw 速度前馈增益,趋势对但峰值小则加大
+#define VISION_YAW_FF_K 0.0f       // 视觉 yaw 速度前馈增益,趋势对但峰值小则加大
 #define VISION_YAW_FF_MAX 1000.0f  // 视觉 yaw 速度前馈限幅(deg/s),防坏帧直接打满内环
-#define VISION_YAW_LEAD_TIME 0.15f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
+#define VISION_YAW_LEAD_TIME 0.0f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
 #define VISION_YAW_LEAD_MAX 20.0f  // 视觉 yaw 前瞻补偿限幅(度),防速度坏帧推远目标
 
 /* pitch 重力补偿前馈物理参数,对应 COD 的 Gimbal_Weight/Moment_Arm/Offset_Angle
