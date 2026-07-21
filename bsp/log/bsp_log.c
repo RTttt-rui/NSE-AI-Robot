@@ -27,8 +27,7 @@ void Float2Str(char *str, float va)
     head = abs(head);
     point = abs(point);
     if (flag)
-        sprintf(str, "-%d.%d", head, point);
+        sprintf(str, "-%d.%03d", head, point);
     else
-        sprintf(str, "%d.%d", head, point);
+        sprintf(str, "%d.%03d", head, point);
 }
-

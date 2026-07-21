@@ -20,8 +20,8 @@
 #define RC_ROCKER_VALUE_MAX 660.0f
 #define GIMBAL_YAW_ABS_RANGE 180.0f     // 左摇杆水平打满对应归中点左右各180度,覆盖单圈
 #define RAD_TO_DEG 57.295779513f
-#define VISION_TRACK_YAW_RATIO 0.50f    // yaw 跟随比例,过大容易过度和来回摆,减小后会更稳
-#define VISION_TRACK_PITCH_RATIO 0.50f  // pitch 跟进比例,值越小越慢
+#define VISION_TRACK_YAW_RATIO 0.30f    // yaw 跟随比例,过大容易过度和来回摆,减小后会更稳
+#define VISION_TRACK_PITCH_RATIO 0.30f  // pitch 跟进比例,值越小越慢
 #define VISION_TRACK_YAW_STEP_MAX 0.30f // 每个控制周期 yaw 最大改变量(度),进一步限制突兀修正
 #define VISION_TRACK_PITCH_STEP_MAX 1.5f // 每个控制周期 pitch 最大改变量(度),200Hz 下约 300deg/s
 // GIMBAL_PITCH_ABS_MIN/MAX_ANGLE 已移至 robot_def.h,与其他视觉自瞄参数集中管理
@@ -79,6 +79,42 @@ static float LimitStep(float error, float ratio, float step_max)
     return LimitFloat(step, -step_max, step_max);
 }
 
+static void VisionYawDebugLog(float x, float y, float raw_vis_yaw, float vis_yaw, float current_yaw, float cmd_yaw)
+{
+    static uint16_t log_div = 0;
+    char x_str[24];
+    char y_str[24];
+    char raw_vis_yaw_str[24];
+    char vis_yaw_str[24];
+    char current_yaw_str[24];
+    char cmd_yaw_str[24];
+    const char *side = "C";
+
+    if (++log_div < 40)
+        return;
+    log_div = 0;
+
+    if (y > 0.001f)
+        side = "L";
+    else if (y < -0.001f)
+        side = "R";
+
+    Float2Str(x_str, x);
+    Float2Str(y_str, y);
+    Float2Str(raw_vis_yaw_str, raw_vis_yaw);
+    Float2Str(vis_yaw_str, vis_yaw);
+    Float2Str(current_yaw_str, current_yaw);
+    Float2Str(cmd_yaw_str, cmd_yaw);
+    LOGINFO("[vision_yaw] side=%s x=%s y=%s raw=%s vis=%s cur=%s cmd=%s",
+            side,
+            x_str,
+            y_str,
+            raw_vis_yaw_str,
+            vis_yaw_str,
+            current_yaw_str,
+            cmd_yaw_str);
+}
+
 /**
  * @brief 视觉自瞄目标解算
  *        有目标时按视觉误差闭环跟踪;无目标时仅 pitch 在限位内扫描,yaw 保持当前方向
@@ -108,7 +144,8 @@ static void VisionAutoAimSet()
         // x=前后,y=左右,所以水平瞄准角用 atan2(y, x);
         // z=上下,所以俯仰角用 atan2(z, sqrt(x^2+y^2)).
         // 协议里的 yaw 是目标自身姿态,不是云台误差,这里不直接使用.
-        float vis_yaw = atan2f(vision_recv_data->y, vision_recv_data->x) * RAD_TO_DEG * VISION_YAW_DIR;
+        float raw_vis_yaw = atan2f(vision_recv_data->y, vision_recv_data->x) * RAD_TO_DEG * VISION_YAW_DIR;
+        float vis_yaw = raw_vis_yaw;
         float dist_xy = sqrtf(vision_recv_data->x * vision_recv_data->x +
                               vision_recv_data->y * vision_recv_data->y);
         float vis_pitch = gimbal_fetch_data.gimbal_imu_data.Roll; // 在单片机中roll和pitch的定义是相反的,所以这里用roll代替pitch
@@ -120,14 +157,20 @@ static void VisionAutoAimSet()
             vis_yaw = VISION_YAW_ERR_MAX;
         else if (vis_yaw < -VISION_YAW_ERR_MAX)
             vis_yaw = -VISION_YAW_ERR_MAX;
-        if (vis_yaw > -VISION_YAW_DEADBAND && vis_yaw < VISION_YAW_DEADBAND)
-            vis_yaw = 0.0f;
+        //if (vis_yaw > -VISION_YAW_DEADBAND && vis_yaw < VISION_YAW_DEADBAND)
+            //vis_yaw = 0.0f;
 
         // 这里把位置解算出的 yaw 误差直接叠加到当前云台角,
         // 再通过比例+限步做平滑,避免视觉噪声直接把云台打得太猛.
         float target_yaw = current_yaw + vis_yaw;
         float yaw_error = target_yaw - current_yaw;
         gimbal_cmd_send.yaw = current_yaw + LimitStep(yaw_error, VISION_TRACK_YAW_RATIO, VISION_TRACK_YAW_STEP_MAX);
+        VisionYawDebugLog(vision_recv_data->x,
+                          vision_recv_data->y,
+                          raw_vis_yaw,
+                          vis_yaw,
+                          current_yaw,
+                          gimbal_cmd_send.yaw);
 
         // pitch 同样由位置解算得到,再做限步平滑.
         float pitch_error = vis_pitch - current_pitch;
