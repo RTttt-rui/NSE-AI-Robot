@@ -132,7 +132,7 @@ static void VisionYawDebugLog(float x, float y, float target_yaw_abs, float yaw_
  *        x 为前后,y 为左右,z 为上下;
  *        因此 yaw 误差由 atan2(y, x) 解算,pitch 误差由 atan2(z, sqrt(x^2+y^2)) 解算
  *        vision_recv_data->yaw 是目标自身朝向,这里不直接用于云台瞄准
- *        若出现 yaw 持续自转(runaway),通常是符号反了,把 robot_def.h 的 VISION_YAW_DIR 改为 -1
+ *        若目标左右方向相反,调整 VISION_YAW_DIR;若目标整体指向背面,调整 VISION_XY_VECTOR_DIR.
  *
  */
 static void VisionAutoAimSet()
@@ -155,7 +155,11 @@ static void VisionAutoAimSet()
         // 再减去当前 IMU 单圈 yaw 得最短误差,最后把误差叠加到多圈 yaw 目标上.
         // z=上下,所以俯仰角用 atan2(z, sqrt(x^2+y^2)).
         // 协议里的 yaw 是目标自身姿态,不是云台误差,这里不直接使用.
-        float target_yaw_abs = atan2f(vision_recv_data->y, vision_recv_data->x) * RAD_TO_DEG * VISION_YAW_DIR;
+        // The received horizontal vector currently points 180 degrees away from the aiming direction.
+        // Flip both components first; VISION_YAW_DIR only selects the yaw sign convention.
+        float target_x = vision_recv_data->x * VISION_XY_VECTOR_DIR;
+        float target_y = vision_recv_data->y * VISION_XY_VECTOR_DIR;
+        float target_yaw_abs = atan2f(target_y * VISION_YAW_DIR, target_x) * RAD_TO_DEG;
         float vis_yaw = WrapAngle180(target_yaw_abs - current_yaw_abs);
         float dist_xy = sqrtf(vision_recv_data->x * vision_recv_data->x +
                               vision_recv_data->y * vision_recv_data->y);
@@ -174,8 +178,8 @@ static void VisionAutoAimSet()
         // yaw 用“目标绝对方位 - 当前单圈 yaw”的最短误差驱动,
         // 最终参考值仍落在多圈 yaw 链路上,与 gimbal 的 IMU 反馈保持一致.
         gimbal_cmd_send.yaw = current_yaw + LimitStep(vis_yaw, VISION_TRACK_YAW_RATIO, VISION_TRACK_YAW_STEP_MAX);
-        VisionYawDebugLog(vision_recv_data->x,
-                          vision_recv_data->y,
+        VisionYawDebugLog(target_x,
+                          target_y,
                           target_yaw_abs,
                           vis_yaw,
                           current_yaw_abs,

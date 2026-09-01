@@ -42,6 +42,7 @@
 #define VISION_SCAN_YAW_STEP 0.2f   // 每个控制周期 yaw 扫描增量(度),RobotCMDTask 约 200Hz 时约 40deg/s
 
 /* 视觉跟踪参数:小电脑回传的 yaw 误差符号与限幅,用于消除自转/正反馈 */
+#define VISION_XY_VECTOR_DIR -1.0f // 水平位置向量与实际瞄准方向相反时取 -1,正常时取 1
 #define VISION_YAW_DIR 1.0f        // 视觉 y 左正 + 电机逆时针正时, yaw 修正方向取正
 #define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
 #define VISION_YAW_DEADBAND 0.05f  // 视觉 yaw 误差死区(度),抑制小幅来回抖动
