@@ -89,42 +89,6 @@ static float WrapAngle180(float angle)
     return angle;
 }
 
-static void VisionYawDebugLog(float x, float y, float target_yaw_abs, float yaw_error, float current_yaw_abs, float cmd_yaw)
-{
-    static uint16_t log_div = 0;
-    char x_str[24];
-    char y_str[24];
-    char target_yaw_abs_str[24];
-    char yaw_error_str[24];
-    char current_yaw_abs_str[24];
-    char cmd_yaw_str[24];
-    const char *side = "C";
-
-    if (++log_div < 40)
-        return;
-    log_div = 0;
-
-    if (y > 0.001f)
-        side = "L";
-    else if (y < -0.001f)
-        side = "R";
-
-    Float2Str(x_str, x);
-    Float2Str(y_str, y);
-    Float2Str(target_yaw_abs_str, target_yaw_abs);
-    Float2Str(yaw_error_str, yaw_error);
-    Float2Str(current_yaw_abs_str, current_yaw_abs);
-    Float2Str(cmd_yaw_str, cmd_yaw);
-    LOGINFO("[vision_yaw] side=%s x=%s y=%s target=%s err=%s cur=%s cmd=%s",
-            side,
-            x_str,
-            y_str,
-            target_yaw_abs_str,
-            yaw_error_str,
-            current_yaw_abs_str,
-            cmd_yaw_str);
-}
-
 /**
  * @brief 视觉自瞄目标解算
  *        有目标时按视觉误差闭环跟踪;无目标时仅 pitch 在限位内扫描,yaw 保持当前方向
@@ -161,7 +125,10 @@ static void VisionAutoAimSet()
         float target_x = vision_recv_data->x * VISION_XY_VECTOR_DIR;
         float target_y = vision_recv_data->y * VISION_XY_VECTOR_DIR;
         float target_yaw_abs = atan2f(target_y * VISION_YAW_DIR, target_x) * RAD_TO_DEG;
-        float vis_yaw = WrapAngle180(target_yaw_abs - current_yaw_abs);
+        // 原始误差不做角度环绕和最大误差限幅，仅用于 J-Scope 观察。
+        float vis_yaw_raw = target_yaw_abs - current_yaw_abs;
+        // 控制误差先环绕到 [-180, 180]，随后再执行 VISION_YAW_ERR_MAX 限幅。
+        float vis_yaw = WrapAngle180(vis_yaw_raw);
         float dist_xy = sqrtf(vision_recv_data->x * vision_recv_data->x +
                               vision_recv_data->y * vision_recv_data->y);
         float vis_pitch = gimbal_fetch_data.gimbal_imu_data.Roll; // 在单片机中roll和pitch的定义是相反的,所以这里用roll代替pitch
@@ -179,12 +146,17 @@ static void VisionAutoAimSet()
         // yaw 用“目标绝对方位 - 当前单圈 yaw”的最短误差驱动,
         // 最终参考值仍落在多圈 yaw 链路上,与 gimbal 的 IMU 反馈保持一致.
         gimbal_cmd_send.yaw = current_yaw + LimitStep(vis_yaw, VISION_TRACK_YAW_RATIO, VISION_TRACK_YAW_STEP_MAX);
-        VisionYawDebugLog(target_x,
-                          target_y,
-                          target_yaw_abs,
-                          vis_yaw,
-                          current_yaw_abs,
-                          gimbal_cmd_send.yaw);
+        /*
+         * J-Scope RTT channel order:
+         *   signal0: target_yaw_abs (deg, single-turn)
+         *   signal1: current_yaw_abs (deg, single-turn)
+         *   signal2: vis_yaw (deg, limited by VISION_YAW_ERR_MAX)
+         *   signal3: vis_yaw_raw (deg, before angle wrapping and all limiting)
+         */
+        JScopeSend4(target_yaw_abs,
+                    current_yaw_abs,
+                    vis_yaw,
+                    vis_yaw_raw);
 
         // pitch 同样由位置解算得到,再做限步平滑.
         float pitch_error = vis_pitch - current_pitch;
@@ -545,16 +517,4 @@ void RobotCMDTask()
 #endif // GIMBAL_BOARD
     PubPushMessage(shoot_cmd_pub, (void *)&shoot_cmd_send);
     PubPushMessage(gimbal_cmd_pub, (void *)&gimbal_cmd_send);
-
-    /*
-     * J-Scope RTT channel order:
-     *   signal0: yaw target (deg, multi-turn)
-     *   signal1: yaw feedback (deg, multi-turn)
-     *   signal2: pitch target (deg)
-     *   signal3: pitch feedback (deg; MCU Roll is the gimbal pitch axis)
-     */
-    JScopeSend4(gimbal_cmd_send.yaw,
-                gimbal_fetch_data.gimbal_imu_data.YawTotalAngle,
-                gimbal_cmd_send.pitch,
-                gimbal_fetch_data.gimbal_imu_data.Roll);
 }
