@@ -106,7 +106,9 @@ static void VisionAutoAimSet()
     static int8_t scan_dir = 1;     // 扫描方向,1 上 / -1 下
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_yaw_abs = gimbal_fetch_data.gimbal_imu_data.Yaw;
-    float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll; // 在单片机中roll和pitch的定义是相反的,所以这里用roll代替pitch
+    // pitch 命令必须与 GimbalTask 中 pitch_angle_feed 使用同一坐标系。
+    // 当前反馈为 Roll * GYRO2GIMBAL_DIR_PITCH（机械向上为正），不能直接使用原始 Roll。
+    float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
@@ -131,7 +133,8 @@ static void VisionAutoAimSet()
         float vis_yaw = WrapAngle180(vis_yaw_raw);
         float dist_xy = sqrtf(vision_recv_data->x * vision_recv_data->x +
                               vision_recv_data->y * vision_recv_data->y);
-        float vis_pitch = gimbal_fetch_data.gimbal_imu_data.Roll; // 在单片机中roll和pitch的定义是相反的,所以这里用roll代替pitch
+        // 视觉 z 解算出的目标俯仰角直接放到“机械向上为正”的 pitch 控制坐标系。
+        float vis_pitch = current_pitch;
 
         if (dist_xy > 0.001f)
             vis_pitch = atan2f(vision_recv_data->z, dist_xy) * RAD_TO_DEG;
@@ -146,21 +149,33 @@ static void VisionAutoAimSet()
         // yaw 用“目标绝对方位 - 当前单圈 yaw”的最短误差驱动,
         // 最终参考值仍落在多圈 yaw 链路上,与 gimbal 的 IMU 反馈保持一致.
         gimbal_cmd_send.yaw = current_yaw + LimitStep(vis_yaw, VISION_TRACK_YAW_RATIO, VISION_TRACK_YAW_STEP_MAX);
-        /*
+         /*
          * J-Scope RTT channel order:
          *   signal0: target_yaw_abs (deg, single-turn)
          *   signal1: current_yaw_abs (deg, single-turn)
          *   signal2: vis_yaw (deg, limited by VISION_YAW_ERR_MAX)
          *   signal3: vis_yaw_raw (deg, before angle wrapping and all limiting)
          */
-        JScopeSend4(target_yaw_abs,
-                    current_yaw_abs,
-                    vis_yaw,
-                    vis_yaw_raw);
+        // JScopeSend4(target_yaw_abs,
+        //             current_yaw_abs,
+        //             vis_yaw,
+        //             vis_yaw_raw);
 
         // pitch 同样由位置解算得到,再做限步平滑.
         float pitch_error = vis_pitch - current_pitch;
         gimbal_cmd_send.pitch = current_pitch + LimitStep(pitch_error, VISION_TRACK_PITCH_RATIO, VISION_TRACK_PITCH_STEP_MAX);
+
+        /*
+         * 临时切换为 pitch 调试波形，确认视觉目标、控制反馈和命令是否一致：
+         *   signal0: vis_pitch（视觉解算目标角，deg）
+         *   signal1: current_pitch（PID 实际坐标系反馈，deg）
+         *   signal2: pitch_error（限步前误差，deg）
+         *   signal3: pitch command（限步后的命令，deg）
+         */
+        JScopeSend4(vis_pitch,
+                    current_pitch,
+                    pitch_error,
+                    gimbal_cmd_send.pitch);
         // 复位扫描基准,使丢失目标后从当前位置继续扫描
         scan_pitch = current_pitch;
     }
