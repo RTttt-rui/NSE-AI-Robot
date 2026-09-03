@@ -1,6 +1,7 @@
 #include "gimbal.h"
 #include "robot_def.h"
 #include "dji_motor.h"
+#include "motor_task.h"
 #include "ins_task.h"
 #include "message_center.h"
 #include "general_def.h"
@@ -48,7 +49,7 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 14, // 视觉动态目标峰值跟随不足时优先加大外环Kp
+                .Kp = 16, // 由 yaw 实测数据小幅提高，缩短约 23ms 的角度跟随滞后
                 .Ki = 0,
                 .Kd = 0,
                 .DeadBand = 0.1,
@@ -58,7 +59,7 @@ void GimbalInit()
                 .MaxOut = 1000,
             },
             .speed_PID = {
-                .Kp = 60,  // 50
+                .Kp = 70,  // 小幅提高速度环响应，改善动态跟随；保留 5000 输出限幅
                 .Ki = 200, // 200
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
@@ -95,8 +96,8 @@ void GimbalInit()
                 .MaxOut = 500,
             },
             .speed_PID = {
-                .Kp = 50,  // 50
-                .Ki = 0, // 350
+                .Kp = 50,
+                .Ki = 200, // 增加积分，消除数据中约 1.5deg 的静态下垂误差
                 .Kd = 0,   // 0
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 2500,
@@ -121,6 +122,13 @@ void GimbalInit()
     // 电机对total_angle闭环,上电时为零,会保持静止,收到遥控器数据再动
     yaw_motor = DJIMotorInit(&yaw_config);
     pitch_motor = DJIMotorInit(&pitch_config);
+
+    // pitch PID 调试暂时关闭；保留注册代码，之后切回 pitch 时直接取消注释即可。
+    // MotorTaskSetJScopeMotor(pitch_motor);
+
+    // 当前调试 yaw 串级 PID，由 1kHz MotorControlTask 在完成控制计算后发送最新波形。
+    // 这里只能注册一个电机，避免 yaw/pitch 数据交替写入同一个 J-Scope RTT 通道。
+    MotorTaskSetJScopeMotor(yaw_motor);
 
     gimbal_pub = PubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
     gimbal_sub = SubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));

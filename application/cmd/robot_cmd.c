@@ -22,9 +22,9 @@
 #define GIMBAL_YAW_ABS_RANGE 180.0f     // 左摇杆水平打满对应归中点左右各180度,覆盖单圈
 #define RAD_TO_DEG 57.295779513f
 #define VISION_TRACK_YAW_RATIO 1.0f    // yaw 跟随比例,过大容易过度和来回摆,减小后会更稳
-#define VISION_TRACK_PITCH_RATIO 0.30f  // pitch 跟进比例,值越小越慢
+#define VISION_TRACK_PITCH_RATIO 1.0f  // pitch 跟进比例,值越小越慢
 #define VISION_TRACK_YAW_STEP_MAX 3.0f // 每个控制周期 yaw 最大改变量(度),进一步限制突兀修正
-#define VISION_TRACK_PITCH_STEP_MAX 1.5f // 每个控制周期 pitch 最大改变量(度),200Hz 下约 300deg/s
+#define VISION_TRACK_PITCH_STEP_MAX 3.0f // 每个控制周期 pitch 最大改变量(度),200Hz 下约 300deg/s
 // GIMBAL_PITCH_ABS_MIN/MAX_ANGLE 已移至 robot_def.h,与其他视觉自瞄参数集中管理
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
@@ -172,10 +172,11 @@ static void VisionAutoAimSet()
          *   signal2: pitch_error（限步前误差，deg）
          *   signal3: pitch command（限步后的命令，deg）
          */
-        JScopeSend4(vis_pitch,
-                    current_pitch,
-                    pitch_error,
-                    gimbal_cmd_send.pitch);
+        // 视觉解算调试暂时关闭；当前由 MotorControlTask 发送 pitch 串级 PID 波形。
+        // JScopeSend4(vis_pitch,
+        //             current_pitch,
+        //             pitch_error,
+        //             gimbal_cmd_send.pitch);
         // 复位扫描基准,使丢失目标后从当前位置继续扫描
         scan_pitch = current_pitch;
     }
@@ -514,11 +515,13 @@ void RobotCMDTask()
 
     // 设置视觉发送数据,将云台 IMU 姿态与敌方颜色/弹速发给小电脑(对应 COD 的 MiniPC_Task 发送)
     // VisionSetAltitude() 内部负责 deg->rad 以及本板 IMU roll/pitch 与视觉协议字段对调.
+    // 控制链路把 -Roll 定义为机械 pitch 正方向；发给视觉的 pitch 必须使用同一符号，
+    // 否则上位机姿态补偿方向相反，目标到达画面中心后 z 误差仍不能正确收敛。
     // 注意:发给小电脑的 yaw 用单圈有界 Yaw(对应 COD 的 INS_Info.Yaw_Angle),不能用多圈 YawTotalAngle,
     // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
     VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
                       gimbal_fetch_data.gimbal_imu_data.Pitch,
-                      gimbal_fetch_data.gimbal_imu_data.Roll);
+                      gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH);
     VisionSetFlag(chassis_fetch_data.enemy_color, VISION_MODE_AIM, chassis_fetch_data.bullet_speed);
     VisionSend();
 

@@ -33,8 +33,8 @@
 #define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 
 /* 视觉自瞄参数,由 COD 哨兵自瞄移植而来,需按实际机器人标定 */
-#define GIMBAL_PITCH_ABS_MIN_ANGLE -23.0f // pitch 软件限位下限(度),对应 COD 的 -23
-#define GIMBAL_PITCH_ABS_MAX_ANGLE 18.0f  // pitch 软件限位上限(度),对应 COD 的 18
+#define GIMBAL_PITCH_ABS_MIN_ANGLE -40.0f // pitch 软件限位下限(度),对应 COD 的 -23
+#define GIMBAL_PITCH_ABS_MAX_ANGLE 40.0f  // pitch 软件限位上限(度),对应 COD 的 18
 #define VISION_SCAN_PITCH_MIN GIMBAL_PITCH_ABS_MIN_ANGLE // 哨兵自瞄扫描下限(度)
 #define VISION_SCAN_PITCH_MAX GIMBAL_PITCH_ABS_MAX_ANGLE // 哨兵自瞄扫描上限(度)
 #define VISION_SCAN_PITCH_STEP 0.0f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关

@@ -11,6 +11,8 @@
 #ifndef MOTOR_TASK_H
 #define MOTOR_TASK_H
 
+#include "dji_motor.h"
+
 
 /**
  * @brief 电机控制闭环任务,在RTOS中应该设定为1Khz运行
@@ -21,5 +23,12 @@
  */
 void MotorControlTask();
 
-#endif // !MOTOR_TASK_H
+/**
+ * @brief 选择一个 DJI 电机，由 1kHz 电机任务发送其串级 PID 波形。
+ *
+ * J-Scope 四通道依次为：角度目标、角度反馈、速度目标、速度反馈。
+ * 传入 NULL 可关闭发送。
+ */
+void MotorTaskSetJScopeMotor(DJIMotorInstance *motor);
 
+#endif // !MOTOR_TASK_H
