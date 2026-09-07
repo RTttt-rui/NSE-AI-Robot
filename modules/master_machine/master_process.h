@@ -90,5 +90,12 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
 void VisionSetAltitude(float yaw, float pitch, float roll);
 void VisionSend(void);
 uint8_t VisionIsOnline(void);
+/**
+ * @brief 安全复制一帧完整视觉数据，避免控制任务读到串口回调正在改写的半帧数据
+ * @param snapshot 输出的视觉数据副本
+ * @param frame_id 输出的有效帧编号；每收到一帧CRC正确的数据加1，可传NULL
+ * @return 1=复制成功，0=传入的snapshot为空
+ */
+uint8_t VisionGetSnapshot(Vision_Recv_s *snapshot, uint32_t *frame_id);
 
 #endif

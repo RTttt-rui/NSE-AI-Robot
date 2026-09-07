@@ -126,9 +126,10 @@ void GimbalInit()
     // pitch PID 调试暂时关闭；保留注册代码，之后切回 pitch 时直接取消注释即可。
     // MotorTaskSetJScopeMotor(pitch_motor);
 
-    // 当前调试 yaw 串级 PID，由 1kHz MotorControlTask 在完成控制计算后发送最新波形。
-    // 这里只能注册一个电机，避免 yaw/pitch 数据交替写入同一个 J-Scope RTT 通道。
-    MotorTaskSetJScopeMotor(yaw_motor);
+    // 当前将唯一的J-Scope RTT通道交给robot_cmd发送视觉滤波波形。
+    // 因此这里关闭电机PID波形，避免1kHz motor_task和200Hz cmd同时写通道造成数据混乱。
+    // 调完视觉后若要恢复yaw PID波形，注释掉下一行并恢复 MotorTaskSetJScopeMotor(yaw_motor)。
+    MotorTaskSetJScopeMotor(NULL);
 
     gimbal_pub = PubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
     gimbal_sub = SubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));

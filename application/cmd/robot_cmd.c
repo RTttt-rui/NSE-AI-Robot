@@ -25,6 +25,44 @@
 #define VISION_TRACK_PITCH_RATIO 1.0f  // pitch 跟进比例,值越小越慢
 #define VISION_TRACK_YAW_STEP_MAX 3.0f // 每个控制周期 yaw 最大改变量(度),进一步限制突兀修正
 #define VISION_TRACK_PITCH_STEP_MAX 3.0f // 每个控制周期 pitch 最大改变量(度),200Hz 下约 300deg/s
+/*
+ * 视觉目标 α-β 滤波器参数：
+ *
+ * 小电脑通常只以 30~60Hz 发送目标，而 RobotCMDTask 约以 200Hz 运行。
+ * 如果每收到一帧就直接改变目标角，电机会按照视觉帧率一级一级地移动，看起来像“卡顿”。
+ * 这里在新视觉帧到来时校正目标角和目标角速度，在两帧之间利用角速度连续预测目标角。
+ */
+#define VISION_FILTER_ALPHA 0.55f // 位置校正强度：越大越紧跟测量值，越小越平滑但延迟越大
+#define VISION_FILTER_BETA 0.10f  // 速度校正强度：越大越容易跟上运动目标，但过大会超前或摆动
+#define VISION_FILTER_DT_MIN 0.005f // 视觉帧间隔下限(s)，防止间隔异常小时速度估计被放大
+#define VISION_FILTER_DT_MAX 0.10f  // 视觉帧间隔上限(s)，防止长时间丢帧污染速度估计
+#define VISION_FILTER_SPEED_MAX 500.0f // 滤波器估计角速度限幅(deg/s)，防止坏帧让云台突然抽动
+#define VISION_FILTER_PREDICT_MAX 0.08f // 最多向前预测80ms，超过后不再继续外推
+
+/*
+ * 视觉滤波 J-Scope 调试视图，修改下面的数字后重新编译：
+ *
+ * 1：yaw跟踪总览（手持装甲板左右摆动优先看这个）
+ *    signal0 = 视觉原始yaw目标角(deg，多圈化后与IMU处于同一坐标系)
+ *    signal1 = α-β滤波并进行帧间预测后的yaw目标角(deg)
+ *    signal2 = cmd实际下发给云台的yaw命令(deg，包含单周期限步)
+ *    signal3 = 云台IMU实际yaw反馈(deg)
+ *
+ * 2：yaw滤波器内部状态（总览调不明白时再看）
+ *    signal0 = 视觉原始yaw目标角(deg)
+ *    signal1 = α校正后、尚未进行帧间外推的yaw状态(deg)
+ *    signal2 = 滤波器估计的目标yaw角速度(deg/s)
+ *    signal3 = 最近两帧视觉数据的间隔(ms)
+ *
+ * 3：pitch跟踪总览（手持装甲板上下摆动时看）
+ *    signal0 = 视觉原始pitch目标角(deg)
+ *    signal1 = α-β滤波并进行帧间预测后的pitch目标角(deg)
+ *    signal2 = cmd实际下发给云台的pitch命令(deg)
+ *    signal3 = 云台IMU实际pitch反馈(deg)
+ *
+ * 注意：J-Scope RTT通道只能有一个发送方。启用这里以后，motor_task中的PID波形发送必须关闭。
+ */
+#define VISION_FILTER_JSCOPE_VIEW 1
 // GIMBAL_PITCH_ABS_MIN/MAX_ANGLE 已移至 robot_def.h,与其他视觉自瞄参数集中管理
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
@@ -104,6 +142,23 @@ static void VisionAutoAimSet()
 {
     static float scan_pitch = 0.0f; // 扫描累积的 pitch 目标(度)
     static int8_t scan_dir = 1;     // 扫描方向,1 上 / -1 下
+    static uint8_t filter_inited = 0; // 0表示刚进入自瞄/刚重新识别目标，需要初始化滤波器
+    static uint32_t last_frame_id = 0; // 上一次处理过的视觉帧编号，用于判断是否来了新帧
+    static float last_frame_time = 0.0f; // 上一帧被滤波器处理时的时间(s)
+    static float yaw_filtered = 0.0f;   // 滤波器保存的目标yaw单圈绝对角(deg)
+    static float pitch_filtered = 0.0f; // 滤波器保存的目标pitch绝对角(deg)
+    static float yaw_velocity = 0.0f;   // 根据多帧目标位置估计的yaw角速度(deg/s)
+    static float pitch_velocity = 0.0f; // 根据多帧目标位置估计的pitch角速度(deg/s)
+    static float vision_frame_dt = 0.0f; // 最近两帧有效视觉数据的间隔(s)，仅用于调试观察
+
+    /*
+     * 串口回调可能随时更新视觉数据，不能在下面的计算中一直读取共享结构体。
+     * VisionGetSnapshot 会复制出一份完整且前后一致的本地数据，避免读到一半旧、一半新的帧。
+     */
+    Vision_Recv_s vision_frame; // 当前控制周期使用的视觉数据副本
+    uint32_t frame_id = 0;      // 该数据副本对应的视觉帧编号
+    uint8_t snapshot_ok = VisionGetSnapshot(&vision_frame, &frame_id); // 1表示快照读取成功
+    float now = DWT_GetTimeline_s(); // 当前时间，用来计算真实视觉帧间隔
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_yaw_abs = gimbal_fetch_data.gimbal_imu_data.Yaw;
     // pitch 命令必须与 GimbalTask 中 pitch_angle_feed 使用同一坐标系。
@@ -114,8 +169,7 @@ static void VisionAutoAimSet()
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
 
     // 仅在视觉在线且抓到目标时跟踪,否则回退到哨兵扫描(避免离线/坏帧导致自转)
-    //if (vision_recv_data->tracking && VisionIsOnline())
-    if (vision_recv_data->tracking)
+    if (snapshot_ok && vision_frame.tracking && VisionIsOnline())
     {
         // 当前默认按“视觉已做 IMU 补偿”的坐标使用:
         // x=前后,y=左右,atan2(y, x) 得到目标在稳定系下的绝对方位角(单圈),
@@ -124,20 +178,86 @@ static void VisionAutoAimSet()
         // 协议里的 yaw 是目标自身姿态,不是云台误差,这里不直接使用.
         // The received horizontal vector currently points 180 degrees away from the aiming direction.
         // Flip both components first; VISION_YAW_DIR only selects the yaw sign convention.
-        float target_x = vision_recv_data->x * VISION_XY_VECTOR_DIR;
-        float target_y = vision_recv_data->y * VISION_XY_VECTOR_DIR;
+        float target_x = vision_frame.x * VISION_XY_VECTOR_DIR;
+        float target_y = vision_frame.y * VISION_XY_VECTOR_DIR;
         float target_yaw_abs = atan2f(target_y * VISION_YAW_DIR, target_x) * RAD_TO_DEG;
         // 原始误差不做角度环绕和最大误差限幅，仅用于 J-Scope 观察。
         float vis_yaw_raw = target_yaw_abs - current_yaw_abs;
         // 控制误差先环绕到 [-180, 180]，随后再执行 VISION_YAW_ERR_MAX 限幅。
         float vis_yaw = WrapAngle180(vis_yaw_raw);
-        float dist_xy = sqrtf(vision_recv_data->x * vision_recv_data->x +
-                              vision_recv_data->y * vision_recv_data->y);
+        float dist_xy = sqrtf(vision_frame.x * vision_frame.x +
+                              vision_frame.y * vision_frame.y);
         // 视觉 z 解算出的目标俯仰角直接放到“机械向上为正”的 pitch 控制坐标系。
         float vis_pitch = current_pitch;
 
         if (dist_xy > 0.001f)
-            vis_pitch = atan2f(vision_recv_data->z, dist_xy) * RAD_TO_DEG;
+            vis_pitch = atan2f(vision_frame.z, dist_xy) * RAD_TO_DEG;
+
+        /* 原始单圈yaw转换到当前IMU多圈角附近，避免J-Scope曲线在±180°处跳变360°。 */
+        float target_yaw_multiturn = current_yaw + WrapAngle180(target_yaw_abs - current_yaw_abs);
+
+        /*
+         * α-β 滤波分为三步：
+         * 1. 按上一帧估计的角速度，预测目标现在应该到达的角度；
+         * 2. 用视觉实测角度减去预测角度，得到预测残差；
+         * 3. 用 α 修正目标角，用 β 修正目标角速度。
+         *
+         * 注意：只有 frame_id 改变时才进行校正，确保同一视觉帧不会被200Hz任务重复使用。
+         */
+        if (!filter_inited)
+        {
+            // 第一次识别到目标时直接使用测量角，速度从0开始，避免旧目标的滤波状态残留。
+            yaw_filtered = target_yaw_abs;
+            pitch_filtered = vis_pitch;
+            yaw_velocity = 0.0f;
+            pitch_velocity = 0.0f;
+            last_frame_time = now;
+            last_frame_id = frame_id;
+            filter_inited = 1;
+        }
+        else if (frame_id != last_frame_id)
+        {
+            // 新视觉帧距离上一帧的实际时间。异常的过短/过长间隔会被限制。
+            float dt = LimitFloat(now - last_frame_time, VISION_FILTER_DT_MIN, VISION_FILTER_DT_MAX);
+            vision_frame_dt = dt;
+
+            // 预测：预测角 = 上一帧滤波角 + 估计角速度 × 帧间隔。
+            float yaw_prediction = yaw_filtered + yaw_velocity * dt;
+            float pitch_prediction = pitch_filtered + pitch_velocity * dt;
+
+            // 残差 = 视觉测量角 - 预测角。yaw必须处理±180°边界，避免过零时误判为跳变360°。
+            float yaw_residual = WrapAngle180(target_yaw_abs - yaw_prediction);
+            float pitch_residual = vis_pitch - pitch_prediction;
+
+            // α校正角度：保留一部分预测值，同时吸收一部分最新视觉测量。
+            yaw_filtered = yaw_prediction + VISION_FILTER_ALPHA * yaw_residual;
+            pitch_filtered = pitch_prediction + VISION_FILTER_ALPHA * pitch_residual;
+
+            // β校正速度：如果测量总在预测前方，就逐渐提高估计速度；反之逐渐降低。
+            yaw_velocity += VISION_FILTER_BETA * yaw_residual / dt;
+            pitch_velocity += VISION_FILTER_BETA * pitch_residual / dt;
+
+            // 坏帧会产生很大的残差，因此必须限制估计角速度。
+            yaw_velocity = LimitFloat(yaw_velocity, -VISION_FILTER_SPEED_MAX, VISION_FILTER_SPEED_MAX);
+            pitch_velocity = LimitFloat(pitch_velocity, -VISION_FILTER_SPEED_MAX, VISION_FILTER_SPEED_MAX);
+
+            // 保存本帧编号和时间，使这一帧不会在下个200Hz控制周期被重复校正。
+            last_frame_time = now;
+            last_frame_id = frame_id;
+        }
+
+        /*
+         * RobotCMDTask 比视觉帧率高，所以多数控制周期不会收到新帧。
+         * 此时根据估计速度在两帧之间连续外推目标角，使下发目标不再呈阶梯状。
+         * predict_dt 最大限制为80ms，丢帧太久后保持最后预测位置，不让目标无限跑远。
+         */
+        float predict_dt = LimitFloat(now - last_frame_time, 0.0f, VISION_FILTER_PREDICT_MAX);
+        float target_yaw_filtered = yaw_filtered + yaw_velocity * predict_dt;
+        float target_pitch_filtered = pitch_filtered + pitch_velocity * predict_dt;
+
+        // 把滤波、预测后的目标yaw重新换算为相对当前云台的最短控制误差。
+        vis_yaw_raw = target_yaw_filtered - current_yaw_abs;
+        vis_yaw = WrapAngle180(vis_yaw_raw);
 
         if (vis_yaw > VISION_YAW_ERR_MAX)
             vis_yaw = VISION_YAW_ERR_MAX;
@@ -162,8 +282,30 @@ static void VisionAutoAimSet()
         //             vis_yaw_raw);
 
         // pitch 同样由位置解算得到,再做限步平滑.
-        float pitch_error = vis_pitch - current_pitch;
+        float pitch_error = target_pitch_filtered - current_pitch;
         gimbal_cmd_send.pitch = current_pitch + LimitStep(pitch_error, VISION_TRACK_PITCH_RATIO, VISION_TRACK_PITCH_STEP_MAX);
+
+        /*
+         * 在cmd的200Hz控制周期中发送视觉跟踪波形。
+         * 预测yaw也转换到当前多圈角附近，这样四条曲线可以直接叠加比较。
+         */
+        float target_yaw_filtered_multiturn = current_yaw + WrapAngle180(target_yaw_filtered - current_yaw_abs);
+#if VISION_FILTER_JSCOPE_VIEW == 1
+        JScopeSend4(target_yaw_multiturn,
+                    target_yaw_filtered_multiturn,
+                    gimbal_cmd_send.yaw,
+                    current_yaw);
+#elif VISION_FILTER_JSCOPE_VIEW == 2
+        JScopeSend4(target_yaw_multiturn,
+                    current_yaw + WrapAngle180(yaw_filtered - current_yaw_abs),
+                    yaw_velocity,
+                    vision_frame_dt * 1000.0f);
+#elif VISION_FILTER_JSCOPE_VIEW == 3
+        JScopeSend4(vis_pitch,
+                    target_pitch_filtered,
+                    gimbal_cmd_send.pitch,
+                    current_pitch);
+#endif
 
         /*
          * 临时切换为 pitch 调试波形，确认视觉目标、控制反馈和命令是否一致：
@@ -182,6 +324,11 @@ static void VisionAutoAimSet()
     }
     else
     {
+        // 丢失目标或视觉离线后清除滤波器；下一次抓到目标时从新目标重新初始化。
+        filter_inited = 0;
+        yaw_velocity = 0.0f;
+        pitch_velocity = 0.0f;
+        vision_frame_dt = 0.0f;
         // 无目标/视觉离线:哨兵自瞄扫描,pitch 在限位间往复,直到视觉再次抓到目标
         scan_pitch += scan_dir * VISION_SCAN_PITCH_STEP;
         if (scan_pitch >= VISION_SCAN_PITCH_MAX)
