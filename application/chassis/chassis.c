@@ -178,6 +178,7 @@ void ChassisInit()
  * @brief 计算每个轮毂电机的输出,正运动学解算
  *        用宏进行预替换减小开销,运动解算具体过程参考教程
  */
+//#if !OMNI_DRIVE
 static void MecanumCalculate()
 {
     vt_lf = -chassis_vx - chassis_vy - chassis_cmd_recv.wz * LF_CENTER;
@@ -185,8 +186,9 @@ static void MecanumCalculate()
     vt_lb = chassis_vx - chassis_vy - chassis_cmd_recv.wz * LB_CENTER;
     vt_rb = chassis_vx + chassis_vy - chassis_cmd_recv.wz * RB_CENTER;
 }
+//#endif /* !OMNI_DRIVE */
 
-#if OMNI_DRIVE
+//#if OMNI_DRIVE
 #define COS45 0.70710678f
 // 全向轮 X 型排列: 四个轮子距中心等距 (用 LF_CENTER 近似, 四个 CENTER 宏值相等时成立)
 #define OMNI_L (LF_CENTER)
@@ -195,16 +197,17 @@ static void MecanumCalculate()
  * @brief 四轮全向轮运动学解算 (X 型排列, 轮子互成 90°)
  *
  * 轮子布局:  RF=45°, LF=135°, LB=225°, RB=315°
- * 公式: v_i = vx*cos(θ) + vy*sin(θ) - wz*L
+ * 公式: v_i = vx*cos(θ) + vy*sin(θ) + wz*L
  */
 static void OmniCalculate()
 {
-    vt_rf =  chassis_vx * COS45 + chassis_vy * COS45 - chassis_cmd_recv.wz * OMNI_L;
-    vt_lf = -chassis_vx * COS45 + chassis_vy * COS45 - chassis_cmd_recv.wz * OMNI_L;
-    vt_lb = -chassis_vx * COS45 - chassis_vy * COS45 - chassis_cmd_recv.wz * OMNI_L;
-    vt_rb =  chassis_vx * COS45 - chassis_vy * COS45 - chassis_cmd_recv.wz * OMNI_L;
+    // 当前实车前后、左右方向均与命令相反，因此反转 vx 和 vy 投影项；wz 保持不变。
+    vt_rf =  chassis_vx * COS45 + chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_lf = -chassis_vx * COS45 + chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_lb = -chassis_vx * COS45 - chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_rb =  chassis_vx * COS45 - chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
 }
-#endif
+//#endif /* OMNI_DRIVE */
 
 /**
  * @brief 根据裁判系统和电容剩余容量对输出进行限制并设置电机参考值
@@ -291,8 +294,8 @@ void ChassisTask()
     // 根据控制模式设定旋转速度
     switch (chassis_cmd_recv.chassis_mode)
     {
-    case CHASSIS_NO_FOLLOW: // 底盘不旋转,但维持全向机动,一般用于调整云台姿态
-        chassis_cmd_recv.wz = 0;
+    case CHASSIS_NO_FOLLOW: // 不跟随云台,保留上层遥控器传入的 wz,允许左摇杆控制旋转
+        // chassis_cmd_recv.wz 已由 robot_cmd.c 根据左摇杆写入，此处不能再清零。
         break;
     case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台,不单独设置pid,以误差角度平方为速度输出
         chassis_cmd_recv.wz = -1.5f * chassis_cmd_recv.offset_angle * abs(chassis_cmd_recv.offset_angle);

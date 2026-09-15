@@ -67,10 +67,10 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 
 // 底盘电机 CAN ID，对应 C620/M3508 电调拨码。
 // LF/RF/LB/RB 分别表示左前、右前、左后、右后。
-#define CHASSIS_MOTOR_LF_ID 1  // 左前底盘电机 CAN ID
-#define CHASSIS_MOTOR_RF_ID 2  // 右前底盘电机 CAN ID
-#define CHASSIS_MOTOR_LB_ID 4  // 左后底盘电机 CAN ID
-#define CHASSIS_MOTOR_RB_ID 3  // 右后底盘电机 CAN ID
+#define CHASSIS_MOTOR_LF_ID 4  // 左前底盘电机 CAN ID
+#define CHASSIS_MOTOR_RF_ID 1  // 右前底盘电机 CAN ID
+#define CHASSIS_MOTOR_LB_ID 3  // 左后底盘电机 CAN ID
+#define CHASSIS_MOTOR_RB_ID 2  // 右后底盘电机 CAN ID
 
 // 底盘电机输出方向反转标志：0=不反转，1=反转。
 // 该标志会在 DJI 电机 PID 输出阶段对参考值取反，用于适配安装方向。
@@ -80,9 +80,17 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #define CHASSIS_MOTOR_RB_REVERSE 1  // 右后底盘电机是否反转，0=不反转，1=反转
 
 // 底盘运动学类型和命令方向修正。
+// 只需修改 CHASSIS_DRIVE_TYPE，即可在 chassis.c 中切换对应的运动学解算：
+//   CHASSIS_DRIVE_MECANUM：麦克纳姆轮，使用 MecanumCalculate()
+//   CHASSIS_DRIVE_OMNI_X ：X 型四全向轮，使用 OmniCalculate()
 #define CHASSIS_DRIVE_MECANUM 0  // 麦克纳姆轮
 #define CHASSIS_DRIVE_OMNI_X 1  // X 型四全向轮
-#define CHASSIS_DRIVE_TYPE CHASSIS_DRIVE_MECANUM  // 当前底盘运动学类型
+#define CHASSIS_DRIVE_TYPE CHASSIS_DRIVE_OMNI_X  // 当前底盘运动学类型
+
+#if (CHASSIS_DRIVE_TYPE != CHASSIS_DRIVE_MECANUM) && \
+    (CHASSIS_DRIVE_TYPE != CHASSIS_DRIVE_OMNI_X)
+#error Invalid CHASSIS_DRIVE_TYPE! Select CHASSIS_DRIVE_MECANUM or CHASSIS_DRIVE_OMNI_X.
+#endif
 #define CHASSIS_CMD_DIR_TRIM_DEG 0.0f  // 平动命令方向零偏修正，单位 deg
 
 // 单轮测试模式。
@@ -117,7 +125,7 @@ typedef enum
 {
     CHASSIS_ZERO_FORCE = 0,  // 零力/急停模式，底盘电机输出电流为 0
     CHASSIS_ROTATE,  // 小陀螺模式，底盘自旋同时保留平动能力
-    CHASSIS_NO_FOLLOW,  // 不跟随云台，wz 强制为 0，平动方向按底盘坐标系解释
+    CHASSIS_NO_FOLLOW,  // 不跟随云台，保留上层 wz，平动方向按底盘坐标系解释
     CHASSIS_FOLLOW_GIMBAL_YAW,  // 跟随云台 yaw，根据 offset_angle 生成旋转速度
 } chassis_mode_e;
 
