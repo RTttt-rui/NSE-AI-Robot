@@ -1,0 +1,215 @@
+#pragma once
+#ifndef ROBOT_DEF_H
+#define ROBOT_DEF_H
+
+#include "ins_task.h"
+#include "master_process.h"
+#include "stdint.h"
+
+// 板级模式选择：三者只能启用一个。
+// ONE_BOARD 表示云台、底盘、发射、命令解析都运行在同一块控制板上。
+// 双板模式下，CHASSIS_BOARD 只运行底盘应用，GIMBAL_BOARD 运行命令/云台/发射应用，
+// 两块板通过 CANComm 传递 Chassis_Ctrl_Cmd_s 和 Chassis_Upload_Data_s。
+#define ONE_BOARD  // 单板控制整车
+// #define CHASSIS_BOARD  // 底盘板（双板模式）
+// #define GIMBAL_BOARD   // 云台板（双板模式）
+
+// 视觉通信接口选择：VCP 表示 USB 虚拟串口；UART 表示普通硬件串口。
+#define VISION_USE_VCP  // 视觉数据通过VCP传输
+// #define VISION_USE_UART  // 视觉数据通过普通硬件串口传输
+
+// 导航通信接口选择。
+// 启用 NAVIGATION_USE_USART6 后，USART6 用于接收 ROS 导航速度指令，
+// 原本挂在 USART6 上的裁判系统/UI 不再初始化，底盘功率上限改用下面的默认值。
+#define NAVIGATION_USE_USART6  // USART6用于接收ROS导航速度指令,启用后不再使用USART6裁判系统/UI
+#define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
+
+// 云台零位和软件限位参数。
+// yaw/pitch 编码器值范围为 0~8191，代码中会换算为 0~360 度。
+#define YAW_CHASSIS_ALIGN_ECD 2711  // 云台正对底盘 x 正方向时的 yaw 电机编码器值
+#define YAW_ECD_GREATER_THAN_4096 0  // 对齐点是否在编码器半圈之后，0=小于4096，1=大于4096
+#define PITCH_HORIZON_ECD 3412  // pitch 水平时的编码器值
+#define PITCH_MAX_ANGLE 0  // pitch 最大角度限制，单位 deg；当前为 0 表示未配置
+#define PITCH_MIN_ANGLE 0  // pitch 最小角度限制，单位 deg；当前为 0 表示未配置
+
+// 发射机构参数。
+#define ONE_BULLET_DELTA_ANGLE 36  // 拨一发弹丸时拨盘输出轴需要转过的角度，单位 deg
+#define REDUCTION_RATIO_LOADER 19.0f  // 拨弹电机减速比，用于电机角度和拨盘角度换算
+#define NUM_PER_CIRCLE 10  // 拨盘一圈对应的弹丸数量
+
+// 底盘几何参数，单位 mm。
+#define WHEEL_BASE 350  // 前后轮中心距，单位 mm
+#define TRACK_WIDTH 300  // 左右轮中心距，单位 mm
+#define CENTER_GIMBAL_OFFSET_X 0  // 云台旋转中心相对底盘几何中心的 x 向偏移，单位 mm
+#define CENTER_GIMBAL_OFFSET_Y 0  // 云台旋转中心相对底盘几何中心的 y 向偏移，单位 mm
+#define RADIUS_WHEEL 75  // 轮半径，若做严格 m/s 到电机角速度换算会用到
+#define REDUCTION_RATIO_WHEEL 19.0f  // 底盘 M3508 减速比，常见 C620+M3508 为 19:1
+// 轮缘线速度 mm/s -> M3508 电机转子角速度 deg/s
+// 180 / pi ≈ 57.2957795
+#define CHASSIS_WHEEL_LINEAR_TO_MOTOR_APS  (REDUCTION_RATIO_WHEEL * 57.2957795f / RADIUS_WHEEL)
+
+
+// IMU 坐标轴到云台坐标轴的方向系数。
+// 若某轴反馈方向与控制正方向相反，将对应值改为 -1。
+#define GYRO2GIMBAL_DIR_YAW 1  // yaw 轴方向系数，1=同向，-1=反向
+#define GYRO2GIMBAL_DIR_PITCH 1  // pitch 轴方向系数，1=同向，-1=反向
+#define GYRO2GIMBAL_DIR_ROLL 1  // roll 轴方向系数，1=同向，-1=反向
+
+// 底盘实际 yaw 角速度，单位 deg/s。
+// chassis.c 通过 offset_angle 微分估算，供云台 yaw 前馈使用。
+extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/s，由 chassis.c 更新
+
+#if (defined(ONE_BOARD) && defined(CHASSIS_BOARD)) || \
+    (defined(ONE_BOARD) && defined(GIMBAL_BOARD)) ||  \
+    (defined(CHASSIS_BOARD) && defined(GIMBAL_BOARD))
+#error Conflict board definition! You can only define one board type.
+#endif
+
+// 底盘电机 CAN ID，对应 C620/M3508 电调拨码。
+// LF/RF/LB/RB 分别表示左前、右前、左后、右后。
+#define CHASSIS_MOTOR_LF_ID 1  // 左前底盘电机 CAN ID
+#define CHASSIS_MOTOR_RF_ID 2  // 右前底盘电机 CAN ID
+#define CHASSIS_MOTOR_LB_ID 4  // 左后底盘电机 CAN ID
+#define CHASSIS_MOTOR_RB_ID 3  // 右后底盘电机 CAN ID
+
+// 底盘电机输出方向反转标志：0=不反转，1=反转。
+// 该标志会在 DJI 电机 PID 输出阶段对参考值取反，用于适配安装方向。
+#define CHASSIS_MOTOR_LF_REVERSE 1  // 左前底盘电机是否反转，0=不反转，1=反转
+#define CHASSIS_MOTOR_RF_REVERSE 1  // 右前底盘电机是否反转，0=不反转，1=反转
+#define CHASSIS_MOTOR_LB_REVERSE 1  // 左后底盘电机是否反转，0=不反转，1=反转
+#define CHASSIS_MOTOR_RB_REVERSE 1  // 右后底盘电机是否反转，0=不反转，1=反转
+
+// 底盘运动学类型和命令方向修正。
+#define CHASSIS_DRIVE_MECANUM 0  // 麦克纳姆轮
+#define CHASSIS_DRIVE_OMNI_X 1  // X 型四全向轮
+#define CHASSIS_DRIVE_TYPE CHASSIS_DRIVE_MECANUM  // 当前底盘运动学类型
+#define CHASSIS_CMD_DIR_TRIM_DEG 0.0f  // 平动命令方向零偏修正，单位 deg
+
+// 单轮测试模式。
+// 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
+// 以 CHASSIS_WHEEL_TEST_SPEED 运行，便于检查电机 ID、方向和安装位置。
+#define CHASSIS_WHEEL_TEST_DISABLE 0  // 关闭单轮测试
+#define CHASSIS_WHEEL_TEST_ENABLE 1  // 开启单轮测试
+#define CHASSIS_WHEEL_TEST_MODE CHASSIS_WHEEL_TEST_DISABLE  // 当前单轮测试开关
+#define CHASSIS_WHEEL_TEST_LF 0  // 左前轮测试编号
+#define CHASSIS_WHEEL_TEST_RF 1  // 右前轮测试编号
+#define CHASSIS_WHEEL_TEST_LB 2  // 左后轮测试编号
+#define CHASSIS_WHEEL_TEST_RB 3  // 右后轮测试编号
+#define CHASSIS_WHEEL_TEST_TARGET CHASSIS_WHEEL_TEST_LF  // 单轮测试目标轮
+#define CHASSIS_WHEEL_TEST_SPEED 1500.0f  // 单轮测试速度命令，单位 deg/s
+
+#pragma pack(1)
+
+typedef enum
+{
+    ROBOT_STOP = 0,  // 机器人急停/失能，命令层会让各应用进入零力或关闭状态
+    ROBOT_READY,  // 机器人正常工作，命令层按输入源生成控制量
+} Robot_Status_e;
+
+typedef enum
+{
+    APP_OFFLINE = 0,  // 应用或模块离线
+    APP_ONLINE,  // 应用或模块在线
+    APP_ERROR,  // 应用或模块在线但状态异常
+} App_Status_e;
+
+typedef enum
+{
+    CHASSIS_ZERO_FORCE = 0,  // 零力/急停模式，底盘电机输出电流为 0
+    CHASSIS_ROTATE,  // 小陀螺模式，底盘自旋同时保留平动能力
+    CHASSIS_NO_FOLLOW,  // 不跟随云台，wz 强制为 0，平动方向按底盘坐标系解释
+    CHASSIS_FOLLOW_GIMBAL_YAW,  // 跟随云台 yaw，根据 offset_angle 生成旋转速度
+} chassis_mode_e;
+
+typedef enum
+{
+    GIMBAL_ZERO_FORCE = 0,  // 云台零力/急停
+    GIMBAL_FREE_MODE,  // 云台按电机编码器闭环，常用于调试
+    GIMBAL_GYRO_MODE,  // 云台按 IMU 姿态闭环，常用于正常射击/导航
+} gimbal_mode_e;
+
+typedef enum
+{
+    SHOOT_OFF = 0,  // 发射机构关闭
+    SHOOT_ON,  // 发射机构允许工作
+} shoot_mode_e;
+
+typedef enum
+{
+    FRICTION_OFF = 0,  // 摩擦轮关闭
+    FRICTION_ON,  // 摩擦轮开启
+} friction_mode_e;
+
+typedef enum
+{
+    LID_OPEN = 0,  // 弹舱盖打开
+    LID_CLOSE,  // 弹舱盖关闭
+} lid_mode_e;
+
+typedef enum
+{
+    LOAD_STOP = 0,  // 拨弹停止
+    LOAD_REVERSE,  // 反转退弹/解堵
+    LOAD_1_BULLET,  // 单发
+    LOAD_3_BULLET,  // 三连发
+    LOAD_BURSTFIRE,  // 连发
+} loader_mode_e;
+
+typedef struct
+{
+    float chassis_power_mx;  // 底盘功率上限或功率相关数据，保留给功率管理扩展
+} Chassis_Power_Data_s;
+
+typedef struct
+{
+    float vx;  // 平动 x 方向速度命令；底盘坐标系下 x 正方向为车头向前
+    float vy;  // 平动 y 方向速度命令；底盘坐标系下 y 正方向为车体右侧
+    float wz;  // 旋转速度命令，单位 deg/s；部分模式会在 chassis.c 中重写
+    float offset_angle;  // 云台正方向相对底盘正方向的夹角，单位 deg
+    chassis_mode_e chassis_mode;  // 底盘控制模式
+    int chassis_speed_buff;  // 速度/功率档位预留字段，当前主要由键鼠模式赋值
+} Chassis_Ctrl_Cmd_s;
+
+typedef struct
+{
+    float yaw;  // yaw 目标角或增量，具体含义由云台模式决定
+    float pitch;  // pitch 目标角或增量，具体含义由云台模式决定
+    float chassis_rotate_wz;  // 底盘旋转角速度前馈/协同控制量，预留给云台使用
+    gimbal_mode_e gimbal_mode;  // 云台控制模式
+} Gimbal_Ctrl_Cmd_s;
+
+typedef struct
+{
+    shoot_mode_e shoot_mode;  // 发射总开关
+    loader_mode_e load_mode;  // 拨弹模式
+    lid_mode_e lid_mode;  // 弹舱盖模式
+    friction_mode_e friction_mode;  // 摩擦轮模式
+    Bullet_Speed_e bullet_speed;  // 目标弹速档位/裁判系统弹速上限
+    uint8_t rest_heat;  // 剩余热量，来自裁判系统反馈
+    float shoot_rate;  // 期望射频，单位发/s
+} Shoot_Ctrl_Cmd_s;
+
+typedef struct
+{
+#if defined(CHASSIS_BOARD) || defined(GIMBAL_BOARD)
+    // attitude_t chassis_imu_data;
+#endif
+    uint8_t rest_heat;  // 底盘侧转发的剩余热量
+    Bullet_Speed_e bullet_speed;  // 底盘侧转发的弹速限制
+    Enemy_Color_e enemy_color;  // 敌方颜色，用于视觉识别
+} Chassis_Upload_Data_s;
+
+typedef struct
+{
+    attitude_t gimbal_imu_data;  // 云台 IMU 姿态数据
+    uint16_t yaw_motor_single_round_angle;  // yaw 电机单圈角度，命令层用它计算云台/底盘夹角
+} Gimbal_Upload_Data_s;
+
+typedef struct
+{
+    // Reserved for future feedback fields.
+} Shoot_Upload_Data_s;
+
+#pragma pack()
+
+#endif // ROBOT_DEF_H
