@@ -27,7 +27,7 @@ void MotorControlTask()
     // ③ 将限幅后的output_current填入tx_buff并发送CAN
     DJIMotorTransmit();
 
-    /* 如果有对应的电机则取消注释,可以加入条件编译或者register对应的idx判断是否注册了电机 */
+    /* LK MF9025V2 YAW：独立发送0x141/0xA1，不占用DJI的0x200/0x1FF分组报文。 */
     LKMotorControl();
 
     // legacy support

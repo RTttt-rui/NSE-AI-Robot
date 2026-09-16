@@ -7,14 +7,24 @@
 #include "motor_def.h"
 #include "daemon.h"
 
-#define LK_MOTOR_MX_CNT 4 // 最多允许4个LK电机使用多电机指令,挂载在一条总线上
+#define LK_MOTOR_MX_CNT 4 // 最多注册4个LK电机；当前均使用独立单电机指令
 
-#define I_MIN -2000
+#define LK_MOTOR_FEEDBACK_ID_BASE 0x140U // 单电机反馈ID基址，ID=1时为0x141
+#define LK_MOTOR_SINGLE_TORQUE_CMD 0xA1U // MF单电机转矩闭环命令
+#define LK_MOTOR_BROADCAST_ID 0x280U // 协议保留：本项目不使用广播模式，避免与同总线设备混用
+#define LK_MOTOR_BROADCAST_MIN (-2000.0f)
+#define LK_MOTOR_BROADCAST_MAX (2000.0f)
+#define LK_MOTOR_SINGLE_IQ_MIN (-2048.0f)
+#define LK_MOTOR_SINGLE_IQ_MAX (2048.0f)
+#define LK_MOTOR_OUTPUT_MAX LK_MOTOR_SINGLE_IQ_MAX
+#define I_MIN (-2000)
 #define I_MAX 2000
 #define CURRENT_SMOOTH_COEF 0.9f
 #define SPEED_SMOOTH_COEF 0.85f
 #define REDUCTION_RATIO_DRIVEN 1
-#define ECD_ANGLE_COEF_LK (360.0f / 65536.0f)
+#define LK_MOTOR_ENCODER_COUNTS_PER_REV 65536.0f // CAN反馈按16bit处理，需用实机Encoder Type确认
+#define LK_MOTOR_ENCODER_HALF_RANGE 32768U
+#define ECD_ANGLE_COEF_LK (360.0f / LK_MOTOR_ENCODER_COUNTS_PER_REV)
 #define CURRENT_TORQUE_COEF_LK 0.00512f  // 电流设定值转换成扭矩的系数，这里对应的是16T
 
 typedef struct // 9025
@@ -47,6 +57,16 @@ typedef struct
     PIDInstance speed_PID;
     PIDInstance angle_PID;
     float pid_ref;
+
+    /* 运行时监视量；output_current是最终写入单电机0xA1帧的值。 */
+    float output_current;
+    float output_current_unlimited;
+    float output_limit;
+
+    /* 保留物理电机ID及0x140+ID反馈ID，方便调试器监视。 */
+    uint8_t motor_id;
+    uint32_t feedback_id;
+    uint8_t feedback_received; // 至少收到过一帧0x140+ID反馈后才允许应用层使能
 
     Motor_Working_Type_e stop_flag; // 启停标志
 
@@ -92,6 +112,13 @@ void LKMotorStop(LKMotorInstance *motor);
  * @param motor
  */
 void LKMotorEnable(LKMotorInstance *motor);
+
+/* 与DJIMotorChangeFeed/DJIMotorOuterLoop对应的LK运行时控制接口。 */
+void LKMotorChangeFeed(LKMotorInstance *motor, Closeloop_Type_e loop, Feedback_Source_e type);
+void LKMotorOuterLoop(LKMotorInstance *motor, Closeloop_Type_e outer_loop);
+
+/* 设置单电机转矩值绝对限幅，最终会被限制在0~2048。 */
+void LKMotorSetOutputLimit(LKMotorInstance *motor, float limit);
 
 uint8_t LKMotorIsOnline(LKMotorInstance *motor);
 

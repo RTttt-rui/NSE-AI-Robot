@@ -25,9 +25,11 @@
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
 // 云台零位和软件限位参数。
-// yaw/pitch 编码器值范围为 0~8191，代码中会换算为 0~360 度。
-#define YAW_CHASSIS_ALIGN_ECD 2711  // 云台正对底盘 x 正方向时的 yaw 电机编码器值
-#define YAW_ECD_GREATER_THAN_4096 0  // 对齐点是否在编码器半圈之后，0=小于4096，1=大于4096
+// LK MF9025V2 使用单圈角度值；实机对齐后修改下面的角度参数。
+#define YAW_CHASSIS_ALIGN_ANGLE_DEG 0.0f  // LK单圈角度与底盘正方向对齐时的角度
+// 以下两个宏仅保留旧DJI云台配置，LK YAW不再使用。
+#define YAW_CHASSIS_ALIGN_ECD 2711
+#define YAW_ECD_GREATER_THAN_4096 0
 #define PITCH_HORIZON_ECD 3412  // pitch 水平时的编码器值
 #define PITCH_MAX_ANGLE 0  // pitch 最大角度限制，单位 deg；当前为 0 表示未配置
 #define PITCH_MIN_ANGLE 0  // pitch 最小角度限制，单位 deg；当前为 0 表示未配置
@@ -181,6 +183,7 @@ typedef struct
 typedef struct
 {
     float yaw;  // yaw 目标角或增量，具体含义由云台模式决定
+    float yaw_speed_cmd;  // LK yaw实时速度输入，直接来自遥控/鼠标原始控制量，云台任务内做死区和限幅
     float pitch;  // pitch 目标角或增量，具体含义由云台模式决定
     float chassis_rotate_wz;  // 底盘旋转角速度前馈/协同控制量，预留给云台使用
     gimbal_mode_e gimbal_mode;  // 云台控制模式
@@ -210,7 +213,7 @@ typedef struct
 typedef struct
 {
     attitude_t gimbal_imu_data;  // 云台 IMU 姿态数据
-    uint16_t yaw_motor_single_round_angle;  // yaw 电机单圈角度，命令层用它计算云台/底盘夹角
+    float yaw_motor_single_round_angle;  // LK yaw单圈角度，命令层用它计算云台/底盘夹角
 } Gimbal_Upload_Data_s;
 
 typedef struct

@@ -9,13 +9,14 @@
 #include "message_center.h"
 #include "general_def.h"
 #include "dji_motor.h"
+#include "LK9025.h"
 #include "bmi088.h"
 // bsp
 #include "bsp_dwt.h"
 #include "bsp_log.h"
 
 // 私有宏,自动将编码器转换成角度值
-#define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
+#define YAW_ALIGN_ANGLE YAW_CHASSIS_ALIGN_ANGLE_DEG // LK MF9025V2对齐时的单圈角度,单位deg
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
@@ -119,6 +120,7 @@ void RobotCMDInit()
     cmd_can_comm = CANCommInit(&comm_conf);
 #endif // GIMBAL_BOARD
     gimbal_cmd_send.pitch = 0;
+    gimbal_cmd_send.yaw_speed_cmd = 0.0f;
 
     robot_state = ROBOT_READY; // 启动时机器人进入工作模式,后续加入所有应用初始化完成之后再进入
 }
@@ -130,17 +132,18 @@ void RobotCMDInit()
  */
 static void CalcOffsetAngle()
 {
-    // 别名angle提高可读性,不然太长了不好看,虽然基本不会动这个函数
+    /* 原DJI GM6020偏角换算完整保留，但当前LK YAW不执行该分支。 */
+#if 0
     static float angle;
-    angle = gimbal_fetch_data.yaw_motor_single_round_angle; // 从云台获取的当前yaw电机单圈角度
-#if YAW_ECD_GREATER_THAN_4096                               // 如果大于180度
+    angle = gimbal_fetch_data.yaw_motor_single_round_angle;
+#if YAW_ECD_GREATER_THAN_4096
     if (angle > YAW_ALIGN_ANGLE && angle <= 180.0f + YAW_ALIGN_ANGLE)
         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
     else if (angle > 180.0f + YAW_ALIGN_ANGLE)
         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE - 360.0f;
     else
         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
-#else // 小于180度
+#else
     if (angle > YAW_ALIGN_ANGLE)
         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
     else if (angle <= YAW_ALIGN_ANGLE && angle >= YAW_ALIGN_ANGLE - 180.0f)
@@ -148,6 +151,15 @@ static void CalcOffsetAngle()
     else
         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE + 360.0f;
 #endif
+#endif
+
+    /* LK反馈直接换算为单圈角度，偏角统一归一化到(-180, 180]。 */
+    float angle = gimbal_fetch_data.yaw_motor_single_round_angle;
+    chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
+    while (chassis_cmd_send.offset_angle > 180.0f)
+        chassis_cmd_send.offset_angle -= 360.0f;
+    while (chassis_cmd_send.offset_angle <= -180.0f)
+        chassis_cmd_send.offset_angle += 360.0f;
 }
 
 /**
@@ -156,6 +168,9 @@ static void CalcOffsetAngle()
  */
 static void RemoteControlSet()
 {
+    /* LK YAW实时遥控命令每帧重写，防止切换模式后沿用上一帧摇杆量。 */
+    gimbal_cmd_send.yaw_speed_cmd = 0.0f;
+
     // 控制底盘和云台运行模式,云台待添加,云台是否始终使用IMU数据?
     if (switch_is_up(rc_data[TEMP].rc.switch_right))           // 右开关↑
 {
@@ -182,7 +197,14 @@ else if (switch_is_down(rc_data[TEMP].rc.switch_right))    // 右开关↓
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
     if (switch_is_down(rc_data[TEMP].rc.switch_left) || vision_recv_data->target_state == NO_TARGET)
     { // 按照摇杆的输出大小进行角度增量,增益系数需调整
-        gimbal_cmd_send.yaw += 0.005f * (float)rc_data[TEMP].rc.rocker_l_;
+        /*
+         * 原DJI角度累计控制保留作对照：
+         * gimbal_cmd_send.yaw += 0.005f * (float)rc_data[TEMP].rc.rocker_l_;
+         *
+         * LK MF9025V2改为实时速度输入：打杆即速度，回中即0，由gimbal.c完成死区、
+         * 限速和“回中保持当前IMU角度”，不会追赶累计目标角。
+         */
+        gimbal_cmd_send.yaw_speed_cmd = (float)rc_data[TEMP].rc.rocker_l_;
         gimbal_cmd_send.pitch += 0.001f * (float)rc_data[TEMP].rc.rocker_l1;
     }
     // 云台软件限位
@@ -196,7 +218,7 @@ else if (switch_is_down(rc_data[TEMP].rc.switch_right))    // 右开关↓
     //chassis_cmd_send.vx = 0.7f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
     chassis_cmd_send.vx = 1.8f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
     chassis_cmd_send.vy = 1.8f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
-    chassis_cmd_send.wz = 0.5f * (float)rocker_l;      // 左摇杆水平 -> 左转/右转
+    //chassis_cmd_send.wz = 0.5f * (float)rocker_l;      // 左摇杆水平 -> 左转/右转
 
     // 发射参数
     if (switch_is_up(rc_data[TEMP].rc.switch_right)) // 右侧开关状态[上],弹舱打开
@@ -224,10 +246,16 @@ else if (switch_is_down(rc_data[TEMP].rc.switch_right))    // 右开关↓
  */
 static void MouseKeySet()
 {
+    gimbal_cmd_send.yaw_speed_cmd = 0.0f;
+
     chassis_cmd_send.vx = rc_data[TEMP].key[KEY_PRESS].w * 300 - rc_data[TEMP].key[KEY_PRESS].s * 300; // 系数待测
     chassis_cmd_send.vy = rc_data[TEMP].key[KEY_PRESS].d * 300 - rc_data[TEMP].key[KEY_PRESS].a * 300;
 
-    gimbal_cmd_send.yaw += (float)rc_data[TEMP].mouse.x / 660 * 10; // 系数待测
+    /*
+     * 原DJI鼠标角度累计控制保留作对照：
+     * gimbal_cmd_send.yaw += (float)rc_data[TEMP].mouse.x / 660 * 10;
+     */
+    gimbal_cmd_send.yaw_speed_cmd = (float)rc_data[TEMP].mouse.x;
     gimbal_cmd_send.pitch += (float)rc_data[TEMP].mouse.y / 660 * 10;
 
     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_Z] % 3) // Z键设置弹速
@@ -310,6 +338,7 @@ static void NavigationControlSet()
 {
     chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
     gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    gimbal_cmd_send.yaw_speed_cmd = 0.0f;
     chassis_cmd_send.wz = 0.0f;
     chassis_cmd_send.chassis_speed_buff = 100;
 
@@ -339,6 +368,7 @@ static void ControlSourceIdleSet()
 {
     chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
     gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    gimbal_cmd_send.yaw_speed_cmd = 0.0f;
     chassis_cmd_send.vx = 0.0f;
     chassis_cmd_send.vy = 0.0f;
     chassis_cmd_send.wz = 0.0f;
@@ -359,6 +389,7 @@ static void EmergencyHandler()
     {
         robot_state = ROBOT_STOP;
         gimbal_cmd_send.gimbal_mode = GIMBAL_ZERO_FORCE;
+        gimbal_cmd_send.yaw_speed_cmd = 0.0f;
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
         shoot_cmd_send.shoot_mode = SHOOT_OFF;
         shoot_cmd_send.friction_mode = FRICTION_OFF;

@@ -31,8 +31,10 @@ void RobotInit()
 
 #if defined(ONE_BOARD) || defined(GIMBAL_BOARD)
     RobotCMDInit();
-    // GimbalInit();
-     ShootInit();
+    // 旧代码：// GimbalInit();（原先未启用云台任务，保留注释作为迁移记录）
+    GimbalInit(); // 当前仅启用LK MF9025V2 YAW；本板无PITCH电机
+    // 当前板没有发射机构，保留原调用但不执行：
+    // ShootInit();
 #endif
 
 #if defined(ONE_BOARD) || defined(CHASSIS_BOARD)
@@ -49,8 +51,10 @@ void RobotTask()
 {
 #if defined(ONE_BOARD) || defined(GIMBAL_BOARD)
     RobotCMDTask();
-    // GimbalTask();
-    ShootTask();
+    // 旧代码：// GimbalTask();（原先未启用云台任务，保留注释作为迁移记录）
+    GimbalTask();
+    // 当前板没有发射机构，保留原调用但不执行：
+    // ShootTask();
 #endif
 
 #if defined(ONE_BOARD) || defined(CHASSIS_BOARD)
