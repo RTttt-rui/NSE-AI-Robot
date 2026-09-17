@@ -38,6 +38,8 @@
 #define YAW_STARTUP_HOME_SPEED_RAD_S 2.0f  // 直接采用6e96341已验证的YAW转速，约115deg/s
 #define YAW_STARTUP_HOME_TIMEOUT_MS 6000.0f  // 2rad/s走完最远半圈约1.6s，留余量后超时锁止
 #define YAW_STARTUP_HOME_MAX_TRAVEL_COUNTS 40000L  // 单次回零最大累计行程，防方向/反馈错误
+#define YAW_ENCODER_HOLD_DEADBAND_DEG 0.5f  // 回中机械保持死区，抑制齿隙附近电机嗡振
+#define YAW_ENCODER_HOLD_MAX_SPEED_RAD_S 1.0f  // 回中纠偏限速；上电回零仍使用上面的2rad/s
 #define YAW_FOLLOW_REMOTE_INPUT_MAX 660.0f
 #define YAW_FOLLOW_REMOTE_DEADBAND 30.0f
 #define YAW_FOLLOW_MAX_SPEED_RAD_S 2.0f  // 参考6e96341，随动时云台/底盘共同目标角速度上限
@@ -122,7 +124,8 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #define CHASSIS_FOLLOW_MAX_WZ_DEG_S 130.0f  // 必须覆盖2rad/s云台命令，单位deg/s
 #define CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 300.0f  // 加速斜坡，单位deg/s^2
 #define CHASSIS_FOLLOW_MAX_DECEL_DEG_S2 500.0f  // 减速/反向斜坡，单位deg/s^2
-#define CHASSIS_FOLLOW_ABORT_ERROR_DEG 20.0f  // 超出后锁止，切出随动模式才清除
+#define CHASSIS_FOLLOW_ABORT_ERROR_DEG 90.0f  // 大角度才判异常，避免2rad/s正常跟随误触发
+#define CHASSIS_FOLLOW_FAULT_RECOVER_ERROR_DEG 5.0f  // 云台回中后自动解除随动锁止
 #define CHASSIS_FOLLOW_DIRECTION (-1.0f)  // 跟随方向；若误差越转越大，实机确认后改为1.0f
 #define CHASSIS_FOLLOW_FEEDFORWARD_DIRECTION 1.0f  // 左摇杆正YAW速度到底盘wz的方向映射
 

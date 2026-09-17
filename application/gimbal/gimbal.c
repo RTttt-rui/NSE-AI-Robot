@@ -47,6 +47,7 @@ typedef enum
 #define LK_YAW_REMOTE_MAX_SPEED_RAD_S 2.0f    /* 满杆约115deg/s */
 #define LK_YAW_ANGLE_KP 3.0f
 #define LK_YAW_SPEED_KP 90.0f
+#define LK_YAW_IMU_HOLD_DEADBAND_DEG 0.2f
 
 /*
  * 原角度增量+目标斜坡方案保留作对照；该方案目标积压时会导致摇杆回中后继续旋转。
@@ -142,6 +143,7 @@ static void GimbalSetEncoderAngleReference(float reference, float speed_limit)
 {
     LKMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
     LKMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
+    yaw_motor->angle_PID.DeadBand = YAW_ENCODER_HOLD_DEADBAND_DEG;
     yaw_motor->angle_PID.MaxOut = speed_limit;
     LKMotorOuterLoop(yaw_motor, ANGLE_LOOP);
     LKMotorEnable(yaw_motor);
@@ -219,7 +221,7 @@ void GimbalInit()
                 .Kp = LK_YAW_ANGLE_KP,
                 .Ki = 0.0f,
                 .Kd = 0.0f,
-                .DeadBand = 0.2f,
+                .DeadBand = LK_YAW_IMU_HOLD_DEADBAND_DEG,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 0.2f,
                 .MaxOut = LK_YAW_STARTUP_SPEED_LIMIT_RAD_S,
@@ -551,7 +553,7 @@ void GimbalTask()
 
                     yaw_remote_speed_ref = 0.0f;
                     GimbalSetEncoderAngleReference(
-                        yaw_encoder_hold_ref, LK_YAW_STARTUP_SPEED_LIMIT_RAD_S);
+                        yaw_encoder_hold_ref, YAW_ENCODER_HOLD_MAX_SPEED_RAD_S);
                 }
                 else
                 {
@@ -579,6 +581,7 @@ void GimbalTask()
 
             LKMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
             LKMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+            yaw_motor->angle_PID.DeadBand = LK_YAW_IMU_HOLD_DEADBAND_DEG;
             yaw_motor->angle_PID.MaxOut = LK_YAW_STARTUP_SPEED_LIMIT_RAD_S;
             yaw_motor->speed_PID.Kp = LK_YAW_SPEED_KP;
 

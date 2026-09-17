@@ -128,7 +128,10 @@ static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
     chassis_follow_error_deg = offset_angle;
     float abs_error = fabsf(chassis_follow_error_deg);
 
-    /* 大误差通常表示方向错误、反馈异常或云台被外力推离，锁止比继续追赶更安全。 */
+    /*
+     * 2rad/s打杆时偏角超过旧20deg阈值属于正常瞬态，不能因此永久停掉底盘。
+     * 仅在接近四分之一圈时锁止；摇杆回中、YAW重新对中后自动恢复。
+     */
     if (abs_error > CHASSIS_FOLLOW_ABORT_ERROR_DEG)
     {
         chassis_follow_fault = 1U;
@@ -138,7 +141,22 @@ static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
     }
 
     if (chassis_follow_fault)
-        return 0.0f;
+    {
+        if (abs_error <= CHASSIS_FOLLOW_FAULT_RECOVER_ERROR_DEG)
+        {
+            chassis_follow_fault = 0U;
+            chassis_follow_initialized = 0U;
+            chassis_follow_holding = 1U;
+            chassis_follow_last_error_deg = chassis_follow_error_deg;
+            chassis_follow_error_rate_deg_s = 0.0f;
+        }
+        else
+        {
+            chassis_follow_target_wz = 0.0f;
+            chassis_follow_output_wz = 0.0f;
+            return 0.0f;
+        }
+    }
 
     if (!chassis_follow_initialized)
     {
