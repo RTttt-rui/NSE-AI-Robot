@@ -233,10 +233,10 @@ static void RemoteControlSet()
 #define RC_DEADBAND(x, threshold) (abs(x) < (threshold) ? 0 : (x))
     int16_t rocker_r  = RC_DEADBAND(rc_data[TEMP].rc.rocker_r_,  30);
     int16_t rocker_r1 = RC_DEADBAND(rc_data[TEMP].rc.rocker_r1, 30);
-    //chassis_cmd_send.vy = 0.7f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
-    //chassis_cmd_send.vx = 0.7f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
-    chassis_cmd_send.vx = 1.8f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
-    chassis_cmd_send.vy = 1.8f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
+    chassis_cmd_send.vy = 0.7f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
+    chassis_cmd_send.vx = 0.7f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
+    // chassis_cmd_send.vx = 1.8f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
+    // chassis_cmd_send.vy = 1.8f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
     //chassis_cmd_send.wz = 0.5f * (float)rocker_l;      // 左摇杆水平 -> 左转/右转
 
     // 发射参数：右拨杆上位已经用于随动模式，弹舱舵机控制待接入独立按键/开关。

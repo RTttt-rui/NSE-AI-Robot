@@ -356,10 +356,10 @@ static void MecanumCalculate()
 static void OmniCalculate()
 {
     // 当前实车前后、左右方向均与命令相反，因此反转 vx 和 vy 投影项；wz 保持不变。
-    vt_rf =  chassis_vx * COS45 + chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
-    vt_lf = -chassis_vx * COS45 + chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
-    vt_lb = -chassis_vx * COS45 - chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
-    vt_rb =  chassis_vx * COS45 - chassis_vy * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_rf =  chassis_vy * COS45 + chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_lf = -chassis_vy * COS45 + chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_lb = -chassis_vy * COS45 - chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
+    vt_rb =  chassis_vy * COS45 - chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
 }
 //#endif /* OMNI_DRIVE */
 
