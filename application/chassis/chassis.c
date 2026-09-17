@@ -69,6 +69,72 @@ static float vt_lf, vt_rf, vt_lb, vt_rb;                  // 轮缘线速度解�
 static float chassis_motor_ref_lf, chassis_motor_ref_rf;  // 电机转子目标角速度,单位 deg/s
 static float chassis_motor_ref_lb, chassis_motor_ref_rb;  // 电机转子目标角速度,单位 deg/s
 
+/* 随动调试量：角度误差、限幅前目标速度和斜坡后的实际速度，均可在调试器中观察。 */
+float chassis_follow_error_deg;
+float chassis_follow_target_wz;
+float chassis_follow_output_wz;
+static float chassis_follow_last_time_ms;
+
+static float ChassisClamp(float value, float min_value, float max_value)
+{
+    if (value < min_value)
+        return min_value;
+    if (value > max_value)
+        return max_value;
+    return value;
+}
+
+static void ChassisFollowReset(void)
+{
+    chassis_follow_error_deg = 0.0f;
+    chassis_follow_target_wz = 0.0f;
+    chassis_follow_output_wz = 0.0f;
+    chassis_follow_last_time_ms = DWT_GetTimeline_ms();
+}
+
+/**
+ * @brief 根据云台相对上电机械零位的角度生成底盘跟随速度。
+ *
+ * 死区内直接输出0；死区外使用线性P控制，再经过速度限幅和加速度斜坡。
+ * 相比原来的 error*abs(error) 平方律，误差较大时不会产生上千deg/s的突变命令。
+ */
+static float ChassisFollowCalculate(float offset_angle)
+{
+    float now_ms = DWT_GetTimeline_ms();
+    float dt_s = (now_ms - chassis_follow_last_time_ms) * 0.001f;
+    if (chassis_follow_last_time_ms <= 0.0f || dt_s <= 0.0f || dt_s > 0.1f)
+        dt_s = 0.005f;
+    chassis_follow_last_time_ms = now_ms;
+
+    chassis_follow_error_deg = offset_angle;
+    float abs_error = fabsf(chassis_follow_error_deg);
+
+    if (abs_error <= CHASSIS_FOLLOW_DEADBAND_DEG)
+    {
+        /* 到达对齐死区后立即停止，避免斜坡残量把底盘带过零点。 */
+        chassis_follow_target_wz = 0.0f;
+        chassis_follow_output_wz = 0.0f;
+        return 0.0f;
+    }
+
+    /* 扣除死区宽度，使输出在死区边缘从0连续开始。 */
+    float effective_error = chassis_follow_error_deg > 0.0f ?
+                                chassis_follow_error_deg - CHASSIS_FOLLOW_DEADBAND_DEG :
+                                chassis_follow_error_deg + CHASSIS_FOLLOW_DEADBAND_DEG;
+    chassis_follow_target_wz = CHASSIS_FOLLOW_DIRECTION *
+                               CHASSIS_FOLLOW_KP * effective_error;
+    chassis_follow_target_wz = ChassisClamp(chassis_follow_target_wz,
+                                             -CHASSIS_FOLLOW_MAX_WZ_DEG_S,
+                                             CHASSIS_FOLLOW_MAX_WZ_DEG_S);
+
+    float max_step = CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 * dt_s;
+    float speed_delta = ChassisClamp(chassis_follow_target_wz - chassis_follow_output_wz,
+                                     -max_step,
+                                     max_step);
+    chassis_follow_output_wz += speed_delta;
+    return chassis_follow_output_wz;
+}
+
 void ChassisInit()
 {
     // 四个轮子的参数一样,改tx_id和反转标志位即可
@@ -294,14 +360,20 @@ void ChassisTask()
     // 根据控制模式设定旋转速度
     switch (chassis_cmd_recv.chassis_mode)
     {
+    case CHASSIS_ZERO_FORCE:
+        chassis_cmd_recv.wz = 0.0f;
+        ChassisFollowReset();
+        break;
     case CHASSIS_NO_FOLLOW: // 不跟随云台,保留上层遥控器传入的 wz,允许左摇杆控制旋转
         // chassis_cmd_recv.wz 已由 robot_cmd.c 根据左摇杆写入，此处不能再清零。
+        ChassisFollowReset();
         break;
-    case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台,不单独设置pid,以误差角度平方为速度输出
-        chassis_cmd_recv.wz = -1.5f * chassis_cmd_recv.offset_angle * abs(chassis_cmd_recv.offset_angle);
+    case CHASSIS_FOLLOW_GIMBAL_YAW:
+        chassis_cmd_recv.wz = ChassisFollowCalculate(chassis_cmd_recv.offset_angle);
         break;
     case CHASSIS_ROTATE: // 自旋,同时保持全向机动;用 offset_angle 变化率做旋转闭环
     {
+        ChassisFollowReset();
         static float last_offset = 0, last_time = 0, rot_iout = 0;
         float now = DWT_GetTimeline_ms();
         float dt = now - last_time;
@@ -329,6 +401,8 @@ void ChassisTask()
         break;
     }
     default:
+        chassis_cmd_recv.wz = 0.0f;
+        ChassisFollowReset();
         break;
     }
 

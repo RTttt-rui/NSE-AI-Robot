@@ -16,7 +16,6 @@
 #include "bsp_log.h"
 
 // 私有宏,自动将编码器转换成角度值
-#define YAW_ALIGN_ANGLE YAW_CHASSIS_ALIGN_ANGLE_DEG // LK MF9025V2对齐时的单圈角度,单位deg
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
@@ -153,13 +152,13 @@ static void CalcOffsetAngle()
 #endif
 #endif
 
-    /* LK反馈直接换算为单圈角度，偏角统一归一化到(-180, 180]。 */
-    float angle = gimbal_fetch_data.yaw_motor_single_round_angle;
-    chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
-    while (chassis_cmd_send.offset_angle > 180.0f)
-        chassis_cmd_send.offset_angle -= 360.0f;
-    while (chassis_cmd_send.offset_angle <= -180.0f)
-        chassis_cmd_send.offset_angle += 360.0f;
+    /*
+     * LK跟随角由gimbal.c统一计算：当前机械编码器角度减去首次有效反馈时的
+     * 上电机械角度，并处理0°/360°跨界。零位未就绪时强制误差为0，禁止底盘误转。
+     */
+    chassis_cmd_send.offset_angle = gimbal_fetch_data.yaw_encoder_zero_ready ?
+                                        gimbal_fetch_data.yaw_encoder_relative_angle :
+                                        0.0f;
 }
 
 /**

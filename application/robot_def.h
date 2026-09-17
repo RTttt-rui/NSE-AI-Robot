@@ -25,9 +25,9 @@
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
 // 云台零位和软件限位参数。
-// LK MF9025V2 使用单圈角度值；实机对齐后修改下面的角度参数。
-#define YAW_CHASSIS_ALIGN_ANGLE_DEG 0.0f  // LK单圈角度与底盘正方向对齐时的角度
-// 以下两个宏仅保留旧DJI云台配置，LK YAW不再使用。
+// LK YAW 的底盘跟随零位在首次收到有效反馈时自动捕获，不使用固定机械零位。
+// 以下三个宏仅保留旧 DJI 云台配置，LK YAW 不再使用。
+#define YAW_CHASSIS_ALIGN_ANGLE_DEG 0.0f
 #define YAW_CHASSIS_ALIGN_ECD 2711
 #define YAW_ECD_GREATER_THAN_4096 0
 #define PITCH_HORIZON_ECD 3412  // pitch 水平时的编码器值
@@ -94,6 +94,14 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #error Invalid CHASSIS_DRIVE_TYPE! Select CHASSIS_DRIVE_MECANUM or CHASSIS_DRIVE_OMNI_X.
 #endif
 #define CHASSIS_CMD_DIR_TRIM_DEG 0.0f  // 平动命令方向零偏修正，单位 deg
+
+// 底盘随云台 YAW 的保守控制参数。
+// 误差小于死区时直接停止旋转；P 输出同时受最大转速和最大加速度限制，防止来回超调。
+#define CHASSIS_FOLLOW_DEADBAND_DEG 3.0f  // 跟随角度死区，单位 deg
+#define CHASSIS_FOLLOW_KP 2.5f  // 角度误差到旋转速度的比例，输出单位 (deg/s)/deg
+#define CHASSIS_FOLLOW_MAX_WZ_DEG_S 90.0f  // 跟随模式最大旋转速度，单位 deg/s
+#define CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 240.0f  // 跟随速度变化率上限，单位 deg/s^2
+#define CHASSIS_FOLLOW_DIRECTION (-1.0f)  // 跟随方向；若误差越转越大，实机确认后改为1.0f
 
 // 单轮测试模式。
 // 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
@@ -213,7 +221,11 @@ typedef struct
 typedef struct
 {
     attitude_t gimbal_imu_data;  // 云台 IMU 姿态数据
-    float yaw_motor_single_round_angle;  // LK yaw单圈角度，命令层用它计算云台/底盘夹角
+    float yaw_motor_single_round_angle;  // LK YAW原始单圈机械角度，单位 deg
+    float yaw_encoder_zero_angle;  // 首次有效反馈时捕获的上电机械角度，单位 deg
+    float yaw_encoder_relative_angle;  // 当前机械角度相对上电零位的最短角差，范围(-180, 180]
+    float yaw_imu_relative_angle;  // IMU YAW相对上电软件零位的总角度，单位 deg
+    uint8_t yaw_encoder_zero_ready;  // 1表示机械零位已经从有效LK反馈中捕获
 } Gimbal_Upload_Data_s;
 
 typedef struct
