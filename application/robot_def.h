@@ -35,8 +35,8 @@
 #define YAW_FOLLOW_FEEDBACK_SETTLE_MS 500.0f  // LK连续在线后等待时间
 #define YAW_STARTUP_HOME_ENABLE 1U  // 上电先让YAW回到下面的编码器目标
 #define YAW_STARTUP_HOME_TOLERANCE_COUNTS 128L  // 回零完成容差，约0.7deg
-#define YAW_STARTUP_HOME_SPEED_RAD_S 0.35f  // 回零角速度上限，低速保护
-#define YAW_STARTUP_HOME_TIMEOUT_MS 12000.0f  // 0.35rad/s走完最远半圈约9s，留余量后超时锁止
+#define YAW_STARTUP_HOME_SPEED_RAD_S 2.0f  // 直接采用6e96341已验证的YAW转速，约115deg/s
+#define YAW_STARTUP_HOME_TIMEOUT_MS 6000.0f  // 2rad/s走完最远半圈约1.6s，留余量后超时锁止
 #define YAW_STARTUP_HOME_MAX_TRAVEL_COUNTS 40000L  // 单次回零最大累计行程，防方向/反馈错误
 #define YAW_FOLLOW_REMOTE_INPUT_MAX 660.0f
 #define YAW_FOLLOW_REMOTE_DEADBAND 30.0f

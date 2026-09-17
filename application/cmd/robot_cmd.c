@@ -173,14 +173,14 @@ static void RemoteControlSet()
 
     /*
      * 右拨杆上：随动模式。
-     * 左摇杆水平轴给出整车YAW目标速度；云台用编码器角度环保持40280，
-     * chassis.c 用该速度前馈和offset_angle校正驱动底盘，从外部操作效果看
-     * 仍是左摇杆控制云台朝向、底盘同步跟随；右摇杆继续负责底盘平动。
+     * 左摇杆水平轴直接控制云台YAW速度；chassis.c 同时用该速度前馈和
+     * offset_angle校正驱动底盘。摇杆回中后云台再用编码器角度环回40280；
+     * 右摇杆继续负责底盘平动。
      */
     if (switch_is_up(rc_data[TEMP].rc.switch_right)) // 右拨杆↑：底盘随云台转
     {
         chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
-        /* 随动档不用IMU自稳，YAW相对编码器角由底盘跟随保持在40280附近。 */
+        /* 不使用IMU Yaw角度自稳；打杆走角速度环，回中后编码器对中40280。 */
         gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
         gimbal_cmd_send.chassis_follow_active = 1U;
     }

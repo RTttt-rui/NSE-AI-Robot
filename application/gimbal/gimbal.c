@@ -530,21 +530,57 @@ void GimbalTask()
             if (encoder_follow_mode)
             {
                 /*
-                 * 右拨杆上档：YAW只负责把相对机械角锁在40280。
-                 * 左摇杆的2rad/s目标由robot_cmd作为底盘前馈发送；底盘外环再用
-                 * ecd-40280的PD误差校正，因此运动中也不会让YAW编码器持续跑偏。
+                 * 右拨杆上档采用“打杆转速、回中机械对中”：
+                 * 1. 打杆时沿用6e96341验证过的IMU角速度环，遥控器直接驱动YAW；
+                 * 2. 同一个2rad/s目标前馈给底盘，编码器PD负责让底盘追上云台；
+                 * 3. 回中后切回LK编码器角度环，主动回到固定机械零位40280。
+                 * 这里只使用IMU角速度反馈，不使用IMU Yaw角度自稳。
                  */
                 yaw_remote_input = gimbal_cmd_recv.yaw_speed_cmd;
-                yaw_remote_speed_ref = 0.0f;
-                yaw_remote_speed_active = 0U;
-                GimbalSetEncoderAngleReference(yaw_encoder_hold_ref,
-                                               LK_YAW_STARTUP_SPEED_LIMIT_RAD_S);
+
+                if (yaw_remote_input > -LK_YAW_REMOTE_DEADBAND &&
+                    yaw_remote_input < LK_YAW_REMOTE_DEADBAND)
+                {
+                    if (yaw_remote_speed_active)
+                    {
+                        LKMotorStop(yaw_motor);
+                        yaw_encoder_hold_ref = GimbalEncoderTargetAngle(
+                            yaw_motor->measure.ecd, yaw_motor->measure.total_angle);
+                        yaw_remote_speed_active = 0U;
+                    }
+
+                    yaw_remote_speed_ref = 0.0f;
+                    GimbalSetEncoderAngleReference(
+                        yaw_encoder_hold_ref, LK_YAW_STARTUP_SPEED_LIMIT_RAD_S);
+                }
+                else
+                {
+                    float new_speed_ref = yaw_remote_input *
+                                          (YAW_FOLLOW_MAX_SPEED_RAD_S /
+                                           LK_YAW_REMOTE_INPUT_MAX);
+                    new_speed_ref = GimbalClamp(new_speed_ref,
+                                                -YAW_FOLLOW_MAX_SPEED_RAD_S,
+                                                YAW_FOLLOW_MAX_SPEED_RAD_S);
+
+                    if (!yaw_remote_speed_active ||
+                        yaw_remote_speed_ref * new_speed_ref < 0.0f)
+                        LKMotorStop(yaw_motor);
+
+                    yaw_remote_speed_ref = new_speed_ref;
+                    yaw_remote_speed_active = 1U;
+                    LKMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+                    yaw_motor->speed_PID.Kp = LK_YAW_SPEED_KP;
+                    LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
+                    LKMotorEnable(yaw_motor);
+                    LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                }
                 break;
             }
 
             LKMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
             LKMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
             yaw_motor->angle_PID.MaxOut = LK_YAW_STARTUP_SPEED_LIMIT_RAD_S;
+            yaw_motor->speed_PID.Kp = LK_YAW_SPEED_KP;
 
             /* 其他模式保持原来的“IMU速度控制、回中后IMU角度保持”。 */
             yaw_remote_input = gimbal_cmd_recv.yaw_speed_cmd;
