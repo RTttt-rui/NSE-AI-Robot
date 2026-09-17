@@ -25,9 +25,9 @@
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
 // LK YAW 固定机械零位和随动上电保护。
-// 按厂家示例和V2.36的16 bit反馈处理；固定零位40280来自本车机械标定，
+// 按厂家示例和V2.36的16 bit反馈处理；固定零位23900来自本车机械标定，
 // 不是LK协议规定的通用值。只有反馈连续稳定且从零位附近启动，才允许底盘随动。
-#define YAW_CHASSIS_ALIGN_ECD 40280U
+#define YAW_CHASSIS_ALIGN_ECD 23900U
 #define YAW_ENCODER_COUNTS_PER_REV 65536L
 #define YAW_ENCODER_HALF_RANGE 32768L
 #define YAW_ENCODER_DEG_PER_COUNT (360.0f / (float)YAW_ENCODER_COUNTS_PER_REV)
@@ -113,7 +113,7 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #endif
 #define CHASSIS_CMD_DIR_TRIM_DEG 0.0f  // 平动命令方向零偏修正，单位 deg
 
-// 底盘随云台YAW的外环参数。目标offset_angle=0，即LK编码器回到40280。
+// 底盘随云台YAW的外环参数。目标offset_angle=0，即LK编码器回到23900。
 // 左摇杆目标角速度作前馈，编码器PD只消除剩余相对偏差；3508自身仍使用速度/电流内环。
 #define CHASSIS_FOLLOW_STOP_ERROR_DEG 0.8f  // 进入该范围立即停止，约146个16bit计数
 #define CHASSIS_FOLLOW_RESUME_ERROR_DEG 1.8f  // 超过该范围才退出保持，避免零点附近抖动
