@@ -25,7 +25,7 @@
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
 // LK YAW 固定机械零位和随动上电保护。
-// 实机反馈大于16383，当前按16 bit单圈计数处理；固定零位40280来自本车机械标定，
+// 按厂家示例和V2.36的16 bit反馈处理；固定零位40280来自本车机械标定，
 // 不是LK协议规定的通用值。只有反馈连续稳定且从零位附近启动，才允许底盘随动。
 #define YAW_CHASSIS_ALIGN_ECD 40280U
 #define YAW_ENCODER_COUNTS_PER_REV 65536L

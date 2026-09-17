@@ -74,6 +74,7 @@ static void LKMotorDecode(CANInstance *_instance)
     DaemonReload(motor->daemon); // 喂狗
     measure->feed_dt = DWT_GetDeltaT(&measure->feed_dwt_cnt);
 
+    // 与厂家示例一致：encoderValue = (canRxData[7] << 8) + canRxData[6]。
     measure->last_ecd = had_feedback ? measure->ecd :
                                            (uint16_t)((rx_buff[7] << 8) | rx_buff[6]);
     measure->ecd = (uint16_t)((rx_buff[7] << 8) | rx_buff[6]);
