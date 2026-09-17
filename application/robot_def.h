@@ -24,11 +24,23 @@
 #define NAVIGATION_USE_USART6  // USART6用于接收ROS导航速度指令,启用后不再使用USART6裁判系统/UI
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
-// 云台零位和软件限位参数。
-// LK YAW 的底盘跟随零位在首次收到有效反馈时自动捕获，不使用固定机械零位。
-// 以下三个宏仅保留旧 DJI 云台配置，LK YAW 不再使用。
+// LK YAW 固定机械零位和随动上电保护。
+// 实机反馈大于16383，当前按16 bit单圈计数处理；固定零位40280来自本车机械标定，
+// 不是LK协议规定的通用值。只有反馈连续稳定且从零位附近启动，才允许底盘随动。
+#define YAW_CHASSIS_ALIGN_ECD 40280U
+#define YAW_ENCODER_COUNTS_PER_REV 65536L
+#define YAW_ENCODER_HALF_RANGE 32768L
+#define YAW_ENCODER_DEG_PER_COUNT (360.0f / (float)YAW_ENCODER_COUNTS_PER_REV)
+#define YAW_ENCODER_MAX_STEP_COUNTS 4096L  // 相邻反馈最大合理跳变，约22.5deg
+#define YAW_FOLLOW_FEEDBACK_SETTLE_MS 500.0f  // LK连续在线后等待时间
+#define YAW_FOLLOW_ARM_MAX_ERROR_DEG 12.0f  // 上电/重连时超出该范围禁止底盘自动追零
+#define YAW_FOLLOW_REMOTE_INPUT_MAX 660.0f
+#define YAW_FOLLOW_REMOTE_DEADBAND 30.0f
+#define YAW_FOLLOW_MAX_SPEED_RAD_S 0.45f  // 随动时云台/底盘共同目标角速度上限，约26deg/s
+#define YAW_FOLLOW_MAX_SPEED_DEG_S (YAW_FOLLOW_MAX_SPEED_RAD_S * 57.2957795f)
+
+// 以下参数仅保留给旧DJI云台代码参考。
 #define YAW_CHASSIS_ALIGN_ANGLE_DEG 0.0f
-#define YAW_CHASSIS_ALIGN_ECD 2711
 #define YAW_ECD_GREATER_THAN_4096 0
 #define PITCH_HORIZON_ECD 3412  // pitch 水平时的编码器值
 #define PITCH_MAX_ANGLE 0  // pitch 最大角度限制，单位 deg；当前为 0 表示未配置
@@ -95,13 +107,20 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #endif
 #define CHASSIS_CMD_DIR_TRIM_DEG 0.0f  // 平动命令方向零偏修正，单位 deg
 
-// 底盘随云台 YAW 的保守控制参数。
-// 误差小于死区时直接停止旋转；P 输出同时受最大转速和最大加速度限制，防止来回超调。
-#define CHASSIS_FOLLOW_DEADBAND_DEG 3.0f  // 跟随角度死区，单位 deg
-#define CHASSIS_FOLLOW_KP 2.5f  // 角度误差到旋转速度的比例，输出单位 (deg/s)/deg
-#define CHASSIS_FOLLOW_MAX_WZ_DEG_S 90.0f  // 跟随模式最大旋转速度，单位 deg/s
-#define CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 240.0f  // 跟随速度变化率上限，单位 deg/s^2
+// 底盘随云台YAW的保守控制参数。
+// 进入停止区后，误差超过恢复阈值才再次动作；PD、低转速和低加速度共同抑制超调。
+#define CHASSIS_FOLLOW_STOP_ERROR_DEG 0.8f  // 进入该范围立即停止，约146个16bit计数
+#define CHASSIS_FOLLOW_RESUME_ERROR_DEG 1.8f  // 超过该范围才退出保持，避免零点附近抖动
+#define CHASSIS_FOLLOW_KP 1.2f  // 角度误差到旋转速度的比例，单位(deg/s)/deg
+#define CHASSIS_FOLLOW_KD 0.10f  // 相对角速度阻尼，单位s
+#define CHASSIS_FOLLOW_D_FILTER 0.15f  // 误差微分一阶滤波中新样本权重
+#define CHASSIS_FOLLOW_MAX_ERROR_RATE_DEG_S 360.0f  // 微分限幅，隔离单帧噪声
+#define CHASSIS_FOLLOW_MAX_WZ_DEG_S 35.0f  // 跟随模式最大旋转速度，单位deg/s
+#define CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 70.0f  // 加速斜坡，单位deg/s^2
+#define CHASSIS_FOLLOW_MAX_DECEL_DEG_S2 180.0f  // 减速/反向斜坡，单位deg/s^2
+#define CHASSIS_FOLLOW_ABORT_ERROR_DEG 20.0f  // 超出后锁止，切出随动模式才清除
 #define CHASSIS_FOLLOW_DIRECTION (-1.0f)  // 跟随方向；若误差越转越大，实机确认后改为1.0f
+#define CHASSIS_FOLLOW_FEEDFORWARD_DIRECTION 1.0f  // IMU正角速度到底盘wz的方向映射
 
 // 单轮测试模式。
 // 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
@@ -184,6 +203,8 @@ typedef struct
     float vy;  // 平动 y 方向速度命令；底盘坐标系下 y 正方向为车体右侧
     float wz;  // 旋转速度命令，单位 deg/s；部分模式会在 chassis.c 中重写
     float offset_angle;  // 云台正方向相对底盘正方向的夹角，单位 deg
+    float follow_wz_feedforward;  // 随动模式共同YAW角速度前馈，单位deg/s
+    uint8_t gimbal_yaw_follow_ready;  // LK反馈通过上电安全检查后为1，否则底盘随动必须保持0
     chassis_mode_e chassis_mode;  // 底盘控制模式
     int chassis_speed_buff;  // 速度/功率档位预留字段，当前主要由键鼠模式赋值
 } Chassis_Ctrl_Cmd_s;
@@ -194,6 +215,7 @@ typedef struct
     float yaw_speed_cmd;  // LK yaw实时速度输入，直接来自遥控/鼠标原始控制量，云台任务内做死区和限幅
     float pitch;  // pitch 目标角或增量，具体含义由云台模式决定
     float chassis_rotate_wz;  // 底盘旋转角速度前馈/协同控制量，预留给云台使用
+    uint8_t chassis_follow_active;  // 底盘随动时限制云台速度，避免云台持续跑赢底盘
     gimbal_mode_e gimbal_mode;  // 云台控制模式
 } Gimbal_Ctrl_Cmd_s;
 
@@ -222,10 +244,11 @@ typedef struct
 {
     attitude_t gimbal_imu_data;  // 云台 IMU 姿态数据
     float yaw_motor_single_round_angle;  // LK YAW原始单圈机械角度，单位 deg
-    float yaw_encoder_zero_angle;  // 首次有效反馈时捕获的上电机械角度，单位 deg
-    float yaw_encoder_relative_angle;  // 当前机械角度相对上电零位的最短角差，范围(-180, 180]
-    float yaw_imu_relative_angle;  // IMU YAW相对上电软件零位的总角度，单位 deg
-    uint8_t yaw_encoder_zero_ready;  // 1表示机械零位已经从有效LK反馈中捕获
+    float yaw_encoder_relative_angle;  // 当前编码器相对固定40280的最短角差，范围[-180, 180)
+    float yaw_imu_control_angle;  // IMU原始YawTotalAngle，不再减去上电软件零位
+    int32_t yaw_encoder_error_count;  // 当前编码器值减40280后的16bit环绕计数差
+    uint16_t yaw_encoder_ecd;  // LK回复帧DATA[6:7]的原始编码器值
+    uint8_t yaw_follow_ready;  // 连续在线、反馈无跳变且在安全启动窗口内时为1
 } Gimbal_Upload_Data_s;
 
 typedef struct

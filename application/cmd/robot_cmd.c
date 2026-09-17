@@ -152,13 +152,10 @@ static void CalcOffsetAngle()
 #endif
 #endif
 
-    /*
-     * LK跟随角由gimbal.c统一计算：当前机械编码器角度减去首次有效反馈时的
-     * 上电机械角度，并处理0°/360°跨界。零位未就绪时强制误差为0，禁止底盘误转。
-     */
-    chassis_cmd_send.offset_angle = gimbal_fetch_data.yaw_encoder_zero_ready ?
-                                        gimbal_fetch_data.yaw_encoder_relative_angle :
-                                        0.0f;
+    /* 固定机械零位为40280；反馈未通过稳定性和启动窗口检查时禁止底盘随动。 */
+    chassis_cmd_send.gimbal_yaw_follow_ready = gimbal_fetch_data.yaw_follow_ready;
+    chassis_cmd_send.offset_angle = gimbal_fetch_data.yaw_follow_ready ?
+                                        gimbal_fetch_data.yaw_encoder_relative_angle : 0.0f;
 }
 
 /**
@@ -172,6 +169,7 @@ static void RemoteControlSet()
     /* 底盘跟随模式会在 chassis.c 中根据 offset_angle 生成 wz。
      * 先清零上层残留值，保证从导航/其他模式切回时不会叠加旧旋转命令。 */
     chassis_cmd_send.wz = 0.0f;
+    chassis_cmd_send.follow_wz_feedforward = 0.0f;
 
     /*
      * 右拨杆上：随动模式。
@@ -183,6 +181,7 @@ static void RemoteControlSet()
     {
         chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+        gimbal_cmd_send.chassis_follow_active = 1U;
     }
     else if (switch_is_down(rc_data[TEMP].rc.switch_right)) // 右拨杆↓：小陀螺
     {
@@ -213,6 +212,19 @@ static void RemoteControlSet()
          */
         gimbal_cmd_send.yaw_speed_cmd = (float)rc_data[TEMP].rc.rocker_l_;
         gimbal_cmd_send.pitch += 0.001f * (float)rc_data[TEMP].rc.rocker_l1;
+    }
+
+    if (chassis_cmd_send.chassis_mode == CHASSIS_FOLLOW_GIMBAL_YAW &&
+        (gimbal_cmd_send.yaw_speed_cmd <= -YAW_FOLLOW_REMOTE_DEADBAND ||
+         gimbal_cmd_send.yaw_speed_cmd >= YAW_FOLLOW_REMOTE_DEADBAND))
+    {
+        float yaw_input = gimbal_cmd_send.yaw_speed_cmd;
+        if (yaw_input > YAW_FOLLOW_REMOTE_INPUT_MAX)
+            yaw_input = YAW_FOLLOW_REMOTE_INPUT_MAX;
+        else if (yaw_input < -YAW_FOLLOW_REMOTE_INPUT_MAX)
+            yaw_input = -YAW_FOLLOW_REMOTE_INPUT_MAX;
+        chassis_cmd_send.follow_wz_feedforward =
+            yaw_input * (YAW_FOLLOW_MAX_SPEED_DEG_S / YAW_FOLLOW_REMOTE_INPUT_MAX);
     }
     // 云台软件限位
 
@@ -423,6 +435,9 @@ void RobotCMDTask()
 
     // 根据gimbal的反馈值计算云台和底盘正方向的夹角,不需要传参,通过static私有变量完成
     CalcOffsetAngle();
+    /* 各控制源每周期显式申请随动；防止模式切换后沿用上一帧的云台限速状态。 */
+    gimbal_cmd_send.chassis_follow_active = 0U;
+    chassis_cmd_send.follow_wz_feedforward = 0.0f;
     // 右侧开关中位为导航模式;其他位置保持原遥控器/键鼠控制逻辑
     if (switch_is_mid(rc_data[TEMP].rc.switch_right))
         NavigationControlSet();

@@ -67,6 +67,7 @@ typedef struct
     uint8_t motor_id;
     uint32_t feedback_id;
     uint8_t feedback_received; // 至少收到过一帧0x140+ID反馈后才允许应用层使能
+    uint32_t feedback_sequence; // 每收到一帧有效0xA1反馈递增，供应用层检查新鲜度和跳变
 
     Motor_Working_Type_e stop_flag; // 启停标志
 

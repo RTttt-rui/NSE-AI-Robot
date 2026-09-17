@@ -5,6 +5,7 @@
 #include "message_center.h"
 #include "general_def.h"
 #include "bmi088.h"
+#include "bsp_dwt.h"
 
 static attitude_t *gimba_IMU_data; // 云台IMU数据
 
@@ -51,17 +52,22 @@ static float yaw_applied_ref;
 /* yaw_requested_ref保存LK电机侧的内部保持目标。 */
 static float yaw_requested_ref;
 static uint8_t yaw_was_online;
+static uint8_t yaw_feedback_sample_seen;
+static uint16_t yaw_last_feedback_ecd;
+static uint32_t yaw_last_feedback_sequence;
+static float yaw_feedback_stable_since_ms;
 
 /*
- * 上电软件零位：IMU YAW 在 GimbalInit() 时记为 0°；LK 首次在线时，
- * 同步捕获当时的机械编码器角度。底盘跟随只使用编码器相对角，不使用固定机械 0°。
+ * 云台角度环直接使用IMU YawTotalAngle，不建立“上电IMU=0°”的软件零位。
+ * 底盘随动误差始终由LK原始编码器值减固定机械零位40280得到。
  * 这些变量保留为全局符号，便于实机调试器直接观察。
  */
-float yaw_imu_zero_angle;
-float yaw_imu_relative_angle;
-float yaw_encoder_zero_angle;
+float yaw_imu_control_angle;
 float yaw_encoder_relative_angle;
-uint8_t yaw_encoder_zero_ready;
+int32_t yaw_encoder_error_count;
+uint16_t yaw_encoder_ecd;
+uint8_t yaw_feedback_stable;
+uint8_t yaw_follow_ready;
 
 /* 非static调试量：可直接观察当前是否处于遥控速度模式及速度目标(rad/s)。 */
 float yaw_remote_input;
@@ -77,14 +83,29 @@ static float GimbalClamp(float value, float min_value, float max_value)
     return value;
 }
 
-/* 将机械单圈角差归一化到(-180, 180]，避免编码器跨0°时产生±360°跳变。 */
-static float GimbalNormalizeAngle180(float angle)
+/* 计算16 bit单圈编码器最短计数差，避免跨0/65535时出现整圈跳变。 */
+static int32_t GimbalEncoderDelta(uint16_t current, uint16_t reference)
 {
-    while (angle > 180.0f)
-        angle -= 360.0f;
-    while (angle <= -180.0f)
-        angle += 360.0f;
-    return angle;
+    int32_t delta = (int32_t)current - (int32_t)reference;
+    if (delta >= YAW_ENCODER_HALF_RANGE)
+        delta -= YAW_ENCODER_COUNTS_PER_REV;
+    else if (delta < -YAW_ENCODER_HALF_RANGE)
+        delta += YAW_ENCODER_COUNTS_PER_REV;
+    return delta;
+}
+
+static int32_t GimbalAbsCount(int32_t value)
+{
+    return value < 0 ? -value : value;
+}
+
+/* 掉线或异常跳变后重新执行完整稳定等待，期间云台和底盘都不允许输出。 */
+static void GimbalResetFeedbackGate(float now_ms)
+{
+    yaw_feedback_sample_seen = 0U;
+    yaw_feedback_stable = 0U;
+    yaw_follow_ready = 0U;
+    yaw_feedback_stable_since_ms = now_ms;
 }
 
 /*
@@ -120,14 +141,19 @@ void GimbalInit()
 {
     /* IMU必须先初始化，LK YAW角度环和速度环均使用IMU反馈。 */
     gimba_IMU_data = INS_Init();
-    yaw_imu_zero_angle = gimba_IMU_data->YawTotalAngle;
-    yaw_imu_relative_angle = 0.0f;
-    yaw_start_angle = 0.0f;
-    yaw_applied_ref = 0.0f;
-    yaw_requested_ref = 0.0f;
-    yaw_encoder_zero_angle = 0.0f;
+    yaw_imu_control_angle = gimba_IMU_data->YawTotalAngle;
+    yaw_start_angle = yaw_imu_control_angle;
+    yaw_applied_ref = yaw_imu_control_angle;
+    yaw_requested_ref = yaw_imu_control_angle;
     yaw_encoder_relative_angle = 0.0f;
-    yaw_encoder_zero_ready = 0U;
+    yaw_encoder_error_count = 0;
+    yaw_encoder_ecd = 0U;
+    yaw_feedback_stable = 0U;
+    yaw_follow_ready = 0U;
+    yaw_feedback_sample_seen = 0U;
+    yaw_last_feedback_ecd = 0U;
+    yaw_last_feedback_sequence = 0U;
+    yaw_feedback_stable_since_ms = 0.0f;
     yaw_remote_input = 0.0f;
     yaw_remote_speed_ref = 0.0f;
     yaw_remote_speed_active = 0U;
@@ -157,8 +183,8 @@ void GimbalInit()
                 .IntegralLimit = 100.0f,
                 .MaxOut = LK_YAW_STARTUP_OUTPUT_LIMIT,
             },
-            /* 角度环以“上电IMU YAW=0°”的软件相对角作为反馈。 */
-            .other_angle_feedback_ptr = &yaw_imu_relative_angle,
+            /* 直接使用IMU总角度；使能前把目标同步到当前值，不追逐人为0点。 */
+            .other_angle_feedback_ptr = &yaw_imu_control_angle,
             .other_speed_feedback_ptr = &gimba_IMU_data->Gyro[2],
         },
         .controller_setting_init_config = {
@@ -273,41 +299,64 @@ void GimbalTask()
     // 后续增加未收到数据的处理
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
 
-    /* 显式建立上电IMU软件零位，云台角度环不依赖IMU内部初始值是否恰好为0。 */
-    yaw_imu_relative_angle = gimba_IMU_data->YawTotalAngle - yaw_imu_zero_angle;
+    /* 不建立上电软件零位，角度环目标始终在IMU原始总角度坐标系中同步。 */
+    yaw_imu_control_angle = gimba_IMU_data->YawTotalAngle;
 
     /*
-     * 只有收到LK 0x141反馈后才使能输出。掉线时持续发送A1零转矩，
-     * 重新上线时从当前IMU角度起步，防止恢复通信瞬间追赶旧目标。
+     * LK连续在线500ms且相邻反馈无大跳变后，才允许云台输出；底盘随动还要求
+     * 首次进入固定40280零位的安全窗口。掉线或异常跳变会重新执行整个门控流程。
      */
+    float now_ms = DWT_GetTimeline_ms();
     uint8_t yaw_online = LKMotorIsOnline(yaw_motor);
-    if (yaw_online && !yaw_encoder_zero_ready)
-    {
-        /*
-         * 第一次有效LK反馈到达时，同步把当前IMU YAW定义为软件0°，并将
-         * 此刻编码器值作为底盘与云台对齐零位；整个上电周期内不再重置。
-         */
-        yaw_imu_zero_angle = gimba_IMU_data->YawTotalAngle;
-        yaw_imu_relative_angle = 0.0f;
-        yaw_encoder_zero_angle = yaw_motor->measure.angle_single_round;
-        yaw_encoder_relative_angle = 0.0f;
-        yaw_encoder_zero_ready = 1U;
-    }
-
-    if (yaw_encoder_zero_ready)
-    {
-        yaw_encoder_relative_angle = GimbalNormalizeAngle180(
-            yaw_motor->measure.angle_single_round - yaw_encoder_zero_angle);
-    }
-    else
-    {
-        yaw_encoder_relative_angle = 0.0f;
-    }
-
     if (!yaw_online)
     {
+        GimbalResetFeedbackGate(now_ms);
+        yaw_encoder_ecd = 0U;
+        yaw_encoder_error_count = 0;
+        yaw_encoder_relative_angle = 0.0f;
+    }
+    else if (yaw_motor->feedback_sequence != yaw_last_feedback_sequence)
+    {
+        uint16_t current_ecd = yaw_motor->measure.ecd;
+        int32_t feedback_step = GimbalEncoderDelta(current_ecd, yaw_last_feedback_ecd);
+
+        if (!yaw_feedback_sample_seen)
+        {
+            yaw_feedback_sample_seen = 1U;
+            yaw_feedback_stable_since_ms = now_ms;
+        }
+        else if (GimbalAbsCount(feedback_step) > YAW_ENCODER_MAX_STEP_COUNTS)
+        {
+            /* 单帧跳变超过约22.5deg时立即撤销使能，防止错误反馈驱动执行机构。 */
+            yaw_feedback_stable = 0U;
+            yaw_follow_ready = 0U;
+            yaw_feedback_stable_since_ms = now_ms;
+        }
+
+        yaw_last_feedback_ecd = current_ecd;
+        yaw_last_feedback_sequence = yaw_motor->feedback_sequence;
+        yaw_encoder_ecd = current_ecd;
+        yaw_encoder_error_count = GimbalEncoderDelta(current_ecd, YAW_CHASSIS_ALIGN_ECD);
+        yaw_encoder_relative_angle = (float)yaw_encoder_error_count * YAW_ENCODER_DEG_PER_COUNT;
+
+        if (!yaw_feedback_stable &&
+            now_ms - yaw_feedback_stable_since_ms >= YAW_FOLLOW_FEEDBACK_SETTLE_MS)
+        {
+            yaw_feedback_stable = 1U;
+        }
+
+        if (yaw_feedback_stable && !yaw_follow_ready &&
+            fabsf(yaw_encoder_relative_angle) <= YAW_FOLLOW_ARM_MAX_ERROR_DEG)
+        {
+            yaw_follow_ready = 1U;
+        }
+    }
+
+    uint8_t yaw_control_ready = yaw_online && yaw_feedback_stable;
+    if (!yaw_control_ready)
+    {
         LKMotorStop(yaw_motor);
-        yaw_requested_ref = GimbalLimitYawReference(yaw_imu_relative_angle);
+        yaw_requested_ref = GimbalLimitYawReference(yaw_imu_control_angle);
         yaw_applied_ref = yaw_requested_ref;
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
@@ -316,7 +365,7 @@ void GimbalTask()
     }
     else if (!yaw_was_online)
     {
-        yaw_applied_ref = GimbalLimitYawReference(yaw_imu_relative_angle);
+        yaw_applied_ref = GimbalLimitYawReference(yaw_imu_control_angle);
         yaw_requested_ref = yaw_applied_ref;
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
@@ -330,7 +379,7 @@ void GimbalTask()
     case GIMBAL_ZERO_FORCE:
         LKMotorStop(yaw_motor);
         /* 停止期间持续同步命令，并从当前姿态重新起步，防止恢复时追赶旧目标。 */
-        yaw_requested_ref = GimbalLimitYawReference(yaw_imu_relative_angle);
+        yaw_requested_ref = GimbalLimitYawReference(yaw_imu_control_angle);
         yaw_applied_ref = yaw_requested_ref;
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
@@ -339,7 +388,7 @@ void GimbalTask()
 
     case GIMBAL_GYRO_MODE:
     case GIMBAL_FREE_MODE:
-        if (!yaw_online)
+        if (!yaw_control_ready)
             break;
 
         LKMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
@@ -360,7 +409,7 @@ void GimbalTask()
             {
                 /* 从速度模式切换到位置保持前清空速度环积分，避免回中后残余输出。 */
                 LKMotorStop(yaw_motor);
-                yaw_applied_ref = GimbalLimitYawReference(yaw_imu_relative_angle);
+                yaw_applied_ref = GimbalLimitYawReference(yaw_imu_control_angle);
                 yaw_requested_ref = yaw_applied_ref;
                 yaw_remote_speed_active = 0U;
             }
@@ -372,12 +421,14 @@ void GimbalTask()
         }
         else
         {
+            float yaw_speed_limit = gimbal_cmd_recv.chassis_follow_active ?
+                                        YAW_FOLLOW_MAX_SPEED_RAD_S :
+                                        LK_YAW_REMOTE_MAX_SPEED_RAD_S;
             float new_speed_ref = yaw_remote_input *
-                                  (LK_YAW_REMOTE_MAX_SPEED_RAD_S /
-                                   LK_YAW_REMOTE_INPUT_MAX);
+                                  (yaw_speed_limit / LK_YAW_REMOTE_INPUT_MAX);
             new_speed_ref = GimbalClamp(new_speed_ref,
-                                        -LK_YAW_REMOTE_MAX_SPEED_RAD_S,
-                                        LK_YAW_REMOTE_MAX_SPEED_RAD_S);
+                                        -yaw_speed_limit,
+                                        yaw_speed_limit);
 
             /* 第一次打杆或直接反打时清空旧积分，让方向变化实时作用到电机。 */
             if (!yaw_remote_speed_active || yaw_remote_speed_ref * new_speed_ref < 0.0f)
@@ -387,7 +438,7 @@ void GimbalTask()
 
             yaw_remote_speed_ref = new_speed_ref;
             yaw_remote_speed_active = 1U;
-            yaw_requested_ref = yaw_imu_relative_angle;
+            yaw_requested_ref = yaw_imu_control_angle;
             yaw_applied_ref = yaw_requested_ref;
 
             LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
@@ -441,10 +492,11 @@ void GimbalTask()
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;
     gimbal_feedback_data.yaw_motor_single_round_angle =
         (yaw_motor != NULL) ? yaw_motor->measure.angle_single_round : 0.0f;
-    gimbal_feedback_data.yaw_encoder_zero_angle = yaw_encoder_zero_angle;
     gimbal_feedback_data.yaw_encoder_relative_angle = yaw_encoder_relative_angle;
-    gimbal_feedback_data.yaw_imu_relative_angle = yaw_imu_relative_angle;
-    gimbal_feedback_data.yaw_encoder_zero_ready = yaw_encoder_zero_ready;
+    gimbal_feedback_data.yaw_imu_control_angle = yaw_imu_control_angle;
+    gimbal_feedback_data.yaw_encoder_error_count = yaw_encoder_error_count;
+    gimbal_feedback_data.yaw_encoder_ecd = yaw_encoder_ecd;
+    gimbal_feedback_data.yaw_follow_ready = yaw_follow_ready;
 
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);

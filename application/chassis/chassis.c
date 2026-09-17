@@ -69,11 +69,16 @@ static float vt_lf, vt_rf, vt_lb, vt_rb;                  // 轮缘线速度解�
 static float chassis_motor_ref_lf, chassis_motor_ref_rf;  // 电机转子目标角速度,单位 deg/s
 static float chassis_motor_ref_lb, chassis_motor_ref_rb;  // 电机转子目标角速度,单位 deg/s
 
-/* 随动调试量：角度误差、限幅前目标速度和斜坡后的实际速度，均可在调试器中观察。 */
+/* 随动调试量：角度误差、误差变化率、目标/输出速度和保护状态。 */
 float chassis_follow_error_deg;
+float chassis_follow_error_rate_deg_s;
 float chassis_follow_target_wz;
 float chassis_follow_output_wz;
+uint8_t chassis_follow_holding;
+uint8_t chassis_follow_fault;
 static float chassis_follow_last_time_ms;
+static float chassis_follow_last_error_deg;
+static uint8_t chassis_follow_initialized;
 
 static float ChassisClamp(float value, float min_value, float max_value)
 {
@@ -87,20 +92,33 @@ static float ChassisClamp(float value, float min_value, float max_value)
 static void ChassisFollowReset(void)
 {
     chassis_follow_error_deg = 0.0f;
+    chassis_follow_error_rate_deg_s = 0.0f;
     chassis_follow_target_wz = 0.0f;
     chassis_follow_output_wz = 0.0f;
+    chassis_follow_holding = 1U;
+    chassis_follow_fault = 0U;
+    chassis_follow_last_error_deg = 0.0f;
+    chassis_follow_initialized = 0U;
     chassis_follow_last_time_ms = DWT_GetTimeline_ms();
 }
 
 /**
- * @brief 根据云台相对上电机械零位的角度生成底盘跟随速度。
+ * @brief 根据云台相对固定编码器零位40280的角度生成底盘跟随速度。
  *
- * 死区内直接输出0；死区外使用线性P控制，再经过速度限幅和加速度斜坡。
- * 相比原来的 error*abs(error) 平方律，误差较大时不会产生上千deg/s的突变命令。
+ * 反馈未就绪或误差过大时保持零输出；正常区间使用带微分阻尼的线性控制，
+ * 再经过速度和加减速度限制。停止/恢复采用不同阈值，避免零位附近反复启停。
  */
-static float ChassisFollowCalculate(float offset_angle)
+static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
+                                    uint8_t feedback_ready)
 {
     float now_ms = DWT_GetTimeline_ms();
+
+    if (!feedback_ready || !isfinite(offset_angle) || !isfinite(yaw_feedforward))
+    {
+        ChassisFollowReset();
+        return 0.0f;
+    }
+
     float dt_s = (now_ms - chassis_follow_last_time_ms) * 0.001f;
     if (chassis_follow_last_time_ms <= 0.0f || dt_s <= 0.0f || dt_s > 0.1f)
         dt_s = 0.005f;
@@ -109,25 +127,76 @@ static float ChassisFollowCalculate(float offset_angle)
     chassis_follow_error_deg = offset_angle;
     float abs_error = fabsf(chassis_follow_error_deg);
 
-    if (abs_error <= CHASSIS_FOLLOW_DEADBAND_DEG)
+    /* 大误差通常表示方向错误、反馈异常或云台被外力推离，锁止比继续追赶更安全。 */
+    if (abs_error > CHASSIS_FOLLOW_ABORT_ERROR_DEG)
     {
-        /* 到达对齐死区后立即停止，避免斜坡残量把底盘带过零点。 */
+        chassis_follow_fault = 1U;
         chassis_follow_target_wz = 0.0f;
         chassis_follow_output_wz = 0.0f;
         return 0.0f;
     }
 
-    /* 扣除死区宽度，使输出在死区边缘从0连续开始。 */
-    float effective_error = chassis_follow_error_deg > 0.0f ?
-                                chassis_follow_error_deg - CHASSIS_FOLLOW_DEADBAND_DEG :
-                                chassis_follow_error_deg + CHASSIS_FOLLOW_DEADBAND_DEG;
-    chassis_follow_target_wz = CHASSIS_FOLLOW_DIRECTION *
-                               CHASSIS_FOLLOW_KP * effective_error;
+    if (chassis_follow_fault)
+        return 0.0f;
+
+    if (!chassis_follow_initialized)
+    {
+        chassis_follow_last_error_deg = chassis_follow_error_deg;
+        chassis_follow_error_rate_deg_s = 0.0f;
+        chassis_follow_initialized = 1U;
+        chassis_follow_holding = abs_error <= CHASSIS_FOLLOW_RESUME_ERROR_DEG;
+        return 0.0f;
+    }
+
+    float previous_error = chassis_follow_last_error_deg;
+    float raw_error_rate = (chassis_follow_error_deg - previous_error) / dt_s;
+    raw_error_rate = ChassisClamp(raw_error_rate,
+                                  -CHASSIS_FOLLOW_MAX_ERROR_RATE_DEG_S,
+                                  CHASSIS_FOLLOW_MAX_ERROR_RATE_DEG_S);
+    chassis_follow_error_rate_deg_s += CHASSIS_FOLLOW_D_FILTER *
+                                       (raw_error_rate - chassis_follow_error_rate_deg_s);
+    chassis_follow_last_error_deg = chassis_follow_error_deg;
+
+    uint8_t crossed_zero = 0U;
+    /* 穿过零点时撤销角度校正量；共同角速度前馈仍可继续，保持云台和底盘同速。 */
+    if ((previous_error > 0.0f && chassis_follow_error_deg <= 0.0f) ||
+        (previous_error < 0.0f && chassis_follow_error_deg >= 0.0f))
+    {
+        chassis_follow_holding = 1U;
+        crossed_zero = 1U;
+    }
+
+    float control = 0.0f;
+    if (chassis_follow_holding)
+    {
+        if (!crossed_zero && abs_error > CHASSIS_FOLLOW_RESUME_ERROR_DEG)
+            chassis_follow_holding = 0U;
+    }
+    else if (abs_error <= CHASSIS_FOLLOW_STOP_ERROR_DEG)
+    {
+        chassis_follow_holding = 1U;
+    }
+
+    if (!chassis_follow_holding)
+    {
+        control = CHASSIS_FOLLOW_KP * chassis_follow_error_deg +
+                  CHASSIS_FOLLOW_KD * chassis_follow_error_rate_deg_s;
+        /* 微分项不能单独把底盘推离零点。 */
+        if (control * chassis_follow_error_deg < 0.0f)
+            control = 0.0f;
+    }
+
+    chassis_follow_target_wz =
+        CHASSIS_FOLLOW_FEEDFORWARD_DIRECTION * yaw_feedforward +
+        CHASSIS_FOLLOW_DIRECTION * control;
     chassis_follow_target_wz = ChassisClamp(chassis_follow_target_wz,
                                              -CHASSIS_FOLLOW_MAX_WZ_DEG_S,
                                              CHASSIS_FOLLOW_MAX_WZ_DEG_S);
 
-    float max_step = CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 * dt_s;
+    uint8_t decelerating = chassis_follow_target_wz * chassis_follow_output_wz <= 0.0f ||
+                           fabsf(chassis_follow_target_wz) < fabsf(chassis_follow_output_wz);
+    float max_step = (decelerating ? CHASSIS_FOLLOW_MAX_DECEL_DEG_S2 :
+                                     CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2) * dt_s;
     float speed_delta = ChassisClamp(chassis_follow_target_wz - chassis_follow_output_wz,
                                      -max_step,
                                      max_step);
@@ -369,7 +438,9 @@ void ChassisTask()
         ChassisFollowReset();
         break;
     case CHASSIS_FOLLOW_GIMBAL_YAW:
-        chassis_cmd_recv.wz = ChassisFollowCalculate(chassis_cmd_recv.offset_angle);
+        chassis_cmd_recv.wz = ChassisFollowCalculate(
+            chassis_cmd_recv.offset_angle, chassis_cmd_recv.follow_wz_feedforward,
+            chassis_cmd_recv.gimbal_yaw_follow_ready);
         break;
     case CHASSIS_ROTATE: // 自旋,同时保持全向机动;用 offset_angle 变化率做旋转闭环
     {

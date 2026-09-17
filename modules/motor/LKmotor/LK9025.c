@@ -64,11 +64,18 @@ static void LKMotorDecode(CANInstance *_instance)
     LKMotor_Measure_t *measure = &motor->measure;
     uint8_t *rx_buff = _instance->rx_buff;
 
+    /* 当前控制链路只发送A1；拒绝把其他命令回复误当作实时控制反馈。 */
+    if (rx_buff[0] != LK_MOTOR_SINGLE_TORQUE_CMD)
+        return;
+
+    uint8_t had_feedback = motor->feedback_received;
     motor->feedback_received = 1U;
+    motor->feedback_sequence++;
     DaemonReload(motor->daemon); // 喂狗
     measure->feed_dt = DWT_GetDeltaT(&measure->feed_dwt_cnt);
 
-    measure->last_ecd = measure->ecd;
+    measure->last_ecd = had_feedback ? measure->ecd :
+                                           (uint16_t)((rx_buff[7] << 8) | rx_buff[6]);
     measure->ecd = (uint16_t)((rx_buff[7] << 8) | rx_buff[6]);
 
     measure->angle_single_round = ECD_ANGLE_COEF_LK * measure->ecd;
@@ -81,11 +88,14 @@ static void LKMotorDecode(CANInstance *_instance)
 
     measure->temperature = rx_buff[1];
 
-    int32_t ecd_delta = (int32_t)measure->ecd - (int32_t)measure->last_ecd;
-    if (ecd_delta > (int32_t)LK_MOTOR_ENCODER_HALF_RANGE)
-        measure->total_round--;
-    else if (ecd_delta < -(int32_t)LK_MOTOR_ENCODER_HALF_RANGE)
-        measure->total_round++;
+    if (had_feedback)
+    {
+        int32_t ecd_delta = (int32_t)measure->ecd - (int32_t)measure->last_ecd;
+        if (ecd_delta > (int32_t)LK_MOTOR_ENCODER_HALF_RANGE)
+            measure->total_round--;
+        else if (ecd_delta < -(int32_t)LK_MOTOR_ENCODER_HALF_RANGE)
+            measure->total_round++;
+    }
     measure->total_angle = measure->total_round * 360 + measure->angle_single_round;
 }
 
@@ -94,6 +104,7 @@ static void LKMotorLostCallback(void *motor_ptr)
     LKMotorInstance *motor = (LKMotorInstance *)motor_ptr;
     if (motor == NULL)
         return;
+    motor->feedback_received = 0U;
     motor->stop_flag = MOTOR_STOP;
     motor->pid_ref = 0.0f;
     motor->output_current = 0.0f;
