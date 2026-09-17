@@ -170,24 +170,32 @@ static void RemoteControlSet()
 {
     /* LK YAW实时遥控命令每帧重写，防止切换模式后沿用上一帧摇杆量。 */
     gimbal_cmd_send.yaw_speed_cmd = 0.0f;
+    /* 底盘跟随模式会在 chassis.c 中根据 offset_angle 生成 wz。
+     * 先清零上层残留值，保证从导航/其他模式切回时不会叠加旧旋转命令。 */
+    chassis_cmd_send.wz = 0.0f;
 
-    // 控制底盘和云台运行模式,云台待添加,云台是否始终使用IMU数据?
-    if (switch_is_up(rc_data[TEMP].rc.switch_right))           // 右开关↑
-{
-    chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;      // 底盘独立
-    gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;         // 云台独立
-    // 此模式下只动拨杆控制的轴，适合单项调参
-}
-else if (switch_is_mid(rc_data[TEMP].rc.switch_right))     // 右开关→
-{
-    chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW; // 追云台
-    gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
-}
-else if (switch_is_down(rc_data[TEMP].rc.switch_right))    // 右开关↓
-{
-    chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;         // 小陀螺
-    gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
-}
+    /*
+     * 右拨杆上：随动模式。
+     * 左摇杆仍直接控制云台（水平轴控制 YAW，竖直轴保留 PITCH 命令），
+     * chassis.c 根据云台与底盘的 offset_angle 自动生成底盘 wz，
+     * 使底盘跟随云台转动；右摇杆继续负责底盘平动。
+     */
+    if (switch_is_up(rc_data[TEMP].rc.switch_right)) // 右拨杆↑：底盘随云台转
+    {
+        chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    }
+    else if (switch_is_down(rc_data[TEMP].rc.switch_right)) // 右拨杆↓：小陀螺
+    {
+        chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    }
+    else
+    {
+        /* 正常调用路径只会进入上/下两档；未知值按独立底盘处理，保证安全。 */
+        chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    }
     // 云台参数,确定云台控制数据
     if (switch_is_mid(rc_data[TEMP].rc.switch_left)) // 左侧开关状态为[中],视觉模式
     {
@@ -213,18 +221,13 @@ else if (switch_is_down(rc_data[TEMP].rc.switch_right))    // 右开关↓
 #define RC_DEADBAND(x, threshold) (abs(x) < (threshold) ? 0 : (x))
     int16_t rocker_r  = RC_DEADBAND(rc_data[TEMP].rc.rocker_r_,  30);
     int16_t rocker_r1 = RC_DEADBAND(rc_data[TEMP].rc.rocker_r1, 30);
-    int16_t rocker_l  = RC_DEADBAND(rc_data[TEMP].rc.rocker_l_,  30);
     //chassis_cmd_send.vy = 0.7f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
     //chassis_cmd_send.vx = 0.7f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
     chassis_cmd_send.vx = 1.8f * (float)rocker_r;      // 右摇杆竖直 -> 前进/后退
     chassis_cmd_send.vy = 1.8f * (float)rocker_r1;      // 右摇杆水平 -> 左移/右移
     //chassis_cmd_send.wz = 0.5f * (float)rocker_l;      // 左摇杆水平 -> 左转/右转
 
-    // 发射参数
-    if (switch_is_up(rc_data[TEMP].rc.switch_right)) // 右侧开关状态[上],弹舱打开
-        ;                                            // 弹舱舵机控制,待添加servo_motor模块,开启
-    else
-        ; // 弹舱舵机控制,待添加servo_motor模块,关闭
+    // 发射参数：右拨杆上位已经用于随动模式，弹舱舵机控制待接入独立按键/开关。
 
     // 摩擦轮控制,拨轮向上打为负,向下为正
     if (rc_data[TEMP].rc.dial < -100) // 向上超过100,打开摩擦轮
