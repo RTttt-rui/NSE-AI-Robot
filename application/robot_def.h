@@ -33,10 +33,14 @@
 #define YAW_ENCODER_DEG_PER_COUNT (360.0f / (float)YAW_ENCODER_COUNTS_PER_REV)
 #define YAW_ENCODER_MAX_STEP_COUNTS 4096L  // 相邻反馈最大合理跳变，约22.5deg
 #define YAW_FOLLOW_FEEDBACK_SETTLE_MS 500.0f  // LK连续在线后等待时间
-#define YAW_FOLLOW_ARM_MAX_ERROR_DEG 12.0f  // 上电/重连时超出该范围禁止底盘自动追零
+#define YAW_STARTUP_HOME_ENABLE 1U  // 上电先让YAW回到下面的编码器目标
+#define YAW_STARTUP_HOME_TOLERANCE_COUNTS 128L  // 回零完成容差，约0.7deg
+#define YAW_STARTUP_HOME_SPEED_RAD_S 0.35f  // 回零角速度上限，低速保护
+#define YAW_STARTUP_HOME_TIMEOUT_MS 12000.0f  // 0.35rad/s走完最远半圈约9s，留余量后超时锁止
+#define YAW_STARTUP_HOME_MAX_TRAVEL_COUNTS 40000L  // 单次回零最大累计行程，防方向/反馈错误
 #define YAW_FOLLOW_REMOTE_INPUT_MAX 660.0f
 #define YAW_FOLLOW_REMOTE_DEADBAND 30.0f
-#define YAW_FOLLOW_MAX_SPEED_RAD_S 0.45f  // 随动时云台/底盘共同目标角速度上限，约26deg/s
+#define YAW_FOLLOW_MAX_SPEED_RAD_S 2.0f  // 参考6e96341，随动时云台/底盘共同目标角速度上限
 #define YAW_FOLLOW_MAX_SPEED_DEG_S (YAW_FOLLOW_MAX_SPEED_RAD_S * 57.2957795f)
 
 // 以下参数仅保留给旧DJI云台代码参考。
@@ -107,20 +111,20 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #endif
 #define CHASSIS_CMD_DIR_TRIM_DEG 0.0f  // 平动命令方向零偏修正，单位 deg
 
-// 底盘随云台YAW的保守控制参数。
-// 进入停止区后，误差超过恢复阈值才再次动作；PD、低转速和低加速度共同抑制超调。
+// 底盘随云台YAW的外环参数。目标offset_angle=0，即LK编码器回到40280。
+// 左摇杆目标角速度作前馈，编码器PD只消除剩余相对偏差；3508自身仍使用速度/电流内环。
 #define CHASSIS_FOLLOW_STOP_ERROR_DEG 0.8f  // 进入该范围立即停止，约146个16bit计数
 #define CHASSIS_FOLLOW_RESUME_ERROR_DEG 1.8f  // 超过该范围才退出保持，避免零点附近抖动
 #define CHASSIS_FOLLOW_KP 1.2f  // 角度误差到旋转速度的比例，单位(deg/s)/deg
 #define CHASSIS_FOLLOW_KD 0.10f  // 相对角速度阻尼，单位s
 #define CHASSIS_FOLLOW_D_FILTER 0.15f  // 误差微分一阶滤波中新样本权重
 #define CHASSIS_FOLLOW_MAX_ERROR_RATE_DEG_S 360.0f  // 微分限幅，隔离单帧噪声
-#define CHASSIS_FOLLOW_MAX_WZ_DEG_S 35.0f  // 跟随模式最大旋转速度，单位deg/s
-#define CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 70.0f  // 加速斜坡，单位deg/s^2
-#define CHASSIS_FOLLOW_MAX_DECEL_DEG_S2 180.0f  // 减速/反向斜坡，单位deg/s^2
+#define CHASSIS_FOLLOW_MAX_WZ_DEG_S 130.0f  // 必须覆盖2rad/s云台命令，单位deg/s
+#define CHASSIS_FOLLOW_MAX_ACCEL_DEG_S2 300.0f  // 加速斜坡，单位deg/s^2
+#define CHASSIS_FOLLOW_MAX_DECEL_DEG_S2 500.0f  // 减速/反向斜坡，单位deg/s^2
 #define CHASSIS_FOLLOW_ABORT_ERROR_DEG 20.0f  // 超出后锁止，切出随动模式才清除
 #define CHASSIS_FOLLOW_DIRECTION (-1.0f)  // 跟随方向；若误差越转越大，实机确认后改为1.0f
-#define CHASSIS_FOLLOW_FEEDFORWARD_DIRECTION 1.0f  // IMU正角速度到底盘wz的方向映射
+#define CHASSIS_FOLLOW_FEEDFORWARD_DIRECTION 1.0f  // 左摇杆正YAW速度到底盘wz的方向映射
 
 // 单轮测试模式。
 // 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
@@ -161,7 +165,7 @@ typedef enum
 typedef enum
 {
     GIMBAL_ZERO_FORCE = 0,  // 云台零力/急停
-    GIMBAL_FREE_MODE,  // 云台按电机编码器闭环，常用于调试
+    GIMBAL_FREE_MODE,  // 随动档按电机编码器闭环，机械对齐目标为40280
     GIMBAL_GYRO_MODE,  // 云台按 IMU 姿态闭环，常用于正常射击/导航
 } gimbal_mode_e;
 
@@ -215,7 +219,7 @@ typedef struct
     float yaw_speed_cmd;  // LK yaw实时速度输入，直接来自遥控/鼠标原始控制量，云台任务内做死区和限幅
     float pitch;  // pitch 目标角或增量，具体含义由云台模式决定
     float chassis_rotate_wz;  // 底盘旋转角速度前馈/协同控制量，预留给云台使用
-    uint8_t chassis_follow_active;  // 底盘随动时限制云台速度，避免云台持续跑赢底盘
+    uint8_t chassis_follow_active;  // 为1时FREE模式锁定编码器40280，不启用IMU自稳
     gimbal_mode_e gimbal_mode;  // 云台控制模式
 } Gimbal_Ctrl_Cmd_s;
 
@@ -248,7 +252,7 @@ typedef struct
     float yaw_imu_control_angle;  // IMU原始YawTotalAngle，不再减去上电软件零位
     int32_t yaw_encoder_error_count;  // 当前编码器值减40280后的16bit环绕计数差
     uint16_t yaw_encoder_ecd;  // LK回复帧DATA[6:7]的原始编码器值
-    uint8_t yaw_follow_ready;  // 连续在线、反馈无跳变且在安全启动窗口内时为1
+    uint8_t yaw_follow_ready;  // LK反馈稳定且上电回零完成后为1
 } Gimbal_Upload_Data_s;
 
 typedef struct

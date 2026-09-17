@@ -166,21 +166,22 @@ static void RemoteControlSet()
 {
     /* LK YAW实时遥控命令每帧重写，防止切换模式后沿用上一帧摇杆量。 */
     gimbal_cmd_send.yaw_speed_cmd = 0.0f;
-    /* 底盘跟随模式会在 chassis.c 中根据 offset_angle 生成 wz。
+    /* 底盘跟随模式会把左摇杆速度前馈与offset_angle的PD校正合成为wz。
      * 先清零上层残留值，保证从导航/其他模式切回时不会叠加旧旋转命令。 */
     chassis_cmd_send.wz = 0.0f;
     chassis_cmd_send.follow_wz_feedforward = 0.0f;
 
     /*
      * 右拨杆上：随动模式。
-     * 左摇杆仍直接控制云台（水平轴控制 YAW，竖直轴保留 PITCH 命令），
-     * chassis.c 根据云台与底盘的 offset_angle 自动生成底盘 wz，
-     * 使底盘跟随云台转动；右摇杆继续负责底盘平动。
+     * 左摇杆水平轴给出整车YAW目标速度；云台用编码器角度环保持40280，
+     * chassis.c 用该速度前馈和offset_angle校正驱动底盘，从外部操作效果看
+     * 仍是左摇杆控制云台朝向、底盘同步跟随；右摇杆继续负责底盘平动。
      */
     if (switch_is_up(rc_data[TEMP].rc.switch_right)) // 右拨杆↑：底盘随云台转
     {
         chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
-        gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+        /* 随动档不用IMU自稳，YAW相对编码器角由底盘跟随保持在40280附近。 */
+        gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
         gimbal_cmd_send.chassis_follow_active = 1U;
     }
     else if (switch_is_down(rc_data[TEMP].rc.switch_right)) // 右拨杆↓：小陀螺

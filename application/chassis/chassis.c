@@ -105,8 +105,9 @@ static void ChassisFollowReset(void)
 /**
  * @brief 根据云台相对固定编码器零位40280的角度生成底盘跟随速度。
  *
- * 反馈未就绪或误差过大时保持零输出；正常区间使用带微分阻尼的线性控制，
- * 再经过速度和加减速度限制。停止/恢复采用不同阈值，避免零位附近反复启停。
+ * 目标offset_angle固定为0（即YAW编码器40280）。左摇杆目标速度作为前馈，
+ * 相对编码器误差使用PD校正，再经过速度和加减速度限制。四个3508仍由各自
+ * 的速度/电流内环跟踪运动学输出，不在单轮电机上重复叠加YAW位置PID。
  */
 static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
                                     uint8_t feedback_ready)
