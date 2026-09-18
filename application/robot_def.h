@@ -230,6 +230,8 @@ typedef struct
 {
     attitude_t gimbal_imu_data;
     float yaw_motor_single_round_angle;
+    float yaw_vel;   // yaw 电机反馈角速度，单位：度/秒
+    float pitch_vel; // pitch 电机反馈角速度，单位：度/秒
 } Gimbal_Upload_Data_s;
 
 typedef struct

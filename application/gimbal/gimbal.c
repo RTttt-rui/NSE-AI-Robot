@@ -198,9 +198,11 @@ void GimbalTask()
         break;
     }
 
-    // 设置反馈数据,主要是imu和yaw的ecd
+    // 设置反馈数据：IMU、yaw单圈角度和两轴电机反馈角速度
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;
     gimbal_feedback_data.yaw_motor_single_round_angle = yaw_motor->measure.angle_single_round;
+    gimbal_feedback_data.yaw_vel = yaw_motor->measure.speed_aps;
+    gimbal_feedback_data.pitch_vel = pitch_motor->measure.speed_aps;
 
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);

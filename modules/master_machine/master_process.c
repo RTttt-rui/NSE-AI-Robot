@@ -100,7 +100,7 @@ static void VisionCommitFrame(const uint8_t *data)
 
 static void VisionDecodeCallback(void)
 {
-    const uint8_t *data = vision_usart_instance->recv_buff;
+    uint8_t *data = vision_usart_instance->recv_buff;
     vision_debug_rx_callback_cnt++;
     vision_debug_last_header = data[0];
     vision_debug_last_flags = data[1];
@@ -173,7 +173,7 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
     vision_send_data.bullet_count = 0;
 }
 
-void VisionSetAltitude(float yaw, float pitch, float roll)
+void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel)
 {
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
@@ -181,8 +181,8 @@ void VisionSetAltitude(float yaw, float pitch, float roll)
     EularAngleToQuaternion(yaw, pitch, roll, vision_send_data.q);
     vision_send_data.yaw = yaw * DEGREE_2_RAD;
     vision_send_data.pitch = pitch * DEGREE_2_RAD;
-    vision_send_data.yaw_vel = 0.0f;
-    vision_send_data.pitch_vel = 0.0f;
+    vision_send_data.yaw_vel = yaw_vel * DEGREE_2_RAD;
+    vision_send_data.pitch_vel = pitch_vel * DEGREE_2_RAD;
 }
 
 void VisionSend(void)

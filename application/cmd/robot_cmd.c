@@ -674,7 +674,9 @@ void RobotCMDTask()
     // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
     VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
                       gimbal_fetch_data.gimbal_imu_data.Pitch,
-                      gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH);
+                      gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH,
+                      gimbal_fetch_data.yaw_vel,
+                      gimbal_fetch_data.pitch_vel);
     VisionSetFlag(chassis_fetch_data.enemy_color, VISION_MODE_AIM, chassis_fetch_data.bullet_speed);
     VisionSend();
 

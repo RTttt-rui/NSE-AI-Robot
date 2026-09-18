@@ -108,7 +108,8 @@ extern volatile uint32_t vision_debug_tx_null_skip_cnt;
 
 Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle);
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed);
-void VisionSetAltitude(float yaw, float pitch, float roll);
+/* yaw/pitch/roll 单位为度，yaw_vel/pitch_vel 单位为度/秒；发送前统一转换为弧度制。 */
+void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel);
 void VisionSend(void);
 uint8_t VisionIsOnline(void);
 /**
