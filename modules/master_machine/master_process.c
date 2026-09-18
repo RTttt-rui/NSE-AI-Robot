@@ -48,6 +48,20 @@ static float VisionWireAngleToDegree(float value)
     return VISION_SP_WIRE_ANGLE_IS_RAD ? value * RAD_2_DEGREE : value;
 }
 
+/*
+ * Vision_Send_s 是 1 字节紧凑排列的线协议结构体，q 位于偏移 3，
+ * 不是 4 字节对齐地址。只能按字节写入 packed float，不能把它直接
+ * 传给使用 VFP vstr 指令的 EularAngleToQuaternion()。
+ */
+static void VisionWritePackedFloat(void *address, float value)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)address;
+    const uint8_t *src = (const uint8_t *)&value;
+
+    for (uint8_t i = 0u; i < sizeof(value); ++i)
+        dst[i] = src[i];
+}
+
 static uint8_t VisionModeToWireMode(Work_Mode_e work_mode)
 {
     switch (work_mode)
@@ -167,7 +181,7 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
     vision_send_data.mode = VisionModeToWireMode(work_mode);
-    vision_send_data.bullet_speed = (float)bullet_speed;
+    VisionWritePackedFloat(&vision_send_data.bullet_speed, (float)bullet_speed);
 
     /* 当前工程没有累计发弹计数，先发送0，待发射模块提供真实计数。 */
     vision_send_data.bullet_count = 0;
@@ -175,14 +189,18 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
 
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel)
 {
+    float quaternion[4];
+
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
 
-    EularAngleToQuaternion(yaw, pitch, roll, vision_send_data.q);
-    vision_send_data.yaw = yaw * DEGREE_2_RAD;
-    vision_send_data.pitch = pitch * DEGREE_2_RAD;
-    vision_send_data.yaw_vel = yaw_vel * DEGREE_2_RAD;
-    vision_send_data.pitch_vel = pitch_vel * DEGREE_2_RAD;
+    EularAngleToQuaternion(yaw, pitch, roll, quaternion);
+    for (uint8_t i = 0u; i < 4u; ++i)
+        VisionWritePackedFloat(&vision_send_data.q[i], quaternion[i]);
+    VisionWritePackedFloat(&vision_send_data.yaw, yaw * DEGREE_2_RAD);
+    VisionWritePackedFloat(&vision_send_data.pitch, pitch * DEGREE_2_RAD);
+    VisionWritePackedFloat(&vision_send_data.yaw_vel, yaw_vel * DEGREE_2_RAD);
+    VisionWritePackedFloat(&vision_send_data.pitch_vel, pitch_vel * DEGREE_2_RAD);
 }
 
 void VisionSend(void)
