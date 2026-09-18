@@ -131,11 +131,7 @@ static float WrapAngle180(float angle)
  * @brief 视觉自瞄目标解算
  *        有目标时按视觉误差闭环跟踪;无目标时仅 pitch 在限位内扫描,yaw 保持当前方向
  *        本函数只生成 gimbal_cmd_send.yaw/pitch 与模式,具体电机控制由 gimbal 应用执行
- * @note  当前按视觉坐标定义使用位置:
- *        x 为前后,y 为左右,z 为上下;
- *        因此 yaw 误差由 atan2(y, x) 解算,pitch 误差由 atan2(z, sqrt(x^2+y^2)) 解算
- *        vision_recv_data->yaw 是目标自身朝向,这里不直接用于云台瞄准
- *        若目标左右方向相反,调整 VISION_YAW_DIR;若目标整体指向背面,调整 VISION_XY_VECTOR_DIR.
+ * @note  新版 SP 协议直接提供目标 yaw/pitch 角度，模块层已经从弧度转换为角度。
  *
  */
 static void VisionAutoAimSet()
@@ -169,29 +165,20 @@ static void VisionAutoAimSet()
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
 
     // 仅在视觉在线且抓到目标时跟踪,否则回退到哨兵扫描(避免离线/坏帧导致自转)
-    if (snapshot_ok && vision_frame.tracking && VisionIsOnline())
+    if (snapshot_ok &&
+        (vision_frame.mode == VISION_RX_MODE_CONTROL ||
+         vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE) &&
+        VisionIsOnline())
     {
-        // 当前默认按“视觉已做 IMU 补偿”的坐标使用:
-        // x=前后,y=左右,atan2(y, x) 得到目标在稳定系下的绝对方位角(单圈),
-        // 再减去当前 IMU 单圈 yaw 得最短误差,最后把误差叠加到多圈 yaw 目标上.
-        // z=上下,所以俯仰角用 atan2(z, sqrt(x^2+y^2)).
-        // 协议里的 yaw 是目标自身姿态,不是云台误差,这里不直接使用.
-        // The received horizontal vector currently points 180 degrees away from the aiming direction.
-        // Flip both components first; VISION_YAW_DIR only selects the yaw sign convention.
-        float target_x = vision_frame.x * VISION_XY_VECTOR_DIR;
-        float target_y = vision_frame.y * VISION_XY_VECTOR_DIR;
-        float target_yaw_abs = atan2f(target_y * VISION_YAW_DIR, target_x) * RAD_TO_DEG;
+        // SP 回传的是绝对目标角；角速度用于补偿当前控制周期的通信延迟。
+        float target_yaw_abs = vision_frame.yaw +
+                               vision_frame.yaw_vel * VISION_YAW_LEAD_TIME;
+        float vis_pitch = vision_frame.pitch +
+                          vision_frame.pitch_vel * VISION_YAW_LEAD_TIME;
         // 原始误差不做角度环绕和最大误差限幅，仅用于 J-Scope 观察。
         float vis_yaw_raw = target_yaw_abs - current_yaw_abs;
         // 控制误差先环绕到 [-180, 180]，随后再执行 VISION_YAW_ERR_MAX 限幅。
-        float vis_yaw = WrapAngle180(vis_yaw_raw);
-        float dist_xy = sqrtf(vision_frame.x * vision_frame.x +
-                              vision_frame.y * vision_frame.y);
-        // 视觉 z 解算出的目标俯仰角直接放到“机械向上为正”的 pitch 控制坐标系。
-        float vis_pitch = current_pitch;
-
-        if (dist_xy > 0.001f)
-            vis_pitch = atan2f(vision_frame.z, dist_xy) * RAD_TO_DEG;
+        float vis_yaw = WrapAngle180(vis_yaw_raw * VISION_YAW_DIR);
 
         /* 原始单圈yaw转换到当前IMU多圈角附近，避免J-Scope曲线在±180°处跳变360°。 */
         float target_yaw_multiturn = current_yaw + WrapAngle180(target_yaw_abs - current_yaw_abs);
@@ -257,7 +244,7 @@ static void VisionAutoAimSet()
 
         // 把滤波、预测后的目标yaw重新换算为相对当前云台的最短控制误差。
         vis_yaw_raw = target_yaw_filtered - current_yaw_abs;
-        vis_yaw = WrapAngle180(vis_yaw_raw);
+        vis_yaw = WrapAngle180(vis_yaw_raw * VISION_YAW_DIR);
 
         if (vis_yaw > VISION_YAW_ERR_MAX)
             vis_yaw = VISION_YAW_ERR_MAX;
@@ -321,6 +308,20 @@ static void VisionAutoAimSet()
         //             gimbal_cmd_send.pitch);
         // 复位扫描基准,使丢失目标后从当前位置继续扫描
         scan_pitch = current_pitch;
+
+        shoot_cmd_send.shoot_mode = SHOOT_ON;
+        if (vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE)
+        {
+            shoot_cmd_send.friction_mode = FRICTION_ON;
+            shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+            shoot_cmd_send.shoot_rate = 8.0f;
+        }
+        else
+        {
+            shoot_cmd_send.friction_mode = FRICTION_OFF;
+            shoot_cmd_send.load_mode = LOAD_STOP;
+            shoot_cmd_send.shoot_rate = 0.0f;
+        }
     }
     else
     {
@@ -344,6 +345,10 @@ static void VisionAutoAimSet()
         gimbal_cmd_send.pitch = scan_pitch;
         // 无目标时 yaw 保持当前指向,不旋转
         gimbal_cmd_send.yaw = current_yaw;
+        shoot_cmd_send.shoot_mode = SHOOT_ON;
+        shoot_cmd_send.friction_mode = FRICTION_OFF;
+        shoot_cmd_send.load_mode = LOAD_STOP;
+        shoot_cmd_send.shoot_rate = 0.0f;
     }
 
     // pitch 软件限位,防止超出机械行程
@@ -472,7 +477,8 @@ static void RemoteControlSet()
     // 云台参数,确定云台控制数据
     // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
-    if (switch_is_down(rc_data[TEMP].rc.switch_left) || !vision_recv_data->tracking)
+    if (switch_is_down(rc_data[TEMP].rc.switch_left) ||
+        vision_recv_data->mode == VISION_RX_MODE_IDLE)
     { // 左摇杆绝对角度控制: 以初始化时IMU陀螺仪角度为零点,通道值直接映射到云台目标角度
         static uint8_t yaw_imu_zero_inited = 0;
         static float yaw_imu_zero;

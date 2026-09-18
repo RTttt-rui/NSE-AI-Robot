@@ -7,6 +7,7 @@
 #include "daemon.h"
 #include "bsp_log.h"
 #include "general_def.h"
+#include "ins_task.h"
 #include <string.h>
 
 static Vision_Recv_s vision_recv_data;
@@ -27,9 +28,12 @@ static volatile uint32_t vision_frame_id;
 volatile uint32_t vision_debug_rx_callback_cnt;
 volatile uint32_t vision_debug_header_fail_cnt;
 volatile uint32_t vision_debug_crc_fail_cnt;
+volatile uint32_t vision_debug_mode_fail_cnt;
+volatile uint32_t vision_debug_overflow_cnt;
 volatile uint32_t vision_debug_parse_ok_cnt;
 volatile uint8_t vision_debug_last_header;
 volatile uint8_t vision_debug_last_flags;
+volatile uint8_t vision_debug_last_mode;
 volatile float vision_debug_last_x;
 volatile float vision_debug_last_y;
 volatile float vision_debug_last_z;
@@ -39,15 +43,69 @@ volatile uint32_t vision_debug_tx_send_cnt;
 volatile uint32_t vision_debug_tx_busy_skip_cnt;
 volatile uint32_t vision_debug_tx_null_skip_cnt;
 
+static float VisionWireAngleToDegree(float value)
+{
+    return VISION_SP_WIRE_ANGLE_IS_RAD ? value * RAD_2_DEGREE : value;
+}
+
+static uint8_t VisionModeToWireMode(Work_Mode_e work_mode)
+{
+    switch (work_mode)
+    {
+    case VISION_MODE_AIM:
+        return VISION_SP_MODE_AIM;
+    case VISION_MODE_SMALL_BUFF:
+        return VISION_SP_MODE_SMALL_BUFF;
+    case VISION_MODE_BIG_BUFF:
+        return VISION_SP_MODE_BIG_BUFF;
+    default:
+        return VISION_SP_MODE_IDLE;
+    }
+}
+
+static void VisionCommitFrame(const uint8_t *data)
+{
+    Vision_Recv_s parsed;
+
+    memcpy(&parsed, data, sizeof(parsed));
+    if (parsed.mode > VISION_RX_MODE_CONTROL_AND_FIRE)
+    {
+        vision_debug_mode_fail_cnt++;
+        return;
+    }
+
+    vision_data_seq++;
+    __DMB();
+    vision_recv_data = parsed;
+    vision_recv_data.yaw = VisionWireAngleToDegree(parsed.yaw);
+    vision_recv_data.yaw_vel = VisionWireAngleToDegree(parsed.yaw_vel);
+    vision_recv_data.yaw_acc = VisionWireAngleToDegree(parsed.yaw_acc);
+    vision_recv_data.pitch = VisionWireAngleToDegree(parsed.pitch);
+    vision_recv_data.pitch_vel = VisionWireAngleToDegree(parsed.pitch_vel);
+    vision_recv_data.pitch_acc = VisionWireAngleToDegree(parsed.pitch_acc);
+
+    vision_debug_parse_ok_cnt++;
+    vision_frame_id++;
+    vision_debug_last_mode = parsed.mode;
+    vision_debug_last_x = vision_recv_data.yaw;
+    vision_debug_last_y = vision_recv_data.pitch;
+    vision_debug_last_z = vision_recv_data.yaw_vel;
+    vision_debug_last_yaw = vision_recv_data.yaw;
+    __DMB();
+    vision_data_seq++;
+
+    if (vision_daemon_instance != NULL)
+        DaemonReload(vision_daemon_instance);
+}
+
 static void VisionDecodeCallback(void)
 {
-    uint8_t *data = vision_usart_instance->recv_buff;
-
+    const uint8_t *data = vision_usart_instance->recv_buff;
     vision_debug_rx_callback_cnt++;
     vision_debug_last_header = data[0];
     vision_debug_last_flags = data[1];
 
-    if (data[0] != 0xA5)
+    if (data[0] != VISION_SP_HEAD_0 || data[1] != VISION_SP_HEAD_1)
     {
         vision_debug_header_fail_cnt++;
         return;
@@ -59,26 +117,7 @@ static void VisionDecodeCallback(void)
         return;
     }
 
-    vision_data_seq++; // 变为奇数：通知控制任务“视觉数据正在更新”
-    __DMB();           // 内存屏障：保证奇数标记先于后面的结构体写入生效
-    memcpy(&vision_recv_data, data, sizeof(Vision_Recv_s));
-
-    // 视觉发来的角度量使用弧度制；电机控制和 robot_cmd 内部统一使用角度制。
-    // 必须先通过 CRC 校验再转换，避免改动参与 CRC 校验的原始接收字节。
-    vision_recv_data.yaw *= RAD_2_DEGREE;
-    vision_recv_data.v_yaw *= RAD_2_DEGREE;
-
-    vision_debug_parse_ok_cnt++;
-    vision_frame_id++; // 完整且CRC正确的新帧编号
-    vision_debug_last_x = vision_recv_data.x;
-    vision_debug_last_y = vision_recv_data.y;
-    vision_debug_last_z = vision_recv_data.z;
-    vision_debug_last_yaw = vision_recv_data.yaw;
-    __DMB();           // 保证整帧数据和帧编号都写完后，才解除“正在更新”状态
-    vision_data_seq++; // 变回偶数：控制任务现在可以安全复制这一帧
-
-    if (vision_daemon_instance != NULL)
-        DaemonReload(vision_daemon_instance);
+    VisionCommitFrame(data);
 }
 
 static void VisionOfflineCallback(void *id)
@@ -103,6 +142,8 @@ Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
 
     memset(&vision_recv_data, 0, sizeof(vision_recv_data));
     memset(&vision_send_data, 0, sizeof(vision_send_data));
+    vision_send_data.header[0] = VISION_SP_HEAD_0;
+    vision_send_data.header[1] = VISION_SP_HEAD_1;
 
     conf.module_callback = VisionDecodeCallback;
     conf.recv_buff_size = VISION_RECV_SIZE;
@@ -121,28 +162,27 @@ Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
 
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed)
 {
-    (void)work_mode;
-    (void)bullet_speed;
+    (void)enemy_color;
 
-    vision_send_data.detect_color = (enemy_color == COLOR_BLUE) ? 1u : 0u;
-    vision_send_data.reset_tracker = 0;
-    vision_send_data.reserved = 0;
+    vision_send_data.header[0] = VISION_SP_HEAD_0;
+    vision_send_data.header[1] = VISION_SP_HEAD_1;
+    vision_send_data.mode = VisionModeToWireMode(work_mode);
+    vision_send_data.bullet_speed = (float)bullet_speed;
+
+    /* 当前工程没有累计发弹计数，先发送0，待发射模块提供真实计数。 */
+    vision_send_data.bullet_count = 0;
 }
 
 void VisionSetAltitude(float yaw, float pitch, float roll)
 {
-    vision_send_data.header = 0x5A;
+    vision_send_data.header[0] = VISION_SP_HEAD_0;
+    vision_send_data.header[1] = VISION_SP_HEAD_1;
 
-    // 发给视觉的姿态量使用弧度制；传入参数来自 IMU/电机控制链路，单位为角度。
-    // 本单片机上的 roll 和 pitch 与视觉协议字段命名相反，这里只在发送边界对调，结构体不变。
-    // CRC 在 VisionSend() 中对转换后的最终字节计算，避免视觉端 CRC 校验错误。
-    vision_send_data.roll = pitch * DEGREE_2_RAD;
-    vision_send_data.pitch = roll * DEGREE_2_RAD;
+    EularAngleToQuaternion(yaw, pitch, roll, vision_send_data.q);
     vision_send_data.yaw = yaw * DEGREE_2_RAD;
-
-    vision_send_data.aim_x = 0.0f;
-    vision_send_data.aim_y = 0.0f;
-    vision_send_data.aim_z = 0.0f;
+    vision_send_data.pitch = pitch * DEGREE_2_RAD;
+    vision_send_data.yaw_vel = 0.0f;
+    vision_send_data.pitch_vel = 0.0f;
 }
 
 void VisionSend(void)
@@ -155,7 +195,7 @@ void VisionSend(void)
         return;
     }
 
-    if (!USARTIsReady(vision_usart_instance))
+    if (vision_usart_instance->usart_handle->gState != HAL_UART_STATE_READY)
     {
         vision_debug_tx_busy_skip_cnt++;
         return;
