@@ -8,12 +8,27 @@
 #include "bsp_log.h"
 #include "general_def.h"
 #include "ins_task.h"
+#include "robot_def.h"
 #include <string.h>
+
+#if defined(VISION_USE_VCP)
+#include "bsp_usb.h"
+#endif
 
 static Vision_Recv_s vision_recv_data;
 static Vision_Send_s vision_send_data;
+#if defined(VISION_USE_UART)
 static USARTInstance *vision_usart_instance;
+#endif
 static DaemonInstance *vision_daemon_instance;
+
+#if defined(VISION_USE_VCP)
+static uint8_t *vision_usb_rx_buffer;
+static uint8_t vision_usb_rx_frame[VISION_RECV_SIZE];
+static uint16_t vision_usb_rx_frame_len;
+static volatile uint8_t vision_usb_tx_busy;
+static uint8_t vision_usb_tx_buffer[VISION_SEND_SIZE];
+#endif
 
 /*
  * 视觉接收数据由串口回调写入、控制任务读取，两者可能同时运行。
@@ -112,9 +127,8 @@ static void VisionCommitFrame(const uint8_t *data)
         DaemonReload(vision_daemon_instance);
 }
 
-static void VisionDecodeCallback(void)
+static void VisionDecodeFrame(uint8_t *data)
 {
-    uint8_t *data = vision_usart_instance->recv_buff;
     vision_debug_rx_callback_cnt++;
     vision_debug_last_header = data[0];
     vision_debug_last_flags = data[1];
@@ -134,6 +148,53 @@ static void VisionDecodeCallback(void)
     VisionCommitFrame(data);
 }
 
+#if defined(VISION_USE_UART)
+static void VisionDecodeCallback(void)
+{
+    if (vision_usart_instance != NULL)
+        VisionDecodeFrame(vision_usart_instance->recv_buff);
+}
+#endif
+
+#if defined(VISION_USE_VCP)
+static void VisionUSBTransmitCallback(uint16_t sent_len)
+{
+    (void)sent_len;
+    vision_usb_tx_busy = 0;
+}
+
+static void VisionUSBDecodeCallback(uint16_t recv_len)
+{
+    for (uint16_t i = 0u; i < recv_len; ++i)
+    {
+        uint8_t byte = vision_usb_rx_buffer[i];
+
+        /* USB CDC是字节流，一次回调可能是半帧、整帧或多帧。 */
+        if (vision_usb_rx_frame_len == 0u)
+        {
+            if (byte == VISION_SP_HEAD_0)
+                vision_usb_rx_frame[vision_usb_rx_frame_len++] = byte;
+            continue;
+        }
+
+        if (vision_usb_rx_frame_len == 1u && byte != VISION_SP_HEAD_1)
+        {
+            vision_usb_rx_frame_len = (byte == VISION_SP_HEAD_0) ? 1u : 0u;
+            if (vision_usb_rx_frame_len == 1u)
+                vision_usb_rx_frame[0] = byte;
+            continue;
+        }
+
+        vision_usb_rx_frame[vision_usb_rx_frame_len++] = byte;
+        if (vision_usb_rx_frame_len == VISION_RECV_SIZE)
+        {
+            VisionDecodeFrame(vision_usb_rx_frame);
+            vision_usb_rx_frame_len = 0u;
+        }
+    }
+}
+#endif
+
 static void VisionOfflineCallback(void *id)
 {
     (void)id;
@@ -144,30 +205,49 @@ static void VisionOfflineCallback(void *id)
     __DMB();
     vision_data_seq++;
 
+    #if defined(VISION_USE_UART)
     if (vision_usart_instance != NULL)
         USARTServiceInit(vision_usart_instance);
+    #else
+    vision_usb_rx_frame_len = 0u;
+    #endif
 
     LOGWARNING("[vision] vision offline, restart communication.");
 }
 
-Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
+Vision_Recv_s *VisionInit(void *comm_handle)
 {
-    USART_Init_Config_s conf;
-
     memset(&vision_recv_data, 0, sizeof(vision_recv_data));
     memset(&vision_send_data, 0, sizeof(vision_send_data));
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
 
+#if defined(VISION_USE_UART)
+    USART_Init_Config_s conf;
     conf.module_callback = VisionDecodeCallback;
     conf.recv_buff_size = VISION_RECV_SIZE;
-    conf.usart_handle = _handle;
+    conf.usart_handle = (UART_HandleTypeDef *)comm_handle;
     vision_usart_instance = USARTRegister(&conf);
+#elif defined(VISION_USE_VCP)
+    USB_Init_Config_s conf = {
+        .tx_cbk = VisionUSBTransmitCallback,
+        .rx_cbk = VisionUSBDecodeCallback,
+    };
+    vision_usb_rx_frame_len = 0u;
+    vision_usb_tx_busy = 0u;
+    vision_usb_rx_buffer = USBInit(conf);
+#else
+#error "Define exactly one of VISION_USE_UART or VISION_USE_VCP"
+#endif
 
     Daemon_Init_Config_s daemon_conf = {
         .reload_count = 30, // DaemonTask 100Hz: 300ms without valid frames means vision offline.
         .callback = VisionOfflineCallback,
+#if defined(VISION_USE_UART)
         .owner_id = vision_usart_instance,
+#else
+        .owner_id = NULL,
+#endif
     };
     vision_daemon_instance = DaemonRegister(&daemon_conf);
 
@@ -207,6 +287,7 @@ void VisionSend(void)
 {
     vision_debug_tx_attempt_cnt++;
 
+#if defined(VISION_USE_UART)
     if (vision_usart_instance == NULL)
     {
         vision_debug_tx_null_skip_cnt++;
@@ -222,6 +303,29 @@ void VisionSend(void)
     Vision_Append_CRC16_Check_Sum((uint8_t *)&vision_send_data, sizeof(Vision_Send_s));
     vision_debug_tx_send_cnt++;
     USARTSend(vision_usart_instance, (uint8_t *)&vision_send_data, sizeof(Vision_Send_s), USART_TRANSFER_DMA);
+#else
+    if (vision_usb_tx_busy)
+    {
+        vision_debug_tx_busy_skip_cnt++;
+        return;
+    }
+
+    Vision_Append_CRC16_Check_Sum((uint8_t *)&vision_send_data, sizeof(Vision_Send_s));
+    memcpy(vision_usb_tx_buffer, &vision_send_data, sizeof(vision_usb_tx_buffer));
+    vision_usb_tx_busy = 1u;
+    uint8_t status = USBTransmit(vision_usb_tx_buffer, sizeof(vision_usb_tx_buffer));
+    if (status != USBD_OK)
+    {
+        vision_usb_tx_busy = 0u;
+        if (status == USBD_BUSY)
+            vision_debug_tx_busy_skip_cnt++;
+        else
+            vision_debug_tx_null_skip_cnt++;
+        return;
+    }
+
+    vision_debug_tx_send_cnt++;
+#endif
 }
 
 uint8_t VisionIsOnline(void)

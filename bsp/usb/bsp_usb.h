@@ -27,4 +27,8 @@ typedef struct
 
 uint8_t *USBInit(USB_Init_Config_s usb_conf); // bsp初始化时调用会重新枚举设备
 
-void USBTransmit(uint8_t *buffer, uint16_t len); // 通过usb发送数据
+/**
+ * @brief 通过 USB CDC 发送数据
+ * @return USBD_OK、USBD_BUSY 或 USBD_FAIL
+ */
+uint8_t USBTransmit(uint8_t *buffer, uint16_t len);

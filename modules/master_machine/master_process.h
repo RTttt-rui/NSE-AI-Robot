@@ -1,7 +1,7 @@
 #ifndef MASTER_PROCESS_H
 #define MASTER_PROCESS_H
 
-#include "bsp_usart.h"
+#include "bsp_usart.h" // UART模式仍保留；USB CDC模式下VisionInit传NULL
 
 typedef enum
 {
@@ -106,7 +106,11 @@ extern volatile uint32_t vision_debug_tx_send_cnt;
 extern volatile uint32_t vision_debug_tx_busy_skip_cnt;
 extern volatile uint32_t vision_debug_tx_null_skip_cnt;
 
-Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle);
+/**
+ * @brief 初始化视觉通信
+ * @param comm_handle UART模式下传串口handle；USB CDC模式下传NULL
+ */
+Vision_Recv_s *VisionInit(void *comm_handle);
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed);
 /* yaw/pitch/roll 单位为度，yaw_vel/pitch_vel 单位为度/秒；发送前统一转换为弧度制。 */
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel);
