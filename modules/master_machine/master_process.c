@@ -19,6 +19,7 @@ static Vision_Recv_s vision_recv_data;
 static Vision_Send_s vision_send_data;
 #if defined(VISION_USE_UART)
 static USARTInstance *vision_usart_instance;
+static uint8_t vision_uart_tx_buffer[VISION_SEND_SIZE];
 #endif
 static DaemonInstance *vision_daemon_instance;
 
@@ -300,9 +301,13 @@ void VisionSend(void)
         return;
     }
 
-    Vision_Append_CRC16_Check_Sum((uint8_t *)&vision_send_data, sizeof(Vision_Send_s));
+    /* 先快照到专用发送缓存，再在缓存上计算 CRC 并交给 DMA 发送：
+     * CRC 永远基于“最终发出去的那份字节”计算，即使 vision_send_data 被
+     * 其它任务/中断并发改写，也不会出现“CRC 在旧快照上算、payload 却是新快照”。 */
+    memcpy(vision_uart_tx_buffer, &vision_send_data, sizeof(vision_uart_tx_buffer));
+    Vision_Append_CRC16_Check_Sum(vision_uart_tx_buffer, sizeof(vision_uart_tx_buffer));
     vision_debug_tx_send_cnt++;
-    USARTSend(vision_usart_instance, (uint8_t *)&vision_send_data, sizeof(Vision_Send_s), USART_TRANSFER_DMA);
+    USARTSend(vision_usart_instance, vision_uart_tx_buffer, sizeof(vision_uart_tx_buffer), USART_TRANSFER_DMA);
 #else
     if (vision_usb_tx_busy)
     {
@@ -310,8 +315,10 @@ void VisionSend(void)
         return;
     }
 
-    Vision_Append_CRC16_Check_Sum((uint8_t *)&vision_send_data, sizeof(Vision_Send_s));
+    /* 同样先快照到专用发送缓存，再在缓存上计算 CRC 并发送，保证 CRC 与
+     * 实际发出的 payload 来自同一份字节。 */
     memcpy(vision_usb_tx_buffer, &vision_send_data, sizeof(vision_usb_tx_buffer));
+    Vision_Append_CRC16_Check_Sum(vision_usb_tx_buffer, sizeof(vision_usb_tx_buffer));
     vision_usb_tx_busy = 1u;
     uint8_t status = USBTransmit(vision_usb_tx_buffer, sizeof(vision_usb_tx_buffer));
     if (status != USBD_OK)
