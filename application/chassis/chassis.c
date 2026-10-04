@@ -203,7 +203,15 @@ static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
         chassis_follow_holding = 1U;
     }
 
-    if (!chassis_follow_holding)
+    /*
+     * 编码器纠偏只在打杆时有效：打杆时云台走 IMU 世界角速度环，底盘转才能改变
+     * 相对角、追平漂移。摇杆回中后云台切回编码器角度环自己回中，此时 ecd 只有
+     * 云台电机能改，底盘再追只是围绕同一个误差对顶，故直接停 PD。
+     * 前馈项不受影响：回中时 yaw_feedforward 本身为 0。
+     */
+    uint8_t stick_active = fabsf(yaw_feedforward) > 0.5f;
+
+    if (!chassis_follow_holding && stick_active)
     {
         control = CHASSIS_FOLLOW_KP * chassis_follow_error_deg +
                   CHASSIS_FOLLOW_KD * chassis_follow_error_rate_deg_s;

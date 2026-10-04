@@ -45,8 +45,8 @@ typedef enum
 #define LK_YAW_REMOTE_INPUT_MAX 660.0f
 #define LK_YAW_REMOTE_DEADBAND 30.0f
 #define LK_YAW_REMOTE_MAX_SPEED_RAD_S 2.0f    /* 满杆约115deg/s */
-#define LK_YAW_ANGLE_KP 2.0f
-#define LK_YAW_SPEED_KP 70.0f
+#define LK_YAW_ANGLE_KP 3.0f
+#define LK_YAW_SPEED_KP 90.0f
 #define LK_YAW_IMU_HOLD_DEADBAND_DEG 0.2f
 
 /*
