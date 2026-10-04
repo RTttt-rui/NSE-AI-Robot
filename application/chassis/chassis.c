@@ -476,14 +476,18 @@ void ChassisTask()
             chassis_cmd_recv.offset_angle, chassis_cmd_recv.follow_wz_feedforward,
             chassis_cmd_recv.gimbal_yaw_follow_ready);
         break;
-    case CHASSIS_ROTATE: // 自旋,同时保持全向机动;用 offset_angle 变化率做旋转闭环
+    case CHASSIS_ROTATE: // 小陀螺：底盘自旋，云台用IMU反向转保持世界指向
     {
         ChassisFollowReset();
         static float last_offset = 0, last_time = 0, rot_iout = 0;
         float now = DWT_GetTimeline_ms();
         float dt = now - last_time;
 
-        // offset_angle 变化率 = 底盘真实转速(云台被IMU锁在空间不动)
+        /*
+         * offset_angle 是云台相对底盘的夹角。云台被IMU锁在世界系时，底盘正转会让
+         * 该夹角减小，所以 offset_angle 变化率 = 底盘真实转速的相反数。因此闭环用
+         * 「目标 + actual_wz」，不能用「目标 - actual_wz」，后者是正反馈会疯转。
+         */
         float actual_wz = 0;
         if (dt > 1.0f)
         {
@@ -493,13 +497,13 @@ void ChassisTask()
             actual_wz = delta / dt * 1000.0f;        // °/s
         }
 
-        // PI 闭环: 目标 1000°/s, 实际不够就加输出, 超了就减
-        float error = 1000.0f - actual_wz;
+        // PI 闭环：目标自旋速度，实际不够就加输出，超了就减
+        float error = CHASSIS_ROTATE_TARGET_WZ_DEG_S + actual_wz;
         float kp = 3.0f, ki = 0.3f;
         rot_iout += error * dt * ki * 0.001f;
         LIMIT_MIN_MAX(rot_iout, -500, 500);
 
-        chassis_cmd_recv.wz = 1000.0f + kp * error + rot_iout;
+        chassis_cmd_recv.wz = CHASSIS_ROTATE_TARGET_WZ_DEG_S + kp * error + rot_iout;
 
         last_offset = chassis_cmd_recv.offset_angle;
         last_time = now;

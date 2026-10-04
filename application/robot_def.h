@@ -133,6 +133,10 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 #define CHASSIS_FOLLOW_DIRECTION (-1.0f)  // 跟随方向；若误差越转越大，实机确认后改为1.0f
 #define CHASSIS_FOLLOW_FEEDFORWARD_DIRECTION 1.0f  // 左摇杆正YAW速度到底盘wz的方向映射
 
+// 小陀螺自旋目标，单位 deg/s。底盘按此转速自旋，云台反向转到锁住世界方向；
+// 该值必须小于云台电机的实际最大反旋转速，否则云台跟不上。实机若跟不上就调低。
+#define CHASSIS_ROTATE_TARGET_WZ_DEG_S 1000.0f
+
 // 单轮测试模式。
 // 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
 // 以 CHASSIS_WHEEL_TEST_SPEED 运行，便于检查电机 ID、方向和安装位置。
