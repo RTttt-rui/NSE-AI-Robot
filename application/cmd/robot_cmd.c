@@ -14,6 +14,7 @@
 // bsp
 #include "bsp_dwt.h"
 #include "bsp_log.h"
+#include "bsp_jscope.h"
 
 // 私有宏,自动将编码器转换成角度值
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
@@ -362,7 +363,7 @@ static void NavigationControlSet()
         NavigationUSARTIsOnline() &&
         NavigationUSARTGetStatus() == NAVIGATION_STATUS_OK)
     {
-        chassis_cmd_send.vx = navigation_data[NAVIGATION_TEMP].vx * 1000.0f;    // 将m/s -> mm/s
+        chassis_cmd_send.vx = -navigation_data[NAVIGATION_TEMP].vx * 1000.0f;    // 将m/s -> mm/s
         chassis_cmd_send.vy = -navigation_data[NAVIGATION_TEMP].vy * 1000.0f;
     }
     else
@@ -463,4 +464,16 @@ void RobotCMDTask()
 #endif // GIMBAL_BOARD
     PubPushMessage(shoot_cmd_pub, (void *)&shoot_cmd_send);
     PubPushMessage(gimbal_cmd_pub, (void *)&gimbal_cmd_send);
+
+    /*
+     * J-Scope RTT channel order:
+     *   signal0: yaw target (deg, multi-turn)
+     *   signal1: yaw feedback (deg, multi-turn)
+     *   signal2: pitch target (deg)
+     *   signal3: pitch feedback (deg; MCU Roll is the gimbal pitch axis)
+     */
+    // JScopeSend4(gimbal_cmd_send.yaw,
+    //             gimbal_fetch_data.gimbal_imu_data.YawTotalAngle,
+    //             gimbal_cmd_send.pitch,
+    //             gimbal_fetch_data.gimbal_imu_data.Roll);
 }

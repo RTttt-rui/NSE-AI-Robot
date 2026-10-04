@@ -185,13 +185,20 @@ static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
         crossed_zero = 1U;
     }
 
+    /*
+     * 死区（带迟滞）：|offset_angle| 落入 DEADBAND 内时底盘停止纠偏，直到误差
+     * 重新超过 RESUME 才恢复。云台回中后会用自己的编码器角度环保持 40280，
+     * 若底盘仍按同一个 encoder 误差去追，两套回路会围绕机械齿隙反复对顶，
+     * 云台电机因此来回微振、加速磨损。给底盘留这段静区，把精对中交给云台，
+     * 底盘只在明显偏离时追一次；打杆时的角速度前馈不受死区影响，仍照常输出。
+     */
     float control = 0.0f;
     if (chassis_follow_holding)
     {
         if (!crossed_zero && abs_error > CHASSIS_FOLLOW_RESUME_ERROR_DEG)
             chassis_follow_holding = 0U;
     }
-    else if (abs_error <= CHASSIS_FOLLOW_STOP_ERROR_DEG)
+    else if (abs_error <= CHASSIS_FOLLOW_DEADBAND_DEG)
     {
         chassis_follow_holding = 1U;
     }

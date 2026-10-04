@@ -3,6 +3,7 @@
 
 #include "bsp_init.h"
 #include "bsp_log.h"
+#include "bsp_jscope.h"
 #include "bsp_dwt.h"
 #include "bsp_usb.h"
 #include "main.h"
@@ -11,6 +12,7 @@ void BSPInit()
 {
     DWT_Init(168);
     BSPLogInit();
+    BSPJScopeInit();
 }
 
 static UART_HandleTypeDef huart2;

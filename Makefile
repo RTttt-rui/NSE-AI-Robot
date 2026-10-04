@@ -116,6 +116,7 @@ bsp/can/bsp_can.c \
 bsp/usart/bsp_usart.c \
 bsp/usb/bsp_usb.c \
 bsp/log/bsp_log.c \
+bsp/jscope/bsp_jscope.c \
 bsp/flash/bsp_flash.c \
 bsp/bsp_tools.c \
 modules/algorithm/controller.c \
@@ -251,6 +252,7 @@ C_INCLUDES =  \
 -Ibsp/spi \
 -Ibsp/iic \
 -Ibsp/log \
+-Ibsp/jscope \
 -Ibsp/flash \
 -Ibsp/pwm \
 -Ibsp \

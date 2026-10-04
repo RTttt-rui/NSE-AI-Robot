@@ -25,9 +25,9 @@
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
 // LK YAW 固定机械零位和随动上电保护。
-// 按厂家示例和V2.36的16 bit反馈处理；固定零位23900来自本车机械标定，
+// 按厂家示例和V2.36的16 bit反馈处理；固定零位23200来自本车机械标定，
 // 不是LK协议规定的通用值。只有反馈连续稳定且从零位附近启动，才允许底盘随动。
-#define YAW_CHASSIS_ALIGN_ECD 23900U
+#define YAW_CHASSIS_ALIGN_ECD 23200U
 #define YAW_ENCODER_COUNTS_PER_REV 65536L
 #define YAW_ENCODER_HALF_RANGE 32768L
 #define YAW_ENCODER_DEG_PER_COUNT (360.0f / (float)YAW_ENCODER_COUNTS_PER_REV)
@@ -38,7 +38,8 @@
 #define YAW_STARTUP_HOME_SPEED_RAD_S 2.0f  // 直接采用6e96341已验证的YAW转速，约115deg/s
 #define YAW_STARTUP_HOME_TIMEOUT_MS 6000.0f  // 2rad/s走完最远半圈约1.6s，留余量后超时锁止
 #define YAW_STARTUP_HOME_MAX_TRAVEL_COUNTS 40000L  // 单次回零最大累计行程，防方向/反馈错误
-#define YAW_ENCODER_HOLD_DEADBAND_DEG 0.5f  // 回中机械保持死区，抑制齿隙附近电机嗡振
+#define YAW_ENCODER_HOLD_DEADBAND_COUNTS 100L  // 回中机械保持死区：容忍约100个编码器静态误差
+#define YAW_ENCODER_HOLD_DEADBAND_DEG ((float)YAW_ENCODER_HOLD_DEADBAND_COUNTS * YAW_ENCODER_DEG_PER_COUNT)
 #define YAW_ENCODER_HOLD_MAX_SPEED_RAD_S 1.0f  // 回中纠偏限速；上电回零仍使用上面的2rad/s
 #define YAW_FOLLOW_REMOTE_INPUT_MAX 660.0f
 #define YAW_FOLLOW_REMOTE_DEADBAND 30.0f
@@ -115,8 +116,11 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 
 // 底盘随云台YAW的外环参数。目标offset_angle=0，即LK编码器回到23900。
 // 左摇杆目标角速度作前馈，编码器PD只消除剩余相对偏差；3508自身仍使用速度/电流内环。
-#define CHASSIS_FOLLOW_STOP_ERROR_DEG 0.8f  // 进入该范围立即停止，约146个16bit计数
-#define CHASSIS_FOLLOW_RESUME_ERROR_DEG 1.8f  // 超过该范围才退出保持，避免零点附近抖动
+// 底盘随动死区（带迟滞）：|offset_angle| 小于死区下限时底盘不输出纠偏，让云台电机
+// 自己用编码器角度环精对中；底盘只在误差明显时才追一次，避免两套回路围绕机械齿隙
+// 反复对顶、导致云台电机来回微振并加速磨损。上限必须大于下限，防止边界附近抖振。
+#define CHASSIS_FOLLOW_DEADBAND_DEG 1.0f  // 死区下限：进入该范围立即停止纠偏，约182个16bit计数
+#define CHASSIS_FOLLOW_RESUME_ERROR_DEG 1.8f  // 死区上限：超过该范围才恢复纠偏
 #define CHASSIS_FOLLOW_KP 1.2f  // 角度误差到旋转速度的比例，单位(deg/s)/deg
 #define CHASSIS_FOLLOW_KD 0.10f  // 相对角速度阻尼，单位s
 #define CHASSIS_FOLLOW_D_FILTER 0.15f  // 误差微分一阶滤波中新样本权重
