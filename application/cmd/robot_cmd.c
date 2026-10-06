@@ -681,8 +681,8 @@ void RobotCMDTask()
     // 注意:发给小电脑的 yaw 用单圈有界 Yaw(对应 COD 的 INS_Info.Yaw_Angle),不能用多圈 YawTotalAngle,
     // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
     VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
-                      gimbal_fetch_data.gimbal_imu_data.Pitch,
-                      gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH,
+                      gimbal_fetch_data.gimbal_imu_data.Roll,
+                      gimbal_fetch_data.gimbal_imu_data.Pitch * GYRO2GIMBAL_DIR_PITCH,
                       gimbal_fetch_data.yaw_vel,
                       gimbal_fetch_data.pitch_vel);//有些时候roll和pitch的相反的
     VisionSetFlag(chassis_fetch_data.enemy_color, VISION_MODE_AIM, chassis_fetch_data.bullet_speed);

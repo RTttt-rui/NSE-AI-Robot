@@ -28,7 +28,11 @@ static uint8_t *vision_usb_rx_buffer;
 static uint8_t vision_usb_rx_frame[VISION_RECV_SIZE];
 static uint16_t vision_usb_rx_frame_len;
 static volatile uint8_t vision_usb_tx_busy;
-static uint8_t vision_usb_tx_buffer[VISION_SEND_SIZE];
+/* USB OTG FS 以 4 字节字写 FIFO，43 字节会被向上取整成 44 字节读取；
+ * 发送缓存补齐到 4 字节边界，避免 USB_WritePacket 越界读 1 字节。
+ * 实际仍只发送 VISION_SEND_SIZE 字节，线协议不变。 */
+#define VISION_USB_TX_BUF_SIZE ((VISION_SEND_SIZE + 3u) & ~3u)
+static uint8_t vision_usb_tx_buffer[VISION_USB_TX_BUF_SIZE];
 #endif
 
 /*
@@ -316,11 +320,12 @@ void VisionSend(void)
     }
 
     /* 同样先快照到专用发送缓存，再在缓存上计算 CRC 并发送，保证 CRC 与
-     * 实际发出的 payload 来自同一份字节。 */
-    memcpy(vision_usb_tx_buffer, &vision_send_data, sizeof(vision_usb_tx_buffer));
-    Vision_Append_CRC16_Check_Sum(vision_usb_tx_buffer, sizeof(vision_usb_tx_buffer));
+     * 实际发出的 payload 来自同一份字节。发送长度固定为 VISION_SEND_SIZE，
+     * 不使用 sizeof(vision_usb_tx_buffer)，因为缓存被补齐到了 4 字节边界。 */
+    memcpy(vision_usb_tx_buffer, &vision_send_data, VISION_SEND_SIZE);
+    Vision_Append_CRC16_Check_Sum(vision_usb_tx_buffer, VISION_SEND_SIZE);
     vision_usb_tx_busy = 1u;
-    uint8_t status = USBTransmit(vision_usb_tx_buffer, sizeof(vision_usb_tx_buffer));
+    uint8_t status = USBTransmit(vision_usb_tx_buffer, VISION_SEND_SIZE);
     if (status != USBD_OK)
     {
         vision_usb_tx_busy = 0u;
