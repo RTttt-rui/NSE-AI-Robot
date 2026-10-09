@@ -44,6 +44,7 @@
 /* 视觉跟踪参数:小电脑回传的 yaw 误差符号与限幅,用于消除自转/正反馈 */
 #define VISION_XY_VECTOR_DIR -1.0f // 水平位置向量与实际瞄准方向相反时取 -1,正常时取 1
 #define VISION_YAW_DIR 1.0f        // 视觉 y 左正 + 电机逆时针正时, yaw 修正方向取正
+#define VISION_PITCH_DIR 1.0f      // 视觉 pitch 正方向相对云台机械 pitch 的方向,反向时改为 -1.0f
 #define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
 #define VISION_YAW_DEADBAND 0.05f  // 视觉 yaw 误差死区(度),抑制小幅来回抖动
 #define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉 v_yaw 速度前馈方向,一般与 yaw 误差方向一致
