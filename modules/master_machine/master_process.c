@@ -9,13 +9,14 @@
 #include "general_def.h"
 #include "ins_task.h"
 #include "robot_def.h"
+#include <math.h>
 #include <string.h>
 
 #if defined(VISION_USE_VCP)
 #include "bsp_usb.h"
 #endif
 
-static Vision_Recv_s vision_recv_data;
+static Vision_Recv_Data_s vision_recv_data;
 static Vision_Send_s vision_send_data;
 #if defined(VISION_USE_UART)
 static USARTInstance *vision_usart_instance;
@@ -49,6 +50,7 @@ volatile uint32_t vision_debug_rx_callback_cnt;
 volatile uint32_t vision_debug_header_fail_cnt;
 volatile uint32_t vision_debug_crc_fail_cnt;
 volatile uint32_t vision_debug_mode_fail_cnt;
+volatile uint32_t vision_debug_value_fail_cnt;
 volatile uint32_t vision_debug_overflow_cnt;
 volatile uint32_t vision_debug_parse_ok_cnt;
 volatile uint8_t vision_debug_last_header;
@@ -68,6 +70,24 @@ static float VisionWireAngleToDegree(float value)
     return VISION_SP_WIRE_ANGLE_IS_RAD ? value * RAD_2_DEGREE : value;
 }
 
+/* Packed wire floats may start at offsets 3, 7, ... . Copy byte-wise into an
+ * aligned local before any FPU operation or return to control code. */
+static float VisionReadPackedFloat(const void *address)
+{
+    float value;
+    const volatile uint8_t *src = (const volatile uint8_t *)address;
+    uint8_t *dst = (uint8_t *)&value;
+
+    for (uint8_t i = 0u; i < sizeof(value); ++i)
+        dst[i] = src[i];
+    return value;
+}
+
+static uint8_t VisionAngleValueValid(float value)
+{
+    return (value == value && value > -1000.0f && value < 1000.0f) ? 1u : 0u;
+}
+
 /*
  * Vision_Send_s 是 1 字节紧凑排列的线协议结构体，q 位于偏移 3，
  * 不是 4 字节对齐地址。只能按字节写入 packed float，不能把它直接
@@ -80,6 +100,13 @@ static void VisionWritePackedFloat(void *address, float value)
 
     for (uint8_t i = 0u; i < sizeof(value); ++i)
         dst[i] = src[i];
+}
+
+static void VisionWritePackedU16(void *address, uint16_t value)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)address;
+    dst[0] = (uint8_t)(value & 0xffu);
+    dst[1] = (uint8_t)(value >> 8);
 }
 
 static uint8_t VisionModeToWireMode(Work_Mode_e work_mode)
@@ -99,18 +126,31 @@ static uint8_t VisionModeToWireMode(Work_Mode_e work_mode)
 
 static void VisionCommitFrame(const uint8_t *data)
 {
-    Vision_Recv_s parsed;
+    Vision_Recv_Data_s parsed;
 
-    memcpy(&parsed, data, sizeof(parsed));
+    parsed.mode = data[2];
+    parsed.yaw = VisionReadPackedFloat(data + 3u);
+    parsed.yaw_vel = VisionReadPackedFloat(data + 7u);
+    parsed.yaw_acc = VisionReadPackedFloat(data + 11u);
+    parsed.pitch = VisionReadPackedFloat(data + 15u);
+    parsed.pitch_vel = VisionReadPackedFloat(data + 19u);
+    parsed.pitch_acc = VisionReadPackedFloat(data + 23u);
     if (parsed.mode > VISION_RX_MODE_CONTROL_AND_FIRE)
     {
         vision_debug_mode_fail_cnt++;
         return;
     }
+    if (!VisionAngleValueValid(parsed.yaw) || !VisionAngleValueValid(parsed.yaw_vel) ||
+        !VisionAngleValueValid(parsed.yaw_acc) || !VisionAngleValueValid(parsed.pitch) ||
+        !VisionAngleValueValid(parsed.pitch_vel) || !VisionAngleValueValid(parsed.pitch_acc))
+    {
+        vision_debug_value_fail_cnt++;
+        return;
+    }
 
     vision_data_seq++;
     __DMB();
-    vision_recv_data = parsed;
+    vision_recv_data.mode = parsed.mode;
     vision_recv_data.yaw = VisionWireAngleToDegree(parsed.yaw);
     vision_recv_data.yaw_vel = VisionWireAngleToDegree(parsed.yaw_vel);
     vision_recv_data.yaw_acc = VisionWireAngleToDegree(parsed.yaw_acc);
@@ -220,7 +260,7 @@ static void VisionOfflineCallback(void *id)
     LOGWARNING("[vision] vision offline, restart communication.");
 }
 
-Vision_Recv_s *VisionInit(void *comm_handle)
+Vision_Recv_Data_s *VisionInit(void *comm_handle)
 {
     memset(&vision_recv_data, 0, sizeof(vision_recv_data));
     memset(&vision_send_data, 0, sizeof(vision_send_data));
@@ -259,17 +299,19 @@ Vision_Recv_s *VisionInit(void *comm_handle)
     return &vision_recv_data;
 }
 
-void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed)
+void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, float bullet_speed)
 {
     (void)enemy_color;
 
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
     vision_send_data.mode = VisionModeToWireMode(work_mode);
-    VisionWritePackedFloat(&vision_send_data.bullet_speed, (float)bullet_speed);
+    if (!(bullet_speed >= 1.0f && bullet_speed <= 60.0f))
+        bullet_speed = VISION_DEFAULT_BULLET_SPEED_MPS;
+    VisionWritePackedFloat(&vision_send_data.bullet_speed, bullet_speed);
 
     /* 当前工程没有累计发弹计数，先发送0，待发射模块提供真实计数。 */
-    vision_send_data.bullet_count = 0;
+    VisionWritePackedU16(&vision_send_data.bullet_count, 0u);
 }
 
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel)
@@ -280,8 +322,53 @@ void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float 
     vision_send_data.header[1] = VISION_SP_HEAD_1;
 
     EularAngleToQuaternion(yaw, pitch, roll, quaternion);
+    VisionSetAltitudeWithQuaternion(yaw, pitch, roll, yaw_vel, pitch_vel, quaternion);
+}
+
+static uint8_t VisionQuaternionValid(const float quaternion[4])
+{
+    float norm2 = 0.0f;
+
+    if (quaternion == NULL)
+        return 0u;
     for (uint8_t i = 0u; i < 4u; ++i)
-        VisionWritePackedFloat(&vision_send_data.q[i], quaternion[i]);
+    {
+        if (!(quaternion[i] == quaternion[i]) || quaternion[i] > 2.0f || quaternion[i] < -2.0f)
+            return 0u;
+        norm2 += quaternion[i] * quaternion[i];
+    }
+    return norm2 > 0.5f && norm2 < 1.5f;
+}
+
+void VisionSetAltitudeWithQuaternion(float yaw, float pitch, float roll,
+                                     float yaw_vel, float pitch_vel,
+                                     const float quaternion[4])
+{
+    float safe_quaternion[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+
+    (void)roll;
+
+    if (!VisionAngleValueValid(yaw))
+        yaw = 0.0f;
+    if (!VisionAngleValueValid(pitch))
+        pitch = 0.0f;
+    if (!VisionAngleValueValid(yaw_vel))
+        yaw_vel = 0.0f;
+    if (!VisionAngleValueValid(pitch_vel))
+        pitch_vel = 0.0f;
+
+    if (VisionQuaternionValid(quaternion))
+    {
+        float norm2 = 0.0f;
+        for (uint8_t i = 0u; i < 4u; ++i)
+            norm2 += quaternion[i] * quaternion[i];
+        float inv_norm = 1.0f / sqrtf(norm2);
+        for (uint8_t i = 0u; i < 4u; ++i)
+            safe_quaternion[i] = quaternion[i] * inv_norm;
+    }
+
+    for (uint8_t i = 0u; i < 4u; ++i)
+        VisionWritePackedFloat(&vision_send_data.q[i], safe_quaternion[i]);
     VisionWritePackedFloat(&vision_send_data.yaw, yaw * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.pitch, pitch * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.yaw_vel, yaw_vel * DEGREE_2_RAD);
@@ -348,7 +435,7 @@ uint8_t VisionIsOnline(void)
     return DaemonIsOnline(vision_daemon_instance);
 }
 
-uint8_t VisionGetSnapshot(Vision_Recv_s *snapshot, uint32_t *frame_id)
+uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id)
 {
     uint32_t seq_begin;
     uint32_t seq_end;

@@ -21,6 +21,7 @@
 #include "master_process.h"
 
 static INS_t INS;
+static volatile uint32_t INS_quaternion_seq;
 static IMU_Param_t IMU_Param;
 static PIDInstance TempCtrl = {0};
 
@@ -146,7 +147,11 @@ void INS_Task(void)
         // 核心函数,EKF更新四元数
         IMU_QuaternionEKF_Update(INS.Gyro[X], INS.Gyro[Y], INS.Gyro[Z], INS.Accel[X], INS.Accel[Y], INS.Accel[Z], dt);
 
+        INS_quaternion_seq++;
+        __DMB();
         memcpy(INS.q, QEKF_INS.q, sizeof(QEKF_INS.q));
+        __DMB();
+        INS_quaternion_seq++;
 
         // 机体系基向量转换到导航坐标系，本例选取惯性系为导航系
         BodyFrameToEarthFrame(xb, INS.xn, INS.q);
@@ -180,6 +185,27 @@ void INS_Task(void)
     if ((count++ % 1000) == 0)
     {
         // 1Hz 可以加入monitor函数,检查IMU是否正常运行/离线
+    }
+}
+
+void INS_GetQuaternion(float quaternion[4])
+{
+    uint32_t seq_begin;
+    uint32_t seq_end;
+
+    if (quaternion == NULL)
+        return;
+    for (;;)
+    {
+        seq_begin = INS_quaternion_seq;
+        if (seq_begin & 1u)
+            continue;
+        __DMB();
+        memcpy(quaternion, INS.q, sizeof(INS.q));
+        __DMB();
+        seq_end = INS_quaternion_seq;
+        if (seq_begin == seq_end && !(seq_end & 1u))
+            return;
     }
 }
 

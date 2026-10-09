@@ -31,6 +31,7 @@ typedef enum
 #define VISION_SP_HEAD_1 0x50u
 #define VISION_SP_WIRE_ANGLE_IS_RAD 1
 #define VISION_DMA_RECV_SIZE 255u
+#define VISION_DEFAULT_BULLET_SPEED_MPS 23.0f
 
 typedef enum
 {
@@ -80,9 +81,22 @@ typedef struct
 
 #pragma pack(pop)
 
+/* 解码后的运行时数据保持自然对齐，禁止把 packed 线帧直接交给 FPU。 */
+typedef struct
+{
+    uint8_t mode;
+    float yaw;
+    float yaw_vel;
+    float yaw_acc;
+    float pitch;
+    float pitch_vel;
+    float pitch_acc;
+} Vision_Recv_Data_s;
+
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(Vision_Send_s) == 43, "Vision_Send_s must be 43 bytes");
 _Static_assert(sizeof(Vision_Recv_s) == 29, "Vision_Recv_s must be 29 bytes");
+_Static_assert(sizeof(Vision_Recv_Data_s) == 28, "Vision_Recv_Data_s alignment mismatch");
 #endif
 
 #define VISION_RECV_SIZE ((uint8_t)sizeof(Vision_Recv_s))
@@ -92,6 +106,7 @@ extern volatile uint32_t vision_debug_rx_callback_cnt;
 extern volatile uint32_t vision_debug_header_fail_cnt;
 extern volatile uint32_t vision_debug_crc_fail_cnt;
 extern volatile uint32_t vision_debug_mode_fail_cnt;
+extern volatile uint32_t vision_debug_value_fail_cnt;
 extern volatile uint32_t vision_debug_overflow_cnt;
 extern volatile uint32_t vision_debug_parse_ok_cnt;
 extern volatile uint8_t vision_debug_last_header;
@@ -110,10 +125,13 @@ extern volatile uint32_t vision_debug_tx_null_skip_cnt;
  * @brief 初始化视觉通信
  * @param comm_handle UART模式下传串口handle；USB CDC模式下传NULL
  */
-Vision_Recv_s *VisionInit(void *comm_handle);
-void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed);
+Vision_Recv_Data_s *VisionInit(void *comm_handle);
+void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, float bullet_speed);
 /* yaw/pitch/roll 单位为度，yaw_vel/pitch_vel 单位为度/秒；发送前统一转换为弧度制。 */
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel);
+void VisionSetAltitudeWithQuaternion(float yaw, float pitch, float roll,
+                                     float yaw_vel, float pitch_vel,
+                                     const float quaternion[4]);
 void VisionSend(void);
 uint8_t VisionIsOnline(void);
 /**
@@ -122,6 +140,6 @@ uint8_t VisionIsOnline(void);
  * @param frame_id 输出的有效帧编号；每收到一帧CRC正确的数据加1，可传NULL
  * @return 1=复制成功，0=传入的snapshot为空
  */
-uint8_t VisionGetSnapshot(Vision_Recv_s *snapshot, uint32_t *frame_id);
+uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id);
 
 #endif

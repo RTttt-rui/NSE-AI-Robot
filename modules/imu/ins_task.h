@@ -111,6 +111,7 @@ void QuaternionUpdate(float *q, float gx, float gy, float gz, float dt);
  * @param Roll
  */
 void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll);
+void INS_GetQuaternion(float quaternion[4]);
 
 /**
  * @brief ZYX欧拉角转换为四元数

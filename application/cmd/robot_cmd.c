@@ -34,7 +34,7 @@ static Chassis_Ctrl_Cmd_s chassis_cmd_send;      // 发送给底盘应用的信�
 static Chassis_Upload_Data_s chassis_fetch_data; // 从底盘应用接收的反馈信息信息,底盘功率枪口热量与底盘运动状态等
 
 static RC_ctrl_t *rc_data;              // 遥控器数据,初始化时返回
-static Vision_Recv_s *vision_recv_data; // 视觉接收数据指针,初始化时返回
+static Vision_Recv_Data_s *vision_recv_data; // 视觉接收数据指针,初始化时返回
 
 static Publisher_t *gimbal_cmd_pub;            // 云台控制消息发布者
 static Subscriber_t *gimbal_feed_sub;          // 云台反馈信息订阅者
@@ -67,7 +67,7 @@ static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
 }
 
 /**
- * @brief 视觉侧 yaw/pitch 是相对于当前云台角度的误差，直接叠加到当前角度。
+ * @brief 视觉侧 yaw/pitch 是世界系绝对目标角度，转换到当前云台多圈角附近。
  *        无目标时 pitch 扫描，yaw 保持当前方向。
  * @note  VisionCommitFrame 已将视觉协议中的弧度转换为角度。
  */
@@ -75,7 +75,7 @@ static void VisionAutoAimSet()
 {
     static float scan_pitch = 0.0f;
     static int8_t scan_dir = 1;
-    Vision_Recv_s vision_frame;
+    Vision_Recv_Data_s vision_frame;
     uint8_t snapshot_ok = VisionGetSnapshot(&vision_frame, NULL);
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
@@ -88,9 +88,18 @@ static void VisionAutoAimSet()
          vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE) &&
         VisionIsOnline())
     {
-        // 视觉 yaw/pitch 是相对当前角度的误差，方向分别由宏校正。
-        gimbal_cmd_send.yaw = current_yaw + vision_frame.yaw * VISION_YAW_DIR;
-        gimbal_cmd_send.pitch = current_pitch + vision_frame.pitch * VISION_PITCH_DIR;
+        /* SP 协议给的是世界系绝对角：yaw 取当前单圈角附近的最短路径，
+         * pitch 直接映射到云台机械符号，不能再叠加当前角度。 */
+        float current_yaw_abs = gimbal_fetch_data.gimbal_imu_data.Yaw;
+        float target_yaw_abs = vision_frame.yaw * VISION_YAW_DIR;
+        float yaw_error = target_yaw_abs - current_yaw_abs;
+        while (yaw_error > 180.0f)
+            yaw_error -= 360.0f;
+        while (yaw_error < -180.0f)
+            yaw_error += 360.0f;
+        yaw_error = LimitFloat(yaw_error, -VISION_YAW_ERR_MAX, VISION_YAW_ERR_MAX);
+        gimbal_cmd_send.yaw = current_yaw + yaw_error;
+        gimbal_cmd_send.pitch = vision_frame.pitch * VISION_PITCH_DIR;
         scan_pitch = current_pitch;
 
         shoot_cmd_send.shoot_mode = SHOOT_ON;
@@ -455,17 +464,23 @@ void RobotCMDTask()
     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
 
     // 设置视觉发送数据,将云台 IMU 姿态与敌方颜色/弹速发给小电脑(对应 COD 的 MiniPC_Task 发送)
-    // VisionSetAltitude() 内部负责 deg->rad 以及本板 IMU roll/pitch 与视觉协议字段对调.
+    // 上行帧的 yaw/pitch 使用角度字段，内部转换为弧度；q 直接来自 INS 的 wxyz 快照。
     // 控制链路把 -Roll 定义为机械 pitch 正方向；发给视觉的 pitch 必须使用同一符号，
     // 否则上位机姿态补偿方向相反，目标到达画面中心后 z 误差仍不能正确收敛。
     // 注意:发给小电脑的 yaw 用单圈有界 Yaw(对应 COD 的 INS_Info.Yaw_Angle),不能用多圈 YawTotalAngle,
     // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
-    VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
+    float vision_quaternion[4];
+    INS_GetQuaternion(vision_quaternion);
+    VisionSetAltitudeWithQuaternion(gimbal_fetch_data.gimbal_imu_data.Yaw,
                       gimbal_fetch_data.gimbal_imu_data.Roll,
                       gimbal_fetch_data.gimbal_imu_data.Pitch * GYRO2GIMBAL_DIR_PITCH,
                       gimbal_fetch_data.yaw_vel,
-                      gimbal_fetch_data.pitch_vel);//有些时候roll和pitch的相反的
-    VisionSetFlag(chassis_fetch_data.enemy_color, VISION_MODE_AIM, chassis_fetch_data.bullet_speed);
+                      gimbal_fetch_data.pitch_vel,
+                      vision_quaternion);//姿态四元数直接使用INS的wxyz快照
+    float vision_bullet_speed = (float)chassis_fetch_data.bullet_speed;
+    if (vision_bullet_speed < 1.0f)
+        vision_bullet_speed = (float)shoot_cmd_send.bullet_speed;
+    VisionSetFlag(chassis_fetch_data.enemy_color, VISION_MODE_AIM, vision_bullet_speed);
     VisionSend();
 
     // 推送消息,双板通信,视觉通信等
