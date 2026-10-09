@@ -147,6 +147,7 @@ void INS_Task(void)
         // 核心函数,EKF更新四元数
         IMU_QuaternionEKF_Update(INS.Gyro[X], INS.Gyro[Y], INS.Gyro[Z], INS.Accel[X], INS.Accel[Y], INS.Accel[Z], dt);
 
+        /* INS 任务写 q 时用奇偶序号保护，CMD 任务只能拿到完整四元数。 */
         INS_quaternion_seq++;
         __DMB();
         memcpy(INS.q, QEKF_INS.q, sizeof(QEKF_INS.q));
@@ -195,6 +196,8 @@ void INS_GetQuaternion(float quaternion[4])
 
     if (quaternion == NULL)
         return;
+    /* 读取期间若 1 kHz INS 任务开始更新，则丢弃本次复制并重试，
+     * 避免 q[0..3] 来自两个不同采样时刻。 */
     for (;;)
     {
         seq_begin = INS_quaternion_seq;

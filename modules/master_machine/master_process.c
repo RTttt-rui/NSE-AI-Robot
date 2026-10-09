@@ -78,6 +78,8 @@ static float VisionReadPackedFloat(const void *address)
     const volatile uint8_t *src = (const volatile uint8_t *)address;
     uint8_t *dst = (uint8_t *)&value;
 
+    /* 线帧中的 float 可能从任意字节偏移开始；复制到本地对齐变量后，
+     * 后续的角度换算才会使用安全的 FPU 访问。 */
     for (uint8_t i = 0u; i < sizeof(value); ++i)
         dst[i] = src[i];
     return value;
@@ -98,6 +100,8 @@ static void VisionWritePackedFloat(void *address, float value)
     volatile uint8_t *dst = (volatile uint8_t *)address;
     const uint8_t *src = (const uint8_t *)&value;
 
+    /* Vision_Send_s 使用 #pragma pack(1)，不能对 packed 成员做 float* 写入。
+     * 逐字节写入保留 43 字节线协议布局，也不会触发 Cortex-M4 未对齐 HardFault。 */
     for (uint8_t i = 0u; i < sizeof(value); ++i)
         dst[i] = src[i];
 }
@@ -331,6 +335,7 @@ static uint8_t VisionQuaternionValid(const float quaternion[4])
 
     if (quaternion == NULL)
         return 0u;
+    /* 先拒绝 NaN/Inf 和明显失控的分量，再检查模长，避免垃圾姿态进入视觉。 */
     for (uint8_t i = 0u; i < 4u; ++i)
     {
         if (!(quaternion[i] == quaternion[i]) || quaternion[i] > 2.0f || quaternion[i] < -2.0f)
@@ -357,6 +362,8 @@ void VisionSetAltitudeWithQuaternion(float yaw, float pitch, float roll,
     if (!VisionAngleValueValid(pitch_vel))
         pitch_vel = 0.0f;
 
+    /* q 的协议顺序是 w、x、y、z。只有通过校验的 INS 姿态才会发送；
+     * 归一化后视觉端收到的模长稳定接近 1。 */
     if (VisionQuaternionValid(quaternion))
     {
         float norm2 = 0.0f;

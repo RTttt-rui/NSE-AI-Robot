@@ -81,7 +81,8 @@ typedef struct
 
 #pragma pack(pop)
 
-/* 解码后的运行时数据保持自然对齐，禁止把 packed 线帧直接交给 FPU。 */
+/* 解码后的运行时数据保持自然对齐，禁止把 packed 线帧直接交给 FPU；
+ * 线帧仍使用 Vision_Recv_s 的 29 字节布局。 */
 typedef struct
 {
     uint8_t mode;

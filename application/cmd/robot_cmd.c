@@ -89,7 +89,8 @@ static void VisionAutoAimSet()
         VisionIsOnline())
     {
         /* SP 协议给的是世界系绝对角：yaw 取当前单圈角附近的最短路径，
-         * pitch 直接映射到云台机械符号，不能再叠加当前角度。 */
+         * pitch 直接映射到云台机械符号，不能再叠加当前角度。这样可避免
+         * 把绝对角误当增量后形成正反馈和持续自转。 */
         float current_yaw_abs = gimbal_fetch_data.gimbal_imu_data.Yaw;
         float target_yaw_abs = vision_frame.yaw * VISION_YAW_DIR;
         float yaw_error = target_yaw_abs - current_yaw_abs;
@@ -469,6 +470,7 @@ void RobotCMDTask()
     // 否则上位机姿态补偿方向相反，目标到达画面中心后 z 误差仍不能正确收敛。
     // 注意:发给小电脑的 yaw 用单圈有界 Yaw(对应 COD 的 INS_Info.Yaw_Angle),不能用多圈 YawTotalAngle,
     // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
+    /* 上行 q 直接取 INS 的 wxyz，不再从交换过的 Roll/Pitch 位置重建。 */
     float vision_quaternion[4];
     INS_GetQuaternion(vision_quaternion);
     VisionSetAltitudeWithQuaternion(gimbal_fetch_data.gimbal_imu_data.Yaw,
