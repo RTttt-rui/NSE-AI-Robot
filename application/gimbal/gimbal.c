@@ -6,6 +6,7 @@
 #include "message_center.h"
 #include "general_def.h"
 #include "bmi088.h"
+#include "bsp_dwt.h"
 #include "bsp_log.h"
 #include "arm_math.h"
 
@@ -36,6 +37,48 @@ static void GimbalPitchGravityComp()
     // pitch 角度转弧度,IMU 反馈单位为度
     float pitch_rad = gimba_IMU_data->Roll * 0.01745329f;
     pitch_gravity_comp = GIMBAL_WEIGHT * 9.8f * GIMBAL_MOMENT_ARM * arm_cos_f32(GIMBAL_OFFSET_ANGLE + pitch_rad);
+}
+
+/**
+ * @brief 低频打印云台任务实际交给 DJI 电机控制器的数据。
+ *
+ * gimbal_cmd_recv 是 cmd 应用发布、云台任务订阅到的目标；
+ * motor_controller.pid_ref 是 DJIMotorSetRef() 写入的最终外环参考值。
+ * 两者和 IMU/编码器反馈同时打印，可直接判断视觉指令在哪一层发生了
+ * 符号、单位或限幅变化。Float2Str() 避免 LOGINFO 使用不支持的 %f，
+ * 静态字符串缓冲区避免额外占用实时任务栈；日志频率限制为 10 Hz。
+ */
+static void GimbalDebugLogControl()
+{
+    static float last_log_ms;
+    static char cmd_yaw_str[16], cmd_pitch_str[16], yaw_ff_str[16];
+    static char pid_yaw_str[16], pid_pitch_str[16];
+    static char yaw_meas_str[16], pitch_meas_str[16];
+    static char yaw_speed_str[16], pitch_speed_str[16];
+    float now_ms = DWT_GetTimeline_ms();
+
+    if (now_ms - last_log_ms < 100.0f)
+        return;
+    last_log_ms = now_ms;
+
+    Float2Str(cmd_yaw_str, gimbal_cmd_recv.yaw);
+    Float2Str(cmd_pitch_str, gimbal_cmd_recv.pitch);
+    Float2Str(yaw_ff_str, gimbal_cmd_recv.yaw_speed_feedforward);
+    Float2Str(pid_yaw_str, yaw_motor->motor_controller.pid_ref);
+    Float2Str(pid_pitch_str, pitch_motor->motor_controller.pid_ref);
+    Float2Str(yaw_meas_str, gimba_IMU_data->YawTotalAngle);
+    Float2Str(pitch_meas_str, pitch_angle_feed);
+    Float2Str(yaw_speed_str, yaw_motor->measure.speed_aps);
+    Float2Str(pitch_speed_str, pitch_motor->measure.speed_aps);
+    LOGINFO("[MOTOR_REF] mode=%u active=%u cmd_yaw=%s cmd_pitch=%s yaw_ff=%s "
+            "pid_yaw=%s pid_pitch=%s fb_yaw=%s fb_pitch=%s "
+            "speed_yaw=%s speed_pitch=%s",
+            (unsigned int)gimbal_cmd_recv.gimbal_mode,
+            (unsigned int)(gimbal_cmd_recv.gimbal_mode != GIMBAL_ZERO_FORCE),
+            cmd_yaw_str, cmd_pitch_str, yaw_ff_str,
+            pid_yaw_str, pid_pitch_str,
+            yaw_meas_str, pitch_meas_str,
+            yaw_speed_str, pitch_speed_str);
 }
 
 void GimbalInit()
@@ -203,6 +246,9 @@ void GimbalTask()
     gimbal_feedback_data.yaw_motor_single_round_angle = yaw_motor->measure.angle_single_round;
     gimbal_feedback_data.yaw_vel = yaw_motor->measure.speed_aps;
     gimbal_feedback_data.pitch_vel = pitch_motor->measure.speed_aps;
+
+    // 与视觉输入同样按 10 Hz 打印，确认实际写入电机控制器的目标值。
+    GimbalDebugLogControl();
 
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);

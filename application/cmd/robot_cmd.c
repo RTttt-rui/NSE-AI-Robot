@@ -60,6 +60,40 @@ static float LimitFloat(float value, float min, float max)
     return value;
 }
 
+/**
+ * @brief 低频打印视觉下发到电控的控制数据。
+ *
+ * 视觉协议中的角度在 VisionCommitFrame() 中已经从弧度转换为角度，
+ * 这里打印的单位因此是 deg/deg/s/deg/s^2。RTT 日志接口不支持 %f，
+ * 所有浮点数先用 Float2Str() 转成字符串；静态缓冲区也避免增加任务栈
+ * 使用量。视觉帧可能以 200 Hz 到达，日志限为 10 Hz，避免 RTT 阻塞控制环。
+ */
+static void VisionDebugLogInput(const Vision_Recv_Data_s *frame, uint8_t snapshot_ok)
+{
+    static float last_log_ms;
+    static char yaw_str[16], yaw_vel_str[16], yaw_acc_str[16];
+    static char pitch_str[16], pitch_vel_str[16], pitch_acc_str[16];
+    float now_ms = DWT_GetTimeline_ms();
+
+    if (now_ms - last_log_ms < 100.0f)
+        return;
+    last_log_ms = now_ms;
+
+    Float2Str(yaw_str, frame->yaw);
+    Float2Str(yaw_vel_str, frame->yaw_vel);
+    Float2Str(yaw_acc_str, frame->yaw_acc);
+    Float2Str(pitch_str, frame->pitch);
+    Float2Str(pitch_vel_str, frame->pitch_vel);
+    Float2Str(pitch_acc_str, frame->pitch_acc);
+    LOGINFO("[VISION_RX] ok=%u online=%u mode=%u yaw=%s yaw_vel=%s yaw_acc=%s "
+            "pitch=%s pitch_vel=%s pitch_acc=%s",
+            (unsigned int)snapshot_ok,
+            (unsigned int)VisionIsOnline(),
+            (unsigned int)frame->mode,
+            yaw_str, yaw_vel_str, yaw_acc_str,
+            pitch_str, pitch_vel_str, pitch_acc_str);
+}
+
 static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
 {
     float ratio = LimitFloat((float)channel / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
@@ -75,10 +109,13 @@ static void VisionAutoAimSet()
 {
     static float scan_pitch = 0.0f;
     static int8_t scan_dir = 1;
-    Vision_Recv_Data_s vision_frame;
+    Vision_Recv_Data_s vision_frame = {0};
     uint8_t snapshot_ok = VisionGetSnapshot(&vision_frame, NULL);
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
+
+    // 记录视觉实际发送到电控的帧，便于和下面的电机参考值逐项对照。
+    VisionDebugLogInput(&vision_frame, snapshot_ok);
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
