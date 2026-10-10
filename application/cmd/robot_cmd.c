@@ -473,7 +473,7 @@ void RobotCMDTask()
     /* 上行 q 直接取 INS 的 wxyz，不再从交换过的 Roll/Pitch 位置重建。 */
     float vision_quaternion[4];
     INS_GetQuaternion(vision_quaternion);
-    VisionSetAltitudeWithQuaternion(gimbal_fetch_data.gimbal_imu_data.Yaw,
+    VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
                       gimbal_fetch_data.gimbal_imu_data.Roll,
                       gimbal_fetch_data.gimbal_imu_data.Pitch * GYRO2GIMBAL_DIR_PITCH,
                       gimbal_fetch_data.yaw_vel,

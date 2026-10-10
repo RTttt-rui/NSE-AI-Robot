@@ -173,7 +173,7 @@ void INS_Task(void)
         INS.Roll = QEKF_INS.Roll;
         INS.YawTotalAngle = QEKF_INS.YawTotalAngle;
 
-        // VisionSetAltitude(INS.Yaw, INS.Pitch, INS.Roll); // 视觉回传姿态统一由 RobotCMDTask 填包，避免 INS 任务和 CMD 任务同时改 vision_send_data
+        // 视觉回传由 RobotCMDTask 调用 VisionSetAltitude()，直接传 INS.q，避免欧拉角反解。
     }
 
     // temperature control
@@ -359,6 +359,7 @@ void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll)
 
 /**
  * @brief        Convert eular angle to quaternion
+ * @note         这是通用工具函数，不属于视觉发送链路；视觉必须直接使用 INS.q。
  */
 void EularAngleToQuaternion(float Yaw, float Pitch, float Roll, float *q)
 {

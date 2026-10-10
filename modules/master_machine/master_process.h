@@ -128,11 +128,10 @@ extern volatile uint32_t vision_debug_tx_null_skip_cnt;
  */
 Vision_Recv_Data_s *VisionInit(void *comm_handle);
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, float bullet_speed);
-/* yaw/pitch/roll 单位为度，yaw_vel/pitch_vel 单位为度/秒；发送前统一转换为弧度制。 */
-void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel);
-void VisionSetAltitudeWithQuaternion(float yaw, float pitch, float roll,
-                                     float yaw_vel, float pitch_vel,
-                                     const float quaternion[4]);
+/* yaw/pitch/roll 单位为度，yaw_vel/pitch_vel 单位为度/秒；
+ * quaternion 必须直接来自 INS，顺序为 w、x、y、z，发送前统一转换为弧度制。 */
+void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
+                       float pitch_vel, const float quaternion[4]);
 void VisionSend(void);
 uint8_t VisionIsOnline(void);
 /**

@@ -318,17 +318,6 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, float bulle
     VisionWritePackedU16(&vision_send_data.bullet_count, 0u);
 }
 
-void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel, float pitch_vel)
-{
-    float quaternion[4];
-
-    vision_send_data.header[0] = VISION_SP_HEAD_0;
-    vision_send_data.header[1] = VISION_SP_HEAD_1;
-
-    EularAngleToQuaternion(yaw, pitch, roll, quaternion);
-    VisionSetAltitudeWithQuaternion(yaw, pitch, roll, yaw_vel, pitch_vel, quaternion);
-}
-
 static uint8_t VisionQuaternionValid(const float quaternion[4])
 {
     float norm2 = 0.0f;
@@ -345,12 +334,15 @@ static uint8_t VisionQuaternionValid(const float quaternion[4])
     return norm2 > 0.5f && norm2 < 1.5f;
 }
 
-void VisionSetAltitudeWithQuaternion(float yaw, float pitch, float roll,
-                                     float yaw_vel, float pitch_vel,
-                                     const float quaternion[4])
+void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
+                       float pitch_vel, const float quaternion[4])
 {
     float safe_quaternion[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 
+    vision_send_data.header[0] = VISION_SP_HEAD_0;
+    vision_send_data.header[1] = VISION_SP_HEAD_1;
+
+    /* roll 仅保留在接口中兼容旧调用；视觉姿态以原始 q 为准。 */
     (void)roll;
 
     if (!VisionAngleValueValid(yaw))
