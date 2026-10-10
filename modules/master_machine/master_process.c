@@ -334,10 +334,46 @@ static uint8_t VisionQuaternionValid(const float quaternion[4])
     return norm2 > 0.5f && norm2 < 1.5f;
 }
 
+/**
+ * @brief 打印实际写入 43 字节上行帧的 q 字段。
+ *
+ * q 位于 packed 帧的偏移 3，不能直接把成员当作 float* 读取；这里使用
+ * VisionReadPackedFloat() 从最终发送结构体逐字节读回，RTT 看到的就是
+ * 即将复制到 USB/UART DMA 缓冲区的协议值。每 20 次调用打印一次，约 10 Hz，
+ * 避免日志输出阻塞 RobotCMDTask。浮点数统一经过 Float2Str() 转换。
+ */
+static void VisionDebugLogTxQuaternion(uint8_t source_valid)
+{
+    static uint8_t log_divider;
+    static char q0_str[16], q1_str[16], q2_str[16], q3_str[16], norm2_str[16];
+    float wire_q[4];
+    float norm2 = 0.0f;
+
+    if (++log_divider < 20u)
+        return;
+    log_divider = 0u;
+
+    for (uint8_t i = 0u; i < 4u; ++i)
+    {
+        wire_q[i] = VisionReadPackedFloat(&vision_send_data.q[i]);
+        norm2 += wire_q[i] * wire_q[i];
+    }
+
+    Float2Str(q0_str, wire_q[0]);
+    Float2Str(q1_str, wire_q[1]);
+    Float2Str(q2_str, wire_q[2]);
+    Float2Str(q3_str, wire_q[3]);
+    Float2Str(norm2_str, norm2);
+    LOGINFO("[VISION_TX_Q] src_ok=%u q0=%s q1=%s q2=%s q3=%s norm2=%s",
+            (unsigned int)source_valid,
+            q0_str, q1_str, q2_str, q3_str, norm2_str);
+}
+
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
                        float pitch_vel, const float quaternion[4])
 {
     float safe_quaternion[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    uint8_t source_valid = VisionQuaternionValid(quaternion);
 
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
@@ -356,7 +392,7 @@ void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
 
     /* q 的协议顺序是 w、x、y、z。只有通过校验的 INS 姿态才会发送；
      * 归一化后视觉端收到的模长稳定接近 1。 */
-    if (VisionQuaternionValid(quaternion))
+    if (source_valid)
     {
         float norm2 = 0.0f;
         for (uint8_t i = 0u; i < 4u; ++i)
@@ -368,6 +404,7 @@ void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
 
     for (uint8_t i = 0u; i < 4u; ++i)
         VisionWritePackedFloat(&vision_send_data.q[i], safe_quaternion[i]);
+    VisionDebugLogTxQuaternion(source_valid);
     VisionWritePackedFloat(&vision_send_data.yaw, yaw * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.pitch, pitch * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.yaw_vel, yaw_vel * DEGREE_2_RAD);
