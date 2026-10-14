@@ -92,7 +92,7 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 16, // 由 yaw 实测数据小幅提高，缩短约 23ms 的角度跟随滞后
+                .Kp = 8, // 由 yaw 实测数据小幅提高，缩短约 23ms 的角度跟随滞后
                 .Ki = 0,
                 .Kd = 0,
                 .DeadBand = 0.1,
@@ -102,7 +102,9 @@ void GimbalInit()
                 .MaxOut = 1000,
             },
             .speed_PID = {
-                .Kp = 70,  // 小幅提高速度环响应，改善动态跟随；保留 5000 输出限幅
+                // JScope yaw 跟踪显示反馈约滞后 50 ms 且幅值放大约 19%，
+                // 先提高速度环比例项增加阻尼；Ki 保持不变，便于单变量复测。
+                .Kp = 36,
                 .Ki = 200, // 200
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
@@ -248,7 +250,7 @@ void GimbalTask()
     gimbal_feedback_data.pitch_vel = pitch_motor->measure.speed_aps;
 
     // 与视觉输入同样按 10 Hz 打印，确认实际写入电机控制器的目标值。
-    GimbalDebugLogControl();
+    //GimbalDebugLogControl();
 
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);

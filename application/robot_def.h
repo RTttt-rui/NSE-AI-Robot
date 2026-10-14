@@ -44,7 +44,7 @@
 /* 视觉跟踪参数:SP 世界系绝对角到云台机械角的方向映射。 */
 #define VISION_XY_VECTOR_DIR -1.0f // 水平位置向量与实际瞄准方向相反时取 -1,正常时取 1
 #define VISION_YAW_DIR 1.0f         // SP 协议世界系左正；与云台逆时针正方向一致
-#define VISION_PITCH_DIR -1.0f      // 视觉 pitch 正方向相对云台机械 pitch 的方向,反向时改为 -1.0f
+#define VISION_PITCH_DIR 1.0f      // 视觉 pitch 正方向相对云台机械 pitch 的方向,反向时改为 -1.0f
 #define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
 #define VISION_YAW_DEADBAND 0.05f  // 视觉 yaw 误差死区(度),抑制小幅来回抖动
 #define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉 v_yaw 速度前馈方向,一般与 yaw 误差方向一致
@@ -75,7 +75,7 @@
 #define REDUCTION_RATIO_WHEEL 19.0f // 电机减速比,因为编码器量测的是转子的速度而不是输出轴的速度故需进行转换
 
 #define GYRO2GIMBAL_DIR_YAW 1   // 陀螺仪数据相较于云台的yaw的方向,1为相同,-1为相反
-#define GYRO2GIMBAL_DIR_PITCH -1 // 陀螺仪数据相较于云台的pitch的方向,1为相同,-1为相反; pitch 内环跑飞则翻转此值
+#define GYRO2GIMBAL_DIR_PITCH 1 // 陀螺仪数据相较于云台的pitch的方向,1为相同,-1为相反; pitch 内环跑飞则翻转此值
 #define GYRO2GIMBAL_DIR_ROLL 1  // 陀螺仪数据相较于云台的roll的方向,1为相同,-1为相反
 
 // 检查是否出现主控板定义冲突,只允许一个开发板定义存在,否则编译会自动报错

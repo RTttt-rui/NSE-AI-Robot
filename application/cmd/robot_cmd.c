@@ -12,6 +12,7 @@
 // bsp
 #include "bsp_dwt.h"
 #include "bsp_log.h"
+#include "bsp_jscope.h"
 
 // 私有宏,自动将编码器转换成角度值
 #define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
@@ -136,7 +137,7 @@ static void VisionAutoAimSet()
         while (yaw_error < -180.0f)
             yaw_error += 360.0f;
         yaw_error = LimitFloat(yaw_error, -VISION_YAW_ERR_MAX, VISION_YAW_ERR_MAX);
-        gimbal_cmd_send.yaw = current_yaw + yaw_error;
+        gimbal_cmd_send.yaw = current_yaw + 0.0*yaw_error;
         gimbal_cmd_send.pitch = vision_frame.pitch * VISION_PITCH_DIR;
         scan_pitch = current_pitch;
 
@@ -179,6 +180,7 @@ static void VisionAutoAimSet()
     gimbal_cmd_send.pitch = LimitFloat(gimbal_cmd_send.pitch,
                                        GIMBAL_PITCH_ABS_MIN_ANGLE,
                                        GIMBAL_PITCH_ABS_MAX_ANGLE);
+    JScopeSend4(vision_frame.yaw, vision_frame.pitch, current_yaw, current_pitch);
 }
 
 void RobotCMDInit()
@@ -510,9 +512,9 @@ void RobotCMDTask()
     /* 上行 q 直接取 INS 的 wxyz，不再从交换过的 Roll/Pitch 位置重建。 */
     float vision_quaternion[4];
     INS_GetQuaternion(vision_quaternion);
-    VisionSetAltitude(gimbal_fetch_data.gimbal_imu_data.Yaw,
-                      gimbal_fetch_data.gimbal_imu_data.Roll,
-                      gimbal_fetch_data.gimbal_imu_data.Pitch * GYRO2GIMBAL_DIR_PITCH,
+    VisionSetAltitude(-gimbal_fetch_data.gimbal_imu_data.Yaw,
+                      -gimbal_fetch_data.gimbal_imu_data.Roll,
+                      gimbal_fetch_data.gimbal_imu_data.Pitch ,
                       gimbal_fetch_data.yaw_vel,
                       gimbal_fetch_data.pitch_vel,
                       vision_quaternion);//姿态四元数直接使用INS的wxyz快照
