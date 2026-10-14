@@ -130,6 +130,9 @@ void INS_Task(void)
     {
         BMI088_Read(&BMI088);
 
+        /* 同一顺序号保护 q 和 gyro；CMD 只能读到同一次 INS 更新的数据。 */
+        INS_quaternion_seq++;
+        __DMB();
         INS.Accel[X] = BMI088.Accel[X];
         INS.Accel[Y] = BMI088.Accel[Y];
         INS.Accel[Z] = BMI088.Accel[Z];
@@ -147,12 +150,8 @@ void INS_Task(void)
         // 核心函数,EKF更新四元数
         IMU_QuaternionEKF_Update(INS.Gyro[X], INS.Gyro[Y], INS.Gyro[Z], INS.Accel[X], INS.Accel[Y], INS.Accel[Z], dt);
 
-        /* INS 任务写 q 时用奇偶序号保护，CMD 任务只能拿到完整四元数。 */
-        INS_quaternion_seq++;
-        __DMB();
+        /* q 保持原始 IMU 体系，安装转换仅在视觉发送接口进行。 */
         memcpy(INS.q, QEKF_INS.q, sizeof(QEKF_INS.q));
-        __DMB();
-        INS_quaternion_seq++;
 
         // 机体系基向量转换到导航坐标系，本例选取惯性系为导航系
         BodyFrameToEarthFrame(xb, INS.xn, INS.q);
@@ -173,7 +172,9 @@ void INS_Task(void)
         INS.Roll = QEKF_INS.Roll;
         INS.YawTotalAngle = QEKF_INS.YawTotalAngle;
 
-        // 视觉回传由 RobotCMDTask 调用 VisionSetAltitude()，直接传 INS.q，避免欧拉角反解。
+        __DMB();
+        INS_quaternion_seq++;
+        // RobotCMDTask 读取原始 q/gyro 快照，VisionSetIMUAltitude 完成视觉坐标对齐。
     }
 
     // temperature control
@@ -191,6 +192,11 @@ void INS_Task(void)
 
 void INS_GetQuaternion(float quaternion[4])
 {
+    INS_GetSnapshot(quaternion, NULL);
+}
+
+void INS_GetSnapshot(float quaternion[4], float gyro[3])
+{
     uint32_t seq_begin;
     uint32_t seq_end;
 
@@ -205,6 +211,8 @@ void INS_GetQuaternion(float quaternion[4])
             continue;
         __DMB();
         memcpy(quaternion, INS.q, sizeof(INS.q));
+        if (gyro != NULL)
+            memcpy(gyro, INS.Gyro, sizeof(INS.Gyro));
         __DMB();
         seq_end = INS_quaternion_seq;
         if (seq_begin == seq_end && !(seq_end & 1u))
@@ -348,7 +356,7 @@ void QuaternionUpdate(float *q, float gx, float gy, float gz, float dt)
 }
 
 /**
- * @brief        Convert quaternion to eular angle
+ * @brief        q(wxyz) 转欧拉角(度)：历史字段 Pitch=绕X横滚，Roll=绕Y俯仰
  */
 void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll)
 {
@@ -359,7 +367,8 @@ void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll)
 
 /**
  * @brief        Convert eular angle to quaternion
- * @note         这是通用工具函数，不属于视觉发送链路；视觉必须直接使用 INS.q。
+ * @note         参数名沿用历史约定：Pitch=绕X，Roll=绕Y；不属于视觉发送链路。
+ *               视觉直接使用 INS.q 的固定安装转换，不能用此函数重建姿态。
  */
 void EularAngleToQuaternion(float Yaw, float Pitch, float Roll, float *q)
 {

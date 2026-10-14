@@ -27,18 +27,17 @@
 
 typedef struct
 {
-    float Gyro[3];  // 角速度
-    float Accel[3]; // 加速度
-    // 还需要增加角速度数据
-    float Roll;
-    float Pitch;
-    float Yaw;
+    float Gyro[3];  // IMU机体系绕X/Y/Z角速度，rad/s；有效下标0/1/2
+    float Accel[3]; // IMU机体系比力，m/s²；含静止支撑力，+Z朝上时Az约+9.81
+    float Roll;    // 历史名称：实际为绕Y的ZYX俯仰角(deg)，本车抬枪正
+    float Pitch;   // 历史名称：实际为绕X的ZYX横滚角(deg)
+    float Yaw;     // 绕Z的偏航角(deg)，左正右负，单圈有界
     float YawTotalAngle;
 } attitude_t; // 最终解算得到的角度,以及yaw转动的总角度(方便多圈控制)
 
 typedef struct
 {
-    float q[4]; // 四元数估计值
+    float q[4]; // 原始 IMU体->INS世界 q(wxyz)，不含云台安装转换
 
     float MotionAccel_b[3]; // 机体坐标加速度
     float MotionAccel_n[3]; // 绝对系加速度
@@ -55,11 +54,11 @@ typedef struct
     // float atanyz;
 
     // IMU量测值
-    float Gyro[3];  // 角速度
-    float Accel[3]; // 加速度
+    float Gyro[3];  // IMU机体系角速度，rad/s
+    float Accel[3]; // IMU机体系比力，m/s²
     // 位姿
-    float Roll;
-    float Pitch;
+    float Roll;    // 历史名称：实际绕Y俯仰(deg)
+    float Pitch;   // 历史名称：实际绕X横滚(deg)
     float Yaw;
     float YawTotalAngle;
 
@@ -103,7 +102,7 @@ void INS_Task(void);
 void QuaternionUpdate(float *q, float gx, float gy, float gz, float dt);
 
 /**
- * @brief 四元数转换成欧拉角 ZYX
+ * @brief 四元数转换成欧拉角 ZYX(度)，参数历史命名 Pitch=绕X、Roll=绕Y
  *
  * @param q
  * @param Yaw
@@ -112,9 +111,12 @@ void QuaternionUpdate(float *q, float gx, float gy, float gz, float dt);
  */
 void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll);
 void INS_GetQuaternion(float quaternion[4]);
+/* 自然对齐的原始 q/gyro 同次更新快照；gyro 可传 NULL。仅供低优先级任务
+ * 调用，不可在能抢占 INS 写入的中断内自旋读取。原 INS/EKF 坐标不改变。 */
+void INS_GetSnapshot(float quaternion[4], float gyro[3]);
 
 /**
- * @brief ZYX欧拉角转换为四元数
+ * @brief ZYX欧拉角(度)转换为四元数，参数历史命名 Pitch=绕X、Roll=绕Y
  *
  * @param Yaw
  * @param Pitch

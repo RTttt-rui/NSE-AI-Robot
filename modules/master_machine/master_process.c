@@ -8,6 +8,7 @@
 #include "bsp_log.h"
 #include "general_def.h"
 #include "ins_task.h"
+#include "gimbal_frame.h"
 #include "robot_def.h"
 #include <math.h>
 #include <string.h>
@@ -346,6 +347,7 @@ static void VisionDebugLogTxQuaternion(uint8_t source_valid)
 {
     static uint8_t log_divider;
     static char q0_str[16], q1_str[16], q2_str[16], q3_str[16], norm2_str[16];
+    static char yaw_str[16], pitch_str[16], yaw_vel_str[16], pitch_vel_str[16];
     float wire_q[4];
     float norm2 = 0.0f;
 
@@ -364,9 +366,15 @@ static void VisionDebugLogTxQuaternion(uint8_t source_valid)
     Float2Str(q2_str, wire_q[2]);
     Float2Str(q3_str, wire_q[3]);
     Float2Str(norm2_str, norm2);
-    LOGINFO("[VISION_TX_Q] src_ok=%u q0=%s q1=%s q2=%s q3=%s norm2=%s",
+    Float2Str(yaw_str, VisionReadPackedFloat(&vision_send_data.yaw));
+    Float2Str(pitch_str, VisionReadPackedFloat(&vision_send_data.pitch));
+    Float2Str(yaw_vel_str, VisionReadPackedFloat(&vision_send_data.yaw_vel));
+    Float2Str(pitch_vel_str, VisionReadPackedFloat(&vision_send_data.pitch_vel));
+    LOGINFO("[VISION_TX_Q] src_ok=%u q0=%s q1=%s q2=%s q3=%s norm2=%s "
+            "yaw_rad=%s pitch_rad=%s yaw_vel_rad=%s pitch_vel_rad=%s",
             (unsigned int)source_valid,
-            q0_str, q1_str, q2_str, q3_str, norm2_str);
+            q0_str, q1_str, q2_str, q3_str, norm2_str,
+            yaw_str, pitch_str, yaw_vel_str, pitch_vel_str);
 }
 
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
@@ -378,7 +386,7 @@ void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
     vision_send_data.header[0] = VISION_SP_HEAD_0;
     vision_send_data.header[1] = VISION_SP_HEAD_1;
 
-    /* roll 仅保留在接口中兼容旧调用；视觉姿态以原始 q 为准。 */
+    /* roll 没有独立线帧字段，完整横滚姿态由云台体->视觉世界系 q 表示。 */
     (void)roll;
 
     if (!VisionAngleValueValid(yaw))
@@ -390,7 +398,7 @@ void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
     if (!VisionAngleValueValid(pitch_vel))
         pitch_vel = 0.0f;
 
-    /* q 的协议顺序是 w、x、y、z。只有通过校验的 INS 姿态才会发送；
+    /* q 的协议顺序是 w、x、y、z。调用者必须已完成安装坐标转换；
      * 归一化后视觉端收到的模长稳定接近 1。 */
     if (source_valid)
     {
@@ -404,11 +412,23 @@ void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
 
     for (uint8_t i = 0u; i < 4u; ++i)
         VisionWritePackedFloat(&vision_send_data.q[i], safe_quaternion[i]);
-    VisionDebugLogTxQuaternion(source_valid);
     VisionWritePackedFloat(&vision_send_data.yaw, yaw * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.pitch, pitch * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.yaw_vel, yaw_vel * DEGREE_2_RAD);
     VisionWritePackedFloat(&vision_send_data.pitch_vel, pitch_vel * DEGREE_2_RAD);
+    // 所有字段写完才打印，保证 q、角度、速度对应同一次发送姿态。
+    VisionDebugLogTxQuaternion(source_valid);
+}
+
+void VisionSetIMUAltitude(const float imu_quaternion[4], const float imu_gyro[3])
+{
+    /* 自然对齐的局部数组供 FPU 使用；最终 packed 帧由旧接口逐字节写入。
+     * 4+3+2 个 float，共 36 字节，不使用动态内存或大尺寸矩阵。 */
+    float quaternion[4], angles[3], rates[2];
+    int valid = GimbalFrameFromIMU(imu_quaternion, imu_gyro, quaternion, angles, rates);
+    VisionSetAltitude(angles[0] * RAD_2_DEGREE, angles[1] * RAD_2_DEGREE,
+                      angles[2] * RAD_2_DEGREE, rates[0] * RAD_2_DEGREE,
+                      rates[1] * RAD_2_DEGREE, valid ? quaternion : NULL);
 }
 
 void VisionSend(void)

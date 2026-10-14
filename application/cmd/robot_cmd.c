@@ -67,7 +67,7 @@ static float LimitFloat(float value, float min, float max)
  * 视觉协议中的角度在 VisionCommitFrame() 中已经从弧度转换为角度，
  * 这里打印的单位因此是 deg/deg/s/deg/s^2。RTT 日志接口不支持 %f，
  * 所有浮点数先用 Float2Str() 转成字符串；静态缓冲区也避免增加任务栈
- * 使用量。视觉帧可能以 200 Hz 到达，日志限为 10 Hz，避免 RTT 阻塞控制环。
+ * 使用量。视觉约500Hz、CMD约200Hz，日志限为10Hz，避免挤占控制周期。
  */
 static void VisionDebugLogInput(const Vision_Recv_Data_s *frame, uint8_t snapshot_ok)
 {
@@ -103,17 +103,52 @@ static float RCChannelToAngle(int16_t channel, float min_angle, float max_angle)
 
 /**
  * @brief 视觉侧 yaw/pitch 是世界系绝对目标角度，转换到当前云台多圈角附近。
- *        无目标时 pitch 扫描，yaw 保持当前方向。
+ *        无目标时从丢失时的姿态保持/扫描，不沿用最后一帧视觉目标。
  * @note  VisionCommitFrame 已将视觉协议中的弧度转换为角度。
  */
 static void VisionAutoAimSet()
 {
     static float scan_pitch = 0.0f;
+    static float hold_yaw = 0.0f;
     static int8_t scan_dir = 1;
+    static uint8_t had_control = 0u;
+    static uint8_t frame_seen = 0u;
+    static uint32_t last_frame_id;
+    static float last_frame_ms;
     Vision_Recv_Data_s vision_frame = {0};
-    uint8_t snapshot_ok = VisionGetSnapshot(&vision_frame, NULL);
+    uint32_t frame_id = 0u;
+    uint8_t snapshot_ok = VisionGetSnapshot(&vision_frame, &frame_id);
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
+    float now_ms = DWT_GetTimeline_ms();
+    uint8_t entering = gimbal_cmd_send.gimbal_mode != GIMBAL_VISION_MODE;
+
+    // 快照成功仅表示复制完整，不能证明帧刚收到。帧号不变时不刷新超时。
+    // 从手动切回时保守等待一帧新数据，避免把退出前的旧目标当新指令。
+    if (entering)
+    {
+        frame_seen = 0u;
+        last_frame_id = frame_id;
+    }
+    else if (snapshot_ok && frame_id != last_frame_id)
+    {
+        last_frame_id = frame_id;
+        last_frame_ms = now_ms;
+        frame_seen = 1u;
+    }
+    uint8_t control_active = snapshot_ok && frame_seen && VisionIsOnline() &&
+        now_ms - last_frame_ms <= VISION_CONTROL_TIMEOUT_MS &&
+        (vision_frame.mode == VISION_RX_MODE_CONTROL ||
+         vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE);
+
+    if (entering || (had_control && !control_active))
+    {
+        // 模式切换/目标丢失只捕获一次实际位置；STEP=0 时平稳保持，避免跳回0。
+        scan_pitch = current_pitch;
+        hold_yaw = current_yaw;
+        scan_dir = 1;
+    }
+    had_control = control_active;
 
     // 记录视觉实际发送到电控的帧，便于和下面的电机参考值逐项对照。
     VisionDebugLogInput(&vision_frame, snapshot_ok);
@@ -121,10 +156,7 @@ static void VisionAutoAimSet()
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
 
-    if (snapshot_ok &&
-        (vision_frame.mode == VISION_RX_MODE_CONTROL ||
-         vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE) &&
-        VisionIsOnline())
+    if (control_active)
     {
         /* SP 协议给的是世界系绝对角：yaw 取当前单圈角附近的最短路径，
          * pitch 直接映射到云台机械符号，不能再叠加当前角度。这样可避免
@@ -137,7 +169,8 @@ static void VisionAutoAimSet()
         while (yaw_error < -180.0f)
             yaw_error += 360.0f;
         yaw_error = LimitFloat(yaw_error, -VISION_YAW_ERR_MAX, VISION_YAW_ERR_MAX);
-        gimbal_cmd_send.yaw = current_yaw + 0.0*yaw_error;
+        // 转换后的视觉世界系保留 INS yaw 零位，按最短角差映射到多圈反馈。
+        gimbal_cmd_send.yaw = current_yaw + yaw_error;
         gimbal_cmd_send.pitch = vision_frame.pitch * VISION_PITCH_DIR;
         scan_pitch = current_pitch;
 
@@ -157,7 +190,7 @@ static void VisionAutoAimSet()
     }
     else
     {
-        // 无目标或视觉离线时保留原有 pitch 扫描，yaw 保持当前指向。
+        // 无目标/超时时执行电控自身保持/扫描，禁止继续执行旧视觉目标。
         scan_pitch += scan_dir * VISION_SCAN_PITCH_STEP;
         if (scan_pitch >= VISION_SCAN_PITCH_MAX)
         {
@@ -169,7 +202,7 @@ static void VisionAutoAimSet()
             scan_pitch = VISION_SCAN_PITCH_MIN;
             scan_dir = 1;
         }
-        gimbal_cmd_send.yaw = current_yaw;
+        gimbal_cmd_send.yaw = hold_yaw;
         gimbal_cmd_send.pitch = scan_pitch;
         shoot_cmd_send.shoot_mode = SHOOT_ON;
         shoot_cmd_send.friction_mode = FRICTION_OFF;
@@ -180,6 +213,8 @@ static void VisionAutoAimSet()
     gimbal_cmd_send.pitch = LimitFloat(gimbal_cmd_send.pitch,
                                        GIMBAL_PITCH_ABS_MIN_ANGLE,
                                        GIMBAL_PITCH_ABS_MAX_ANGLE);
+    // 通道0/1为视觉目标(deg)，2/3为电控反馈(deg)。pitch 符号相反，
+    // 比较通道1和3时需将通道1乘 VISION_PITCH_DIR(-1)。yaw 单/多圈边界需 wrap。
     JScopeSend4(vision_frame.yaw, vision_frame.pitch, current_yaw, current_pitch);
 }
 
@@ -475,7 +510,7 @@ static void EmergencyHandler()
     }
 }
 
-/* 机器人核心控制任务,200Hz频率运行(必须高于视觉发送频率) */
+/* 机器人核心控制任务约200Hz；读取最新完整帧，视觉500Hz时允许覆盖中间帧。 */
 void RobotCMDTask()
 {
    // BMI088Acquire(bmi088_test,&bmi088_data) ;
@@ -503,21 +538,12 @@ void RobotCMDTask()
 
     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
 
-    // 设置视觉发送数据,将云台 IMU 姿态与敌方颜色/弹速发给小电脑(对应 COD 的 MiniPC_Task 发送)
-    // 上行帧的 yaw/pitch 使用角度字段，内部转换为弧度；q 直接来自 INS 的 wxyz 快照。
-    // 控制链路把 -Roll 定义为机械 pitch 正方向；发给视觉的 pitch 必须使用同一符号，
-    // 否则上位机姿态补偿方向相反，目标到达画面中心后 z 误差仍不能正确收敛。
-    // 注意:发给小电脑的 yaw 用单圈有界 Yaw(对应 COD 的 INS_Info.Yaw_Angle),不能用多圈 YawTotalAngle,
-    // 否则小电脑算出的 yaw 误差不收敛,会导致云台持续自转
-    /* 上行 q 直接取 INS 的 wxyz，不再从交换过的 Roll/Pitch 位置重建。 */
-    float vision_quaternion[4];
-    INS_GetQuaternion(vision_quaternion);
-    VisionSetAltitude(-gimbal_fetch_data.gimbal_imu_data.Yaw,
-                      -gimbal_fetch_data.gimbal_imu_data.Roll,
-                      gimbal_fetch_data.gimbal_imu_data.Pitch ,
-                      gimbal_fetch_data.yaw_vel,
-                      gimbal_fetch_data.pitch_vel,
-                      vision_quaternion);//姿态四元数直接使用INS的wxyz快照
+    // 原始 INS q/gyro 使用同一采样快照，发送接口完成安装坐标转换。
+    // 上行 yaw 左正、pitch 抬枪为负，与转换后的 q 一致；速度来自 INS(rad/s)，
+    // 不使用方向未标定的编码器速度。禁止用欧拉角重建 q 或直接访问 packed float。
+    float vision_quaternion[4], vision_gyro[3];
+    INS_GetSnapshot(vision_quaternion, vision_gyro);
+    VisionSetIMUAltitude(vision_quaternion, vision_gyro);
     float vision_bullet_speed = (float)chassis_fetch_data.bullet_speed;
     if (vision_bullet_speed < 1.0f)
         vision_bullet_speed = (float)shoot_cmd_send.bullet_speed;

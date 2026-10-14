@@ -92,7 +92,7 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 8, // 由 yaw 实测数据小幅提高，缩短约 23ms 的角度跟随滞后
+                .Kp = 8, // 输入deg、输出按现有内环rad/s解释；增益单位(rad/s)/deg
                 .Ki = 0,
                 .Kd = 0,
                 .DeadBand = 0.1,
@@ -112,7 +112,7 @@ void GimbalInit()
                 .MaxOut = GIMBAL_YAW_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
             },
             .other_angle_feedback_ptr = &gimba_IMU_data->YawTotalAngle,
-            // 还需要增加角速度额外反馈指针,注意方向,ins_task.md中有c板的bodyframe坐标系说明
+            // 保留已调内环的 rad/s 尺度，不能直接换成 deg/s 后沿用原 PID 参数。
             .other_speed_feedback_ptr = &gimba_IMU_data->Gyro[2],
             .speed_feedforward_ptr = &yaw_speed_feedforward,
         },
@@ -133,7 +133,7 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 10, // 10
+                .Kp = 10, // 输入deg、输出按现有内环rad/s解释；与yaw同样保留调参尺度
                 .Ki = 0,
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
@@ -148,7 +148,7 @@ void GimbalInit()
                 .IntegralLimit = 2500,
                 .MaxOut = GIMBAL_PITCH_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
             },
-            // pitch 角度/角速度反馈均走镜像,乘 GYRO2GIMBAL_DIR_PITCH 统一修正方向(向上为正)
+            // 电控pitch反馈：INS.Roll(实际绕Y)，抬枪正；速度为原机体系Gyro[1](rad/s)。
             .other_angle_feedback_ptr = &pitch_angle_feed,
             .other_speed_feedback_ptr = &pitch_speed_feed,
             // 重力补偿电流前馈,由 GimbalPitchGravityComp 每周期更新 pitch_gravity_comp
@@ -190,7 +190,8 @@ void GimbalTask()
     // 更新 pitch 重力补偿前馈量,供 pitch 电机电流前馈通道使用
     GimbalPitchGravityComp();
     // 更新 pitch 角度/角速度反馈镜像(乘方向系数),供 pitch 电机串级环使用
-    // Pitch/Gyro[1] 均为"向上为负",乘 -1 后回到"向上为正"的机械系,内外环同为负反馈
+    // 本车实测Roll(数学俯仰)抬枪为正，方向系数为+1，不能误用INS.Pitch。
+    // Gyro[1]是机体系绕Y角速度(rad/s)，有复合转动时不严格等于Roll的导数。
     pitch_angle_feed = gimba_IMU_data->Roll * GYRO2GIMBAL_DIR_PITCH;
     pitch_speed_feed = gimba_IMU_data->Gyro[1] * GYRO2GIMBAL_DIR_PITCH;
 
@@ -243,7 +244,7 @@ void GimbalTask()
         break;
     }
 
-    // 设置反馈数据：IMU、yaw单圈角度和两轴电机反馈角速度
+    // 编码器速度为deg/s，方向由编码器定义；视觉上行改用INS快照/投影后的速度。
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;
     gimbal_feedback_data.yaw_motor_single_round_angle = yaw_motor->measure.angle_single_round;
     gimbal_feedback_data.yaw_vel = yaw_motor->measure.speed_aps;

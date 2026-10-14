@@ -128,10 +128,13 @@ extern volatile uint32_t vision_debug_tx_null_skip_cnt;
  */
 Vision_Recv_Data_s *VisionInit(void *comm_handle);
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, float bullet_speed);
-/* yaw/pitch/roll 单位为度，yaw_vel/pitch_vel 单位为度/秒；
- * quaternion 必须直接来自 INS，顺序为 w、x、y、z，发送前统一转换为弧度制。 */
+/* 低层打包接口：yaw/pitch/roll 为度，速度为度/秒；quaternion 为已完成
+ * 安装/世界系对齐的云台体->世界 q(wxyz)，q 无单位，只有角度/速度转弧度。 */
 void VisionSetAltitude(float yaw, float pitch, float roll, float yaw_vel,
                        float pitch_vel, const float quaternion[4]);
+/* 本车正常发送入口：输入原始 INS q(wxyz) 和 IMU 体系 gyro(rad/s)，
+ * 在接口层完成固定安装转换、提取角度/角速度，然后按 SP 协议打包。 */
+void VisionSetIMUAltitude(const float imu_quaternion[4], const float imu_gyro[3]);
 void VisionSend(void);
 uint8_t VisionIsOnline(void);
 /**
