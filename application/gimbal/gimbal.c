@@ -160,6 +160,9 @@ void GimbalInit()
             .outer_loop_type = ANGLE_LOOP,
             .close_loop_type = SPEED_LOOP | ANGLE_LOOP,
             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
+            /* IMU角度/陀螺反馈方向保持不变；只反转最终电流输出，
+             * 适配本机pitch电机安装后的正负转矩方向。 */
+            .feedback_reverse_flag = FEEDBACK_DIRECTION_REVERSE,
             .feedforward_flag = CURRENT_FEEDFORWARD, // 启用电流前馈通道(重力补偿)
         },
         .motor_type = GM6020,
