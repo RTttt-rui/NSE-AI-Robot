@@ -8,6 +8,7 @@
 #include "bmi088.h"
 #include "bsp_dwt.h"
 #include "bsp_log.h"
+#include "bsp_jscope.h"
 #include "arm_math.h"
 
 static attitude_t *gimba_IMU_data; // 云台IMU数据
@@ -24,6 +25,39 @@ static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
 
 // static BMI088Instance *bmi088; // 云台IMU
+
+/**
+ * @brief pitch串级PID波形；在电机任务完成PID计算后采样。
+ * signal0/1：角度环目标/反馈(deg)，当前反馈为INS.Roll，抬枪正。
+ * signal2/3：速度环目标/反馈(rad/s)，当前反馈为带方向系数的Gyro[1]。
+ * 使用PID内部Ref/Measure，观察实际闭环输入，不使用视觉原始pitch或编码器速度。
+ * 这里不输出电流；pitch最终输出反向不改变这些目标/反馈的符号。
+ */
+void GimbalJScopeSendPitch(void)
+{
+    if (pitch_motor == NULL)
+        return;
+    JScopeSend4(pitch_motor->motor_controller.angle_PID.Ref,
+                pitch_motor->motor_controller.angle_PID.Measure,
+                pitch_motor->motor_controller.speed_PID.Ref,
+                pitch_motor->motor_controller.speed_PID.Measure);
+}
+
+/**
+ * @brief yaw串级PID波形，通道顺序与pitch相同，便于切轴后沿用JScope配置。
+ * signal0/1：角度环目标/反馈(deg)，使用IMU多圈YawTotalAngle，左转正。
+ * signal2/3：速度环目标/反馈(rad/s)，当前反馈为Gyro[2]；目标包含已启用的速度前馈。
+ * 一次只注册一个轴，禁止与pitch函数或CMD视觉波形同时向RTT通道1发送。
+ */
+void GimbalJScopeSendYaw(void)
+{
+    if (yaw_motor == NULL)
+        return;
+    JScopeSend4(yaw_motor->motor_controller.angle_PID.Ref,
+                yaw_motor->motor_controller.angle_PID.Measure,
+                yaw_motor->motor_controller.speed_PID.Ref,
+                yaw_motor->motor_controller.speed_PID.Measure);
+}
 
 /**
  * @brief pitch 重力补偿前馈,由 COD 哨兵自瞄的 Compensation 移植
@@ -92,9 +126,9 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 8, // 输入deg、输出按现有内环rad/s解释；增益单位(rad/s)/deg
+                .Kp = 5, // 输入deg、输出按现有内环rad/s解释；增益单位(rad/s)/deg
                 .Ki = 0,
-                .Kd = 0,
+                .Kd = 0.03,
                 .DeadBand = 0.1,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 100,
@@ -104,8 +138,8 @@ void GimbalInit()
             .speed_PID = {
                 // JScope yaw 跟踪显示反馈约滞后 50 ms 且幅值放大约 19%，
                 // 先提高速度环比例项增加阻尼；Ki 保持不变，便于单变量复测。
-                .Kp = 36,
-                .Ki = 200, // 200
+                .Kp = 50,
+                .Ki = 0, // 200
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 3000,
@@ -133,7 +167,7 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 10, // 输入deg、输出按现有内环rad/s解释；与yaw同样保留调参尺度
+                .Kp = 20, // 输入deg、输出按现有内环rad/s解释；与yaw同样保留调参尺度
                 .Ki = 0,
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
@@ -141,7 +175,7 @@ void GimbalInit()
                 .MaxOut = 500,
             },
             .speed_PID = {
-                .Kp = 50,
+                .Kp = 70,
                 .Ki = 200, // 增加积分，消除数据中约 1.5deg 的静态下垂误差
                 .Kd = 0,   // 0
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
@@ -171,13 +205,16 @@ void GimbalInit()
     yaw_motor = DJIMotorInit(&yaw_config);
     pitch_motor = DJIMotorInit(&pitch_config);
 
-    // pitch PID 调试暂时关闭；保留注册代码，之后切回 pitch 时直接取消注释即可。
-    // MotorTaskSetJScopeMotor(pitch_motor);
-
-    // 当前将唯一的J-Scope RTT通道交给robot_cmd发送视觉滤波波形。
-    // 因此这里关闭电机PID波形，避免1kHz motor_task和200Hz cmd同时写通道造成数据混乱。
-    // 调完视觉后若要恢复yaw PID波形，注释掉下一行并恢复 MotorTaskSetJScopeMotor(yaw_motor)。
+    // 关闭旧的电机实例直发入口，只注册下方一个轴的函数，避免重复波形。
+    // 回调由MotorControlTask在DJIMotorControl之后调用，正常约1kHz。
     MotorTaskSetJScopeMotor(NULL);
+#if GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_PITCH
+    MotorTaskSetJScopeCallback(GimbalJScopeSendPitch);
+#elif GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_YAW
+    MotorTaskSetJScopeCallback(GimbalJScopeSendYaw);
+#else
+    MotorTaskSetJScopeCallback(NULL);
+#endif
 
     gimbal_pub = PubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
     gimbal_sub = SubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));

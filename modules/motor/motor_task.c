@@ -9,6 +9,12 @@
 
 // 由具体应用注册需要调参的电机；默认不发送，避免不同任务混发 J-Scope 数据。
 static DJIMotorInstance *jscope_motor;
+static void (*jscope_callback)(void);
+
+void MotorTaskSetJScopeCallback(void (*callback)(void))
+{
+    jscope_callback = callback;
+}
 
 void MotorTaskSetJScopeMotor(DJIMotorInstance *motor)
 {
@@ -23,7 +29,11 @@ void MotorControlTask()
     DJIMotorControl();
 
     // 必须放在 DJIMotorControl() 之后，此时 PID 的 Ref/Measure 已是本周期最新值。
-    if (jscope_motor != NULL)
+    if (jscope_callback != NULL)
+    {
+        jscope_callback(); // 应用选择的yaw/pitch采样函数，只发送一组四通道。
+    }
+    else if (jscope_motor != NULL)
     {
         /*
          * J-Scope 四通道定义（当前由 GimbalInit 注册 yaw_motor）：

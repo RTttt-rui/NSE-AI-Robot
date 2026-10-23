@@ -1,6 +1,7 @@
 // app
 #include "robot_def.h"
 #include "robot_cmd.h"
+#include "gimbal.h" // 与gimbal共享JScope输出选择，避免视觉/电机波形混发
 // module
 #include "remote_control.h"
 #include "ins_task.h"
@@ -18,8 +19,8 @@
 #define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
 #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
 #define RC_ROCKER_VALUE_MAX 660.0f
-#define GIMBAL_YAW_ABS_RANGE 180.0f     // 左摇杆水平打满对应归中点左右各180度,覆盖单圈
-// GIMBAL_PITCH_ABS_MIN/MAX_ANGLE 已移至 robot_def.h,与其他视觉自瞄参数集中管理
+#define GIMBAL_YAW_ABS_RANGE 60.0f // 遥控目标映射范围；最终仍受robot_def.h中的yaw软件限位约束
+// yaw/pitch软件限位统一在robot_def.h调整，由GimbalLimitCommand发布前执行。
 
 /* cmd应用包含的模块实例指针和交互信息存储*/
 #ifdef GIMBAL_BOARD // 对双板的兼容,条件编译
@@ -59,6 +60,28 @@ static float LimitFloat(float value, float min, float max)
     if (value > max)
         return max;
     return value;
+}
+
+/**
+ * @brief 对所有输入来源执行目标角软件限位，防止键鼠累加或其他输入绕过边界。
+ * yaw必须在与PID反馈一致的多圈坐标中钳位，不能先转换成[-180,180]单圈角。
+ * 到达yaw目标边界时，禁止继续向边界外叠加速度前馈，保留向内返回的前馈。
+ * 本函数不修改反馈、PID参数或急停模式；软件目标限位不能代替机械限位。
+ */
+static void GimbalLimitCommand(void)
+{
+    gimbal_cmd_send.yaw = LimitFloat(gimbal_cmd_send.yaw,
+                                    GIMBAL_YAW_ABS_MIN_ANGLE,
+                                    GIMBAL_YAW_ABS_MAX_ANGLE);
+    gimbal_cmd_send.pitch = LimitFloat(gimbal_cmd_send.pitch,
+                                      GIMBAL_PITCH_ABS_MIN_ANGLE,
+                                      GIMBAL_PITCH_ABS_MAX_ANGLE);
+
+    if ((gimbal_cmd_send.yaw >= GIMBAL_YAW_ABS_MAX_ANGLE &&
+         gimbal_cmd_send.yaw_speed_feedforward > 0.0f) ||
+        (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE &&
+         gimbal_cmd_send.yaw_speed_feedforward < 0.0f))
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
 }
 
 /**
@@ -215,7 +238,9 @@ static void VisionAutoAimSet()
                                        GIMBAL_PITCH_ABS_MAX_ANGLE);
     // 通道0/1为视觉目标(deg)，2/3为电控反馈(deg)。pitch 符号相反，
     // 比较通道1和3时需将通道1乘 VISION_PITCH_DIR(-1)。yaw 单/多圈边界需 wrap。
+#if GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_OFF
     JScopeSend4(vision_frame.yaw, vision_frame.pitch, current_yaw, current_pitch);
+#endif
 }
 
 void RobotCMDInit()
@@ -369,7 +394,7 @@ static void RemoteControlSet()
                                                  GIMBAL_PITCH_ABS_MIN_ANGLE,
                                                  GIMBAL_PITCH_ABS_MAX_ANGLE);
     }
-    // 云台软件限位
+    // 所有输入来源统一在RobotCMDTask发布消息前执行云台软件限位。
 
     // 底盘参数,目前没有加入小陀螺(调试似乎暂时没有必要),系数需要调整
     chassis_cmd_send.vx = 10.0f * (float)rc_data[TEMP].rc.rocker_r_; // _水平方向
@@ -537,6 +562,7 @@ void RobotCMDTask()
         VisionAutoAimSet();
 
     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
+    GimbalLimitCommand(); // 所有输入共用yaw/pitch边界，避免绕过某个输入分支的局部限位
 
     // 原始 INS q/gyro 使用同一采样快照，发送接口完成安装坐标转换。
     // 上行 yaw 左正、pitch 抬枪为负，与转换后的 q 一致；速度来自 INS(rad/s)，

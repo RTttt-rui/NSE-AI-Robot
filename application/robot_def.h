@@ -32,9 +32,16 @@
 #define PITCH_MAX_ANGLE 0           // 云台竖直方向最大角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 #define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 
+/* 云台目标角软件限位，单位deg；遥控/键鼠/视觉指令发布前统一钳位。
+ * yaw 使用 INS.YawTotalAngle 的多圈坐标，左正右负；相对IMU零位，
+ * 不是相对底盘的编码器角。不要将目标wrap回单圈，否则会绕过累计转角限制。
+ * 根据实际机械行程留出制动余量；这里只限制目标，不能保证实际角度不超调。 */
+#define GIMBAL_YAW_ABS_MIN_ANGLE -60.0f // yaw 软件限位下限(度)，右转边界
+#define GIMBAL_YAW_ABS_MAX_ANGLE 60.0f  // yaw 软件限位上限(度)，左转边界
+#define GIMBAL_PITCH_ABS_MIN_ANGLE -30.0f // pitch 软件限位下限(度)，低头边界
+#define GIMBAL_PITCH_ABS_MAX_ANGLE 30.0f  // pitch 软件限位上限(度)，抬头边界
+
 /* 视觉自瞄参数,由 COD 哨兵自瞄移植而来,需按实际机器人标定 */
-#define GIMBAL_PITCH_ABS_MIN_ANGLE -40.0f // pitch 软件限位下限(度),对应 COD 的 -23
-#define GIMBAL_PITCH_ABS_MAX_ANGLE 40.0f  // pitch 软件限位上限(度),对应 COD 的 18
 #define VISION_SCAN_PITCH_MIN GIMBAL_PITCH_ABS_MIN_ANGLE // 哨兵自瞄扫描下限(度)
 #define VISION_SCAN_PITCH_MAX GIMBAL_PITCH_ABS_MAX_ANGLE // 哨兵自瞄扫描上限(度)
 #define VISION_SCAN_PITCH_STEP 0.0f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关
@@ -61,8 +68,8 @@
 #define GIMBAL_OFFSET_ANGLE 0.0f        // pitch 水平零位偏置角 rad
 
 /* 力矩限幅:内环 speed_PID.MaxOut 即最终电流(力矩)上限,3D 打印小云台务必取小值实测 */
-#define GIMBAL_PITCH_TORQUE_LIMIT 3000.0f // pitch 内环电流上限
-#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环电流上限
+#define GIMBAL_PITCH_TORQUE_LIMIT 20000.0f // pitch 内环电流上限
+#define GIMBAL_YAW_TORQUE_LIMIT 20000.0f   // yaw 内环电流上限
 // 发射参数
 #define ONE_BULLET_DELTA_ANGLE 36    // 发射一发弹丸拨盘转动的距离,由机械设计图纸给出
 #define REDUCTION_RATIO_LOADER 36.0f // 2006拨盘电机的减速比,英雄需要修改为3508的19.0f

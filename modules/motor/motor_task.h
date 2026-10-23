@@ -31,4 +31,9 @@ void MotorControlTask();
  */
 void MotorTaskSetJScopeMotor(DJIMotorInstance *motor);
 
+/* 注册应用提供的JScope采样函数，NULL关闭。仅在初始化阶段设置。
+ * MotorControlTask在DJIMotorControl之后调用；注册后优先于旧实例直发入口。
+ * 回调应仅做非阻塞采样，不得修改PID/电机参考或执行阻塞操作。 */
+void MotorTaskSetJScopeCallback(void (*callback)(void));
+
 #endif // !MOTOR_TASK_H
