@@ -26,14 +26,25 @@
 
 /* 机器人重要参数定义,注意根据不同机器人进行修改,浮点数需要以.0或f结尾,无符号以u结尾 */
 // 云台参数
-#define YAW_CHASSIS_ALIGN_ECD 2711  // 云台和底盘对齐指向相同方向时的电机编码器值,若对云台有机械改动需要修改
-#define YAW_ECD_GREATER_THAN_4096 0 // ALIGN_ECD值是否大于4096,是为1,否为0;用于计算云台偏转角度
+#define GIMBAL_YAW_CENTER_ECD 2600u // yaw 上电归中编码器值，此位置定义为 yaw=0°
+#define YAW_CHASSIS_ALIGN_ECD GIMBAL_YAW_CENTER_ECD // 底盘对齐与云台零位使用同一标定
+#define GIMBAL_YAW_ENCODER_TO_IMU_DIR 1.0f // 编码器递增与IMU yaw递增同向为+1，反向为-1
+#define GIMBAL_YAW_HOME_TOLERANCE_ECD 8.0f // 归中误差容许±8格，约±0.352°
+#define GIMBAL_YAW_HOME_SETTLE_SPEED 0.05f // 归中完成时的最大角速度(rad/s)
+#define GIMBAL_YAW_HOME_START_DELAY_MS 500.0f // 有效反馈及使能持续500ms后开始归中
+#define GIMBAL_YAW_HOME_SETTLE_MS 200.0f // 编码器和速度同时达标持续200ms
+#define GIMBAL_YAW_HOME_TIMEOUT_MS 15000.0f // 归中超时停止，重启后重新归中
+#define GIMBAL_YAW_HOME_MAX_SPEED_REF 100.0f // 仅归中期间的位置环输出上限(rad/s尺度)
+#define YAW_ECD_GREATER_THAN_4096 (GIMBAL_YAW_CENTER_ECD > 4096u)
+#if GIMBAL_YAW_CENTER_ECD >= 8192u
+#error GIMBAL_YAW_CENTER_ECD_must_be_in_0_to_8191
+#endif
 #define PITCH_HORIZON_ECD 3412      // 云台处于水平位置时编码器值,若对云台有机械改动需要修改
 #define PITCH_MAX_ANGLE 0           // 云台竖直方向最大角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 #define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 
 /* 云台目标角软件限位，单位deg；遥控/键鼠/视觉指令发布前统一钳位。
- * yaw 使用 INS.YawTotalAngle 的多圈坐标，左正右负；相对IMU零位，
+ * yaw 使用 INS.YawTotalAngle 减归中时IMU角度的多圈坐标，左正右负；相对2600归中零位，
  * 不是相对底盘的编码器角。不要将目标wrap回单圈，否则会绕过累计转角限制。
  * 根据实际机械行程留出制动余量；这里只限制目标，不能保证实际角度不超调。 */
 #define GIMBAL_YAW_ABS_MIN_ANGLE -60.0f // yaw 软件限位下限(度)，右转边界
@@ -69,7 +80,7 @@
 
 /* 力矩限幅:内环 speed_PID.MaxOut 即最终电流(力矩)上限,3D 打印小云台务必取小值实测 */
 #define GIMBAL_PITCH_TORQUE_LIMIT 20000.0f // pitch 内环电流上限
-#define GIMBAL_YAW_TORQUE_LIMIT 20000.0f   // yaw 内环电流上限
+#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环电流上限
 // 发射参数
 #define ONE_BULLET_DELTA_ANGLE 36    // 发射一发弹丸拨盘转动的距离,由机械设计图纸给出
 #define REDUCTION_RATIO_LOADER 36.0f // 2006拨盘电机的减速比,英雄需要修改为3508的19.0f
@@ -131,7 +142,7 @@ typedef enum
 typedef enum
 {
     GIMBAL_ZERO_FORCE = 0, // 电流零输入
-    GIMBAL_FREE_MODE,      // 云台自由运动模式,即与底盘分离(底盘此时应为NO_FOLLOW)反馈值为电机total_angle;似乎可以改为全部用IMU数据?
+    GIMBAL_FREE_MODE,      // 云台与底盘分离，归中完成后与其他模式共用IMU反馈和2600零位
     GIMBAL_GYRO_MODE,      // 云台陀螺仪反馈模式,反馈值为陀螺仪pitch,total_yaw_angle,底盘可以为小陀螺和跟随模式
     GIMBAL_VISION_MODE,    // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算
 } gimbal_mode_e;
@@ -241,6 +252,9 @@ typedef struct
     float yaw_motor_single_round_angle;
     float yaw_vel;   // yaw 电机反馈角速度，单位：度/秒
     float pitch_vel; // pitch 电机反馈角速度，单位：度/秒
+    float yaw_imu_zero; // 编码器2600归中时的原始IMU多圈yaw，供视觉四元数对齐
+    uint8_t yaw_homed; // 归中完成且反馈在线时为1，CMD据此放行控制
+    uint8_t yaw_home_state; // 0等待，1归中，2完成，3超时故障
 } Gimbal_Upload_Data_s;
 
 typedef struct

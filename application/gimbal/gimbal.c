@@ -10,9 +10,24 @@
 #include "bsp_log.h"
 #include "bsp_jscope.h"
 #include "arm_math.h"
+#include "gimbal_yaw_home.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 static attitude_t *gimba_IMU_data; // 云台IMU数据
 static DJIMotorInstance *yaw_motor, *pitch_motor;
+static GimbalYawHome yaw_home;
+static float yaw_angle_feed; // 上报给CMD的相对零位角度；电机直接读取1kHz原始IMU，避免反馈降频
+static float yaw_normal_max_out;
+static const GimbalYawHomeConfig yaw_home_config = {
+    .center_ecd = GIMBAL_YAW_CENTER_ECD,
+    .encoder_to_imu_dir = GIMBAL_YAW_ENCODER_TO_IMU_DIR,
+    .tolerance_ecd = GIMBAL_YAW_HOME_TOLERANCE_ECD,
+    .settle_speed_rad_s = GIMBAL_YAW_HOME_SETTLE_SPEED,
+    .start_delay_ms = GIMBAL_YAW_HOME_START_DELAY_MS,
+    .settle_ms = GIMBAL_YAW_HOME_SETTLE_MS,
+    .timeout_ms = GIMBAL_YAW_HOME_TIMEOUT_MS,
+};
 
 static float yaw_speed_feedforward = 0.0f; // yaw 速度前馈,视觉模式下由小电脑 v_yaw 回传注入
 static float pitch_gravity_comp = 0.0f; // pitch 重力补偿前馈量,每周期由 GimbalPitchGravityComp 更新
@@ -45,7 +60,7 @@ void GimbalJScopeSendPitch(void)
 
 /**
  * @brief yaw串级PID波形，通道顺序与pitch相同，便于切轴后沿用JScope配置。
- * signal0/1：角度环目标/反馈(deg)，使用IMU多圈YawTotalAngle，左转正。
+ * signal0/1：角度环目标/反馈(deg)，归中完成后使用相对2600零位的IMU多圈角，左转正。
  * signal2/3：速度环目标/反馈(rad/s)，当前反馈为Gyro[2]；目标包含已启用的速度前馈。
  * 一次只注册一个轴，禁止与pitch函数或CMD视觉波形同时向RTT通道1发送。
  */
@@ -53,8 +68,8 @@ void GimbalJScopeSendYaw(void)
 {
     if (yaw_motor == NULL)
         return;
-    JScopeSend4(yaw_motor->motor_controller.angle_PID.Ref,
-                yaw_motor->motor_controller.angle_PID.Measure,
+    JScopeSend4(yaw_motor->motor_controller.angle_PID.Ref - yaw_home.imu_zero_deg,
+                yaw_motor->motor_controller.angle_PID.Measure - yaw_home.imu_zero_deg,
                 yaw_motor->motor_controller.speed_PID.Ref,
                 yaw_motor->motor_controller.speed_PID.Measure);
 }
@@ -77,7 +92,7 @@ static void GimbalPitchGravityComp()
  * @brief 低频打印云台任务实际交给 DJI 电机控制器的数据。
  *
  * gimbal_cmd_recv 是 cmd 应用发布、云台任务订阅到的目标；
- * motor_controller.pid_ref 是 DJIMotorSetRef() 写入的最终外环参考值。
+ * yaw的pid_ref打印值减去归中偏置，与cmd的相对2600目标使用同一坐标。
  * 两者和 IMU/编码器反馈同时打印，可直接判断视觉指令在哪一层发生了
  * 符号、单位或限幅变化。Float2Str() 避免 LOGINFO 使用不支持的 %f，
  * 静态字符串缓冲区避免额外占用实时任务栈；日志频率限制为 10 Hz。
@@ -98,9 +113,9 @@ static void GimbalDebugLogControl()
     Float2Str(cmd_yaw_str, gimbal_cmd_recv.yaw);
     Float2Str(cmd_pitch_str, gimbal_cmd_recv.pitch);
     Float2Str(yaw_ff_str, gimbal_cmd_recv.yaw_speed_feedforward);
-    Float2Str(pid_yaw_str, yaw_motor->motor_controller.pid_ref);
+    Float2Str(pid_yaw_str, yaw_motor->motor_controller.pid_ref - yaw_home.imu_zero_deg);
     Float2Str(pid_pitch_str, pitch_motor->motor_controller.pid_ref);
-    Float2Str(yaw_meas_str, gimba_IMU_data->YawTotalAngle);
+    Float2Str(yaw_meas_str, yaw_angle_feed);
     Float2Str(pitch_meas_str, pitch_angle_feed);
     Float2Str(yaw_speed_str, yaw_motor->measure.speed_aps);
     Float2Str(pitch_speed_str, pitch_motor->measure.speed_aps);
@@ -128,21 +143,22 @@ void GimbalInit()
             .angle_PID = {
                 .Kp = 5, // 输入deg、输出按现有内环rad/s解释；增益单位(rad/s)/deg
                 .Ki = 0,
-                .Kd = 0.03,
+                .Kd = 0.05f,
                 .DeadBand = 0.1,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
-                .IntegralLimit = 100,
+                .Derivative_LPF_RC = 0.01f,
+                .IntegralLimit = 100.0f,
 
-                .MaxOut = 1000,
+                .MaxOut = 30.0f, // 力矩限幅,3D打印小云台需取小值
             },
             .speed_PID = {
                 // JScope yaw 跟踪显示反馈约滞后 50 ms 且幅值放大约 19%，
                 // 先提高速度环比例项增加阻尼；Ki 保持不变，便于单变量复测。
-                .Kp = 50,
+                .Kp = 50.0f,
                 .Ki = 0, // 200
                 .Kd = 0,
-                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
-                .IntegralLimit = 3000,
+                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement|PID_DerivativeFilter,
+                .IntegralLimit = 3000.0f,
                 .MaxOut = GIMBAL_YAW_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
             },
             .other_angle_feedback_ptr = &gimba_IMU_data->YawTotalAngle,
@@ -201,9 +217,12 @@ void GimbalInit()
         },
         .motor_type = GM6020,
     };
-    // 电机对total_angle闭环,上电时为零,会保持静止,收到遥控器数据再动
+    // 注册后先停止，等待有效反馈及控制使能，再执行一次2600归中。
     yaw_motor = DJIMotorInit(&yaw_config);
     pitch_motor = DJIMotorInit(&pitch_config);
+    yaw_normal_max_out = yaw_motor->motor_controller.angle_PID.MaxOut;
+    DJIMotorStop(yaw_motor);
+    DJIMotorStop(pitch_motor);
 
     // 关闭旧的电机实例直发入口，只注册下方一个轴的函数，避免重复波形。
     // 回调由MotorControlTask在DJIMotorControl之后调用，正常约1kHz。
@@ -220,7 +239,93 @@ void GimbalInit()
     gimbal_sub = SubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
 }
 
-/* 机器人云台控制核心任务,后续考虑只保留IMU控制,不再需要电机的反馈 */
+static void GimbalResetPIDHistory(PIDInstance *pid, float measure)
+{
+    PID_Init_Config_s config;
+    memcpy(&config, pid, sizeof(config));
+    PIDInit(pid, &config);
+    pid->Measure = pid->Last_Measure = measure;
+}
+
+/* 归中状态切换时清除旧积分/微分历史，并保留用户已有增益。 */
+static void GimbalResetYawPID(float max_out, uint8_t home_completed)
+{
+    // MotorControlTask会计算同一PID实例；短临界区内原子重置，禁止半更新状态被使用。
+    taskENTER_CRITICAL();
+    PIDInstance *angle = &yaw_motor->motor_controller.angle_PID;
+    PIDInstance *speed = &yaw_motor->motor_controller.speed_PID;
+    angle->MaxOut = max_out;
+    GimbalResetPIDHistory(angle, gimba_IMU_data->YawTotalAngle);
+    GimbalResetPIDHistory(speed, gimba_IMU_data->Gyro[2]);
+    if (home_completed)
+    {
+        // DJI停止时仍计算PID；放行pitch前清除归中等待期间累积的积分。
+        GimbalResetPIDHistory(&pitch_motor->motor_controller.angle_PID, pitch_angle_feed);
+        GimbalResetPIDHistory(&pitch_motor->motor_controller.speed_PID, pitch_speed_feed);
+    }
+    taskEXIT_CRITICAL();
+}
+
+/* 只平移目标，不把原始IMU反馈镜像到200Hz的RobotTask，保持1kHz角度反馈。 */
+static void GimbalSetYawRelativeRef(float relative_deg)
+{
+    DJIMotorSetRef(yaw_motor, relative_deg + yaw_home.imu_zero_deg);
+}
+
+/* 返回1表示本周期由归中/停止接管；READY之后所有模式共用IMU闭环。
+ * 零力矩优先，等待/归中期间不接受视觉、摇杆或键鼠目标。 */
+static uint8_t GimbalUpdateYawHome(void)
+{
+    float q[4];
+    INS_GetSnapshot(q, NULL);
+    float norm2 = q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3];
+    uint8_t valid = yaw_motor->feed_cnt != 0u && DaemonIsOnline(yaw_motor->daemon) &&
+        yaw_motor->measure.ecd < 8192u && isfinite(norm2) && norm2 > 0.5f && norm2 < 1.5f &&
+        isfinite(gimba_IMU_data->YawTotalAngle) && isfinite(gimba_IMU_data->Gyro[2]);
+    uint8_t active = gimbal_cmd_recv.gimbal_mode == GIMBAL_GYRO_MODE ||
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_FREE_MODE ||
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE;
+    GimbalYawHomeState previous = yaw_home.state;
+    GimbalYawHomeUpdate(&yaw_home, &yaw_home_config, DWT_GetTimeline_ms(), active, valid,
+                        yaw_motor->measure.ecd, gimba_IMU_data->YawTotalAngle,
+                        gimba_IMU_data->Gyro[2]);
+    yaw_angle_feed = yaw_home.feedback_deg;
+    gimbal_feedback_data.yaw_homed = yaw_home.state == YAW_HOME_READY && valid;
+    gimbal_feedback_data.yaw_home_state = (uint8_t)yaw_home.state;
+    gimbal_feedback_data.yaw_imu_zero = yaw_home.imu_zero_deg;
+
+    if (yaw_home.state != previous)
+    {
+        GimbalResetYawPID(yaw_home.state == YAW_HOME_SEEK ?
+                          GIMBAL_YAW_HOME_MAX_SPEED_REF : yaw_normal_max_out,
+                          yaw_home.state == YAW_HOME_READY);
+        if (yaw_home.state == YAW_HOME_SEEK)
+            LOGINFO("[YAW_HOME] start, ecd=%u target=%u", (unsigned int)yaw_motor->measure.ecd,
+                    (unsigned int)GIMBAL_YAW_CENTER_ECD);
+        else if (yaw_home.state == YAW_HOME_READY)
+            LOGINFO("[YAW_HOME] ready, ecd=%u, IMU zero captured", (unsigned int)yaw_motor->measure.ecd);
+        else if (yaw_home.state == YAW_HOME_FAULT)
+            LOGERROR("[YAW_HOME] timeout, ecd=%u; stopped until reboot", (unsigned int)yaw_motor->measure.ecd);
+    }
+
+    if (yaw_home.state == YAW_HOME_READY && previous == YAW_HOME_READY && valid)
+        return 0u;
+
+    yaw_speed_feedforward = 0.0f;
+    DJIMotorStop(pitch_motor);
+    if (active && valid && (yaw_home.state == YAW_HOME_SEEK || yaw_home.state == YAW_HOME_READY))
+    {
+        DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+        DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+        GimbalSetYawRelativeRef(0.0f);
+        DJIMotorEnable(yaw_motor);
+    }
+    else
+        DJIMotorStop(yaw_motor);
+    return 1u;
+}
+
+/* 机器人云台控制核心任务：先归中，再执行统一零位下的IMU目标。 */
 void GimbalTask()
 {
     // 获取云台控制数据
@@ -235,8 +340,10 @@ void GimbalTask()
     pitch_angle_feed = gimba_IMU_data->Roll * GYRO2GIMBAL_DIR_PITCH;
     pitch_speed_feed = gimba_IMU_data->Gyro[1] * GYRO2GIMBAL_DIR_PITCH;
 
-    // @todo:现在已不再需要电机反馈,实际上可以始终使用IMU的姿态数据来作为云台的反馈,yaw电机的offset只是用来跟随底盘
+    uint8_t home_controls_motors = GimbalUpdateYawHome();
     // 根据控制模式进行电机反馈切换和过渡,视觉模式在robot_cmd模块就已经设置好,gimbal只看yaw_ref和pitch_ref
+    if (!home_controls_motors)
+    {
     switch (gimbal_cmd_recv.gimbal_mode)
     {
     // 停止
@@ -253,10 +360,10 @@ void GimbalTask()
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
-        DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处理好多圈和单圈
+        GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw); // 2600相对目标平移到原始IMU多圈坐标
         DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
         break;
-    // 云台自由模式,使用编码器反馈,底盘和云台分离,仅云台旋转,一般用于调整云台姿态(英雄吊射等)/能量机关
+    // 自由模式与其他模式使用同一归中零位和IMU反馈，编码器不参与正常角度闭环。
     case GIMBAL_FREE_MODE: // 后续删除,或加入云台追地盘的跟随模式(响应速度更快)
         DJIMotorEnable(yaw_motor);
         DJIMotorEnable(pitch_motor);
@@ -265,7 +372,7 @@ void GimbalTask()
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
-        DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处理好多圈和单圈
+        GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
         DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
         break;
     // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算(有目标跟随,无目标扫描)
@@ -277,15 +384,19 @@ void GimbalTask()
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
-        DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw);
+        GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
         DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch); // pitch 重力补偿由电流前馈通道注入
         break;
     default:
         break;
     }
+    }
 
     // 编码器速度为deg/s，方向由编码器定义；视觉上行改用INS快照/投影后的速度。
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;
+    gimbal_feedback_data.gimbal_imu_data.YawTotalAngle = yaw_angle_feed;
+    gimbal_feedback_data.gimbal_imu_data.Yaw = GimbalYawWrapDegrees(
+        gimba_IMU_data->Yaw - yaw_home.imu_zero_deg);
     gimbal_feedback_data.yaw_motor_single_round_angle = yaw_motor->measure.angle_single_round;
     gimbal_feedback_data.yaw_vel = yaw_motor->measure.speed_aps;
     gimbal_feedback_data.pitch_vel = pitch_motor->measure.speed_aps;

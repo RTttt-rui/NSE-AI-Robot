@@ -2,6 +2,7 @@
 #include "robot_def.h"
 #include "robot_cmd.h"
 #include "gimbal.h" // 与gimbal共享JScope输出选择，避免视觉/电机波形混发
+#include "gimbal_yaw_home.h"
 // module
 #include "remote_control.h"
 #include "ins_task.h"
@@ -376,18 +377,9 @@ static void RemoteControlSet()
     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
     if (switch_is_down(rc_data[TEMP].rc.switch_left) ||
         vision_recv_data->mode == VISION_RX_MODE_IDLE)
-    { // 左摇杆绝对角度控制: 以初始化时IMU陀螺仪角度为零点,通道值直接映射到云台目标角度
-        static uint8_t yaw_imu_zero_inited = 0;
-        static float yaw_imu_zero;
-
-        if (!yaw_imu_zero_inited)
-        {
-            yaw_imu_zero = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
-            yaw_imu_zero_inited = 1;
-        }
-
-        float yaw_target = yaw_imu_zero +
-                           GIMBAL_YAW_ABS_RANGE * LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
+    { // 2600归中位置统一为0°，不再另取首次手动控制时的IMU角度作为零位。
+        float yaw_target = GIMBAL_YAW_ABS_RANGE *
+            LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
 
         gimbal_cmd_send.yaw = yaw_target;
         gimbal_cmd_send.pitch = RCChannelToAngle(rc_data[TEMP].rc.rocker_l1,
@@ -559,16 +551,35 @@ void RobotCMDTask()
     else if (switch_is_up(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[上],键盘控制
         MouseKeySet();
     else if (switch_is_mid(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[中],视觉自瞄
-        VisionAutoAimSet();
+    {
+        if (gimbal_fetch_data.yaw_homed)
+            VisionAutoAimSet();
+        else
+            // 保持使能以完成归中；完成后首次进入VISION会等待一帧新目标。
+            gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    }
 
     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
+    if (!gimbal_fetch_data.yaw_homed)
+    {
+        // 归中期间固定底盘、禁止发射，清除积累的鼠标/旧视觉目标。
+        // 不覆盖gimbal_mode，ZERO_FORCE急停仍优先，正常使能则交由gimbal归中。
+        gimbal_cmd_send.yaw = 0.0f;
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+        chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
+        shoot_cmd_send.shoot_mode = SHOOT_OFF;
+        shoot_cmd_send.friction_mode = FRICTION_OFF;
+        shoot_cmd_send.load_mode = LOAD_STOP;
+        shoot_cmd_send.shoot_rate = 0.0f;
+    }
     GimbalLimitCommand(); // 所有输入共用yaw/pitch边界，避免绕过某个输入分支的局部限位
 
-    // 原始 INS q/gyro 使用同一采样快照，发送接口完成安装坐标转换。
+    // 原始INS q/gyro使用同一采样快照；先对齐2600零位，再由发送接口完成安装坐标转换。
     // 上行 yaw 左正、pitch 抬枪为负，与转换后的 q 一致；速度来自 INS(rad/s)，
     // 不使用方向未标定的编码器速度。禁止用欧拉角重建 q 或直接访问 packed float。
     float vision_quaternion[4], vision_gyro[3];
     INS_GetSnapshot(vision_quaternion, vision_gyro);
+    GimbalYawCenterQuaternion(vision_quaternion, gimbal_fetch_data.yaw_imu_zero);
     VisionSetIMUAltitude(vision_quaternion, vision_gyro);
     float vision_bullet_speed = (float)chassis_fetch_data.bullet_speed;
     if (vision_bullet_speed < 1.0f)
