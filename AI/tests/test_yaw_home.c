@@ -1,14 +1,14 @@
 /* Host test: gcc -std=c11 -O2 -Wall -Wextra -Werror
  * AI/tests/test_yaw_home.c -lm -o build/test_yaw_home.exe */
-#include "../../application/gimbal/gimbal_yaw_home.h"
+#include "../../application/gimbal/gimbal.h"
 #include "../../modules/imu/gimbal_frame.h"
 #include <assert.h>
 #include <stdio.h>
 
 static const GimbalYawHomeConfig config = {
     .center_ecd = 2600u, .encoder_to_imu_dir = 1.0f,
-    .tolerance_ecd = 8.0f, .settle_speed_rad_s = 0.05f,
-    .start_delay_ms = 500.0f, .settle_ms = 200.0f, .timeout_ms = 15000.0f,
+    .tolerance_ecd = 23u,
+    .start_delay_ms = 500.0f, .settle_ms = 100.0f,
 };
 
 static void near(float actual, float expected)
@@ -35,15 +35,15 @@ static void test_start_and_finish(void)
     assert(home.state == YAW_HOME_SEEK);
     near(home.feedback_deg, 400 * 360.0f / 8192.0f);
 
-    update(&home, 900, 1, 1, 2600, -2, 0.2f); // Passing center at speed is not settled.
-    update(&home, 1200, 1, 1, 2605, -3, 0.01f);
+    update(&home, 900, 1, 1, 2600, -2, 0.2f); // Encoder dwell begins; no gyro threshold.
+    update(&home, 999, 1, 1, 2605, -3, 0.2f);
     assert(home.state == YAW_HOME_SEEK && home.settling);
-    update(&home, 1350, 1, 1, 2620, -3, 0); // Leaving the band resets dwell time.
+    update(&home, 1350, 1, 1, 2650, -3, 0); // Leaving the band resets dwell time.
     assert(!home.settling);
     update(&home, 1400, 1, 1, 2603, -3.5f, 0.01f);
-    update(&home, 1599, 1, 1, 2601, -3.6f, 0.01f);
+    update(&home, 1499, 1, 1, 2601, -3.6f, 0.01f);
     assert(home.state == YAW_HOME_SEEK);
-    update(&home, 1600, 1, 1, 2600, -3.6f, 0.01f);
+    update(&home, 1500, 1, 1, 2600, -3.6f, 0.01f);
     assert(home.state == YAW_HOME_READY);
     near(home.imu_zero_deg, -3.6f);
     near(home.feedback_deg, 0);
@@ -61,7 +61,7 @@ static void test_start_and_finish(void)
     near(home.imu_zero_deg, -3.6f);
 }
 
-static void test_abort_and_timeout(void)
+static void test_abort_and_no_timeout(void)
 {
     GimbalYawHome home = {0};
     update(&home, 0, 1, 1, 3000, 0, 0);
@@ -76,10 +76,24 @@ static void test_abort_and_timeout(void)
     update(&home, 22000, 1, 1, 2900, -1, 0);
     update(&home, 22500, 1, 1, 2900, -1, 0);
     update(&home, 37500, 1, 1, 2900, -1, 0);
-    assert(home.state == YAW_HOME_FAULT);
-    update(&home, 38000, 0, 1, 2600, 0, 0);
-    update(&home, 39000, 1, 1, 2600, 0, 0);
-    assert(home.state == YAW_HOME_FAULT); // Latched, no automatic torque retry.
+    assert(home.state == YAW_HOME_SEEK); // No 15-second timeout shutdown.
+    update(&home, 1000000, 1, 1, 2900, -1, 0);
+    assert(home.state == YAW_HOME_SEEK);
+    update(&home, 1000010, 0, 1, 2600, 0, 0);
+    assert(home.state == YAW_HOME_WAIT); // Emergency stop still works.
+    update(&home, 1000100, 1, 1, 2600, 0, 0);
+    update(&home, 1000600, 1, 1, 2600, 0, 0);
+    update(&home, 1000700, 1, 1, 2600, 0, 0);
+    assert(home.state == YAW_HOME_READY);
+
+    home = (GimbalYawHome){0};
+    update(&home, 0, 1, 0, 0, 0, 0);
+    update(&home, 30000, 1, 0, 0, 0, 0);
+    assert(home.state == YAW_HOME_WAIT);
+    update(&home, 31000, 1, 1, 2600, 0, 0);
+    update(&home, 31500, 1, 1, 2600, 0, 0);
+    update(&home, 31600, 1, 1, 2600, 0, 0);
+    assert(home.state == YAW_HOME_READY); // Motor can power up after the board.
 
     home = (GimbalYawHome){0};
     update(&home, 0, 1, 1, 8192, 0, 0);
@@ -105,15 +119,30 @@ static void test_encoder_wrap_and_direction(void)
 
     // Completion inside tolerance still defines exactly 2600 as zero.
     home = (GimbalYawHome){0};
-    update(&home, 0, 1, 1, 2608, 10, 0);
-    update(&home, 500, 1, 1, 2608, 10, 0);
-    update(&home, 700, 1, 1, 2608, 10, 0);
+    update(&home, 0, 1, 1, 2623, 10, 0.2f);
+    update(&home, 500, 1, 1, 2623, 10, 0.2f);
+    update(&home, 600, 1, 1, 2623, 10, 0.2f);
     assert(home.state == YAW_HOME_READY);
-    float residual = 8 * 360.0f / 8192.0f;
+    float residual = 23 * 360.0f / 8192.0f;
     near(home.feedback_deg, residual);
     near(home.imu_zero_deg, 10 - residual);
     update(&home, 800, 1, 1, 2600, 10 - residual, 0);
     near(home.feedback_deg, 0);
+}
+
+static void test_encoder_tolerance_boundaries(void)
+{
+    const uint16_t positions[] = {2576u, 2577u, 2623u, 2624u};
+    for (unsigned int i = 0; i < sizeof(positions)/sizeof(positions[0]); ++i)
+    {
+        GimbalYawHome home = {0};
+        update(&home, 0, 1, 1, positions[i], 10, 0.2f);
+        update(&home, 500, 1, 1, positions[i], 10, 0.2f);
+        update(&home, 599, 1, 1, positions[i], 10, 0.2f);
+        assert(home.state == YAW_HOME_SEEK);
+        update(&home, 600, 1, 1, positions[i], 10, 0.2f);
+        assert(home.state == ((i == 1u || i == 2u) ? YAW_HOME_READY : YAW_HOME_SEEK));
+    }
 }
 
 static void test_vision_frame(void)
@@ -143,9 +172,10 @@ static void test_vision_frame(void)
 int main(void)
 {
     test_start_and_finish();
-    test_abort_and_timeout();
+    test_abort_and_no_timeout();
     test_encoder_wrap_and_direction();
+    test_encoder_tolerance_boundaries();
     test_vision_frame();
-    puts("yaw home: startup, settling, pause/recovery, timeout, wrap, IMU hold and vision frame passed");
+    puts("yaw home: delayed startup, settling, pause/recovery, no timeout, wrap, IMU hold and vision frame passed");
     return 0;
 }

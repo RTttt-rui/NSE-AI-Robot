@@ -2,7 +2,6 @@
 #include "robot_def.h"
 #include "robot_cmd.h"
 #include "gimbal.h" // 与gimbal共享JScope输出选择，避免视觉/电机波形混发
-#include "gimbal_yaw_home.h"
 // module
 #include "remote_control.h"
 #include "ins_task.h"
@@ -371,12 +370,16 @@ static void RemoteControlSet()
         gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
         gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
     }
+    else if (switch_is_up(rc_data[TEMP].rc.switch_right))
+    {
+        // 右上用于解除急停时也明确选自由模式，不能继续沿用ZERO_FORCE。
+        chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    }
 
     // 云台参数,确定云台控制数据
     // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理
-    // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
-    if (switch_is_down(rc_data[TEMP].rc.switch_left) ||
-        vision_recv_data->mode == VISION_RX_MODE_IDLE)
     { // 2600归中位置统一为0°，不再另取首次手动控制时的IMU角度作为零位。
         float yaw_target = GIMBAL_YAW_ABS_RANGE *
             LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
@@ -418,12 +421,18 @@ static void RemoteControlSet()
  */
 static void MouseKeySet()
 {
+    // 键鼠入口也必须选择闭环模式，不能继承上次急停的零力矩状态。
+    gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
 
     chassis_cmd_send.vx = rc_data[TEMP].key[KEY_PRESS].w * 300 - rc_data[TEMP].key[KEY_PRESS].s * 300; // 系数待测
     chassis_cmd_send.vy = rc_data[TEMP].key[KEY_PRESS].s * 300 - rc_data[TEMP].key[KEY_PRESS].d * 300;
 
-    gimbal_cmd_send.yaw += (float)rc_data[TEMP].mouse.x / 660 * 10; // 系数待测
+    // 只在键鼠入口抑制归中期间的累加，不能在发布前清掉遥控器摇杆目标。
+    if (gimbal_fetch_data.yaw_homed)
+        gimbal_cmd_send.yaw += (float)rc_data[TEMP].mouse.x / 660 * 10; // 系数待测
+    else
+        gimbal_cmd_send.yaw = 0.0f;
     gimbal_cmd_send.pitch += (float)rc_data[TEMP].mouse.y / 660 * 10;
 
     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_Z] % 3) // Z键设置弹速
@@ -562,9 +571,9 @@ void RobotCMDTask()
     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
     if (!gimbal_fetch_data.yaw_homed)
     {
-        // 归中期间固定底盘、禁止发射，清除积累的鼠标/旧视觉目标。
-        // 不覆盖gimbal_mode，ZERO_FORCE急停仍优先，正常使能则交由gimbal归中。
-        gimbal_cmd_send.yaw = 0.0f;
+        // 归中期间固定底盘、禁止发射；保留摇杆yaw目标，便于观察输入。
+        // gimbal应用负责归中时接管电机目标，READY后立即执行请求。
+        // 不覆盖gimbal_mode，ZERO_FORCE急停仍优先。
         gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
         shoot_cmd_send.shoot_mode = SHOOT_OFF;

@@ -17,9 +17,9 @@
 #include "stdint.h"
 
 /* 开发板类型定义,烧录时注意不要弄错对应功能;修改定义后需要重新编译,只能存在一个定义! */
-#define ONE_BOARD // 单板控制整车
+//#define ONE_BOARD // 单板控制整车
 // #define CHASSIS_BOARD //底盘板
-// #define GIMBAL_BOARD  //云台板
+#define GIMBAL_BOARD  //云台板
 
 // #define VISION_USE_UART // 使用原有 USART + DMA 发送视觉数据
 #define VISION_USE_VCP  // 使用 USB CDC 作为视觉通信链路
@@ -29,12 +29,12 @@
 #define GIMBAL_YAW_CENTER_ECD 2600u // yaw 上电归中编码器值，此位置定义为 yaw=0°
 #define YAW_CHASSIS_ALIGN_ECD GIMBAL_YAW_CENTER_ECD // 底盘对齐与云台零位使用同一标定
 #define GIMBAL_YAW_ENCODER_TO_IMU_DIR 1.0f // 编码器递增与IMU yaw递增同向为+1，反向为-1
-#define GIMBAL_YAW_HOME_TOLERANCE_ECD 8.0f // 归中误差容许±8格，约±0.352°
-#define GIMBAL_YAW_HOME_SETTLE_SPEED 0.05f // 归中完成时的最大角速度(rad/s)
+#define GIMBAL_YAW_HOME_TOLERANCE_ECD 23u // 直接判定2600±23格，即2577~2623；约±1度
 #define GIMBAL_YAW_HOME_START_DELAY_MS 500.0f // 有效反馈及使能持续500ms后开始归中
-#define GIMBAL_YAW_HOME_SETTLE_MS 200.0f // 编码器和速度同时达标持续200ms
-#define GIMBAL_YAW_HOME_TIMEOUT_MS 15000.0f // 归中超时停止，重启后重新归中
+#define GIMBAL_YAW_HOME_SETTLE_MS 100.0f // 编码器在2577~2623内持续100ms后放行，无角速度门槛
+#define GIMBAL_YAW_MAX_SPEED_REF 100.0f // 调参参考值；当前正常MaxOut直接在gimbal.c配置，归中后恢复实际初始化值
 #define GIMBAL_YAW_HOME_MAX_SPEED_REF 100.0f // 仅归中期间的位置环输出上限(rad/s尺度)
+#define GIMBAL_CONTROL_DEBUG_LOG 1 // 500ms打印一次归中/模式/使能/目标/驱动命令；确认后可改0
 #define YAW_ECD_GREATER_THAN_4096 (GIMBAL_YAW_CENTER_ECD > 4096u)
 #if GIMBAL_YAW_CENTER_ECD >= 8192u
 #error GIMBAL_YAW_CENTER_ECD_must_be_in_0_to_8191
@@ -254,7 +254,7 @@ typedef struct
     float pitch_vel; // pitch 电机反馈角速度，单位：度/秒
     float yaw_imu_zero; // 编码器2600归中时的原始IMU多圈yaw，供视觉四元数对齐
     uint8_t yaw_homed; // 归中完成且反馈在线时为1，CMD据此放行控制
-    uint8_t yaw_home_state; // 0等待，1归中，2完成，3超时故障
+    uint8_t yaw_home_state; // 0等待，1归中，2完成；已取消超时故障
 } Gimbal_Upload_Data_s;
 
 typedef struct

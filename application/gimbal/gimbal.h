@@ -1,10 +1,137 @@
 #ifndef GIMBAL_H
 #define GIMBAL_H
 
+#include <math.h>
+#include <stdint.h>
+
+/* Yaw上电归中状态。READY后编码器不再更新零位，转为IMU自稳。
+ * 不设置超时故障：电机晚于开发板上电会停留WAIT，有反馈后继续。
+ * 急停/电机离线的停止由gimbal.c处理，不受取消超时的影响。 */
+typedef enum
+{
+    YAW_HOME_WAIT = 0, // 未使能、反馈未就绪，或正在等待反馈稳定
+    YAW_HOME_SEEK,     // 朝编码器2600归中，暂时屏蔽正常摇杆/视觉目标
+    YAW_HOME_READY,    // 归中完成，冻结IMU零位并放行正常控制
+} GimbalYawHomeState;
+
+typedef struct
+{
+    uint16_t center_ecd;          // 机械零位编码器值，当前2600
+    float encoder_to_imu_dir;     // 编码器递增与IMU yaw递增同向为+1，否则-1
+    uint16_t tolerance_ecd;       // 归中完成容差，直接用编码器格数比较，不转角度
+    float start_delay_ms;         // 有效反馈和正常使能持续多久后开始归中
+    float settle_ms;              // 编码器进入容差范围的连续保持时间
+} GimbalYawHomeConfig;
+
+typedef struct
+{
+    GimbalYawHomeState state;
+    float imu_zero_deg;           // 原始IMU中对应编码器2600的角度；READY后冻结
+    float feedback_deg;           // 上报的相对零位角度，不替代电机1kHz原始IMU反馈
+    float wait_since_ms;
+    float settled_since_ms;
+    uint8_t waiting;
+    uint8_t settling;
+} GimbalYawHome;
+
+/* 单圈显示/视觉角差转换；正常电机位置闭环仍保留多圈角度。 */
+static inline float GimbalYawWrapDegrees(float angle)
+{
+    angle = fmodf(angle, 360.0f);
+    if (angle > 180.0f) angle -= 360.0f;
+    if (angle < -180.0f) angle += 360.0f;
+    return angle;
+}
+
+/* 从center指向ecd的最短单圈差值，正确处理8191/0边界。
+ * 正差表示编码器在零位正方向；实际IMU方向另乘encoder_to_imu_dir。 */
+static inline int32_t GimbalYawEncoderDelta(uint16_t ecd, uint16_t center)
+{
+    int32_t delta = (int32_t)ecd - (int32_t)center;
+    if (delta > 4096) delta -= 8192;
+    if (delta < -4096) delta += 8192;
+    return delta;
+}
+
+/* 只更新状态和坐标，不直接启停电机，便于主机回归测试。
+ * SEEK时imu_zero跟随编码器误差，用原有IMU串级环完成机械归中。
+ * READY后必须先返回，禁止再次用编码器改写imu_zero，否则底盘转动时
+ * 目标会跟着IMU一起变，造成“没有自稳”。 */
+static inline void GimbalYawHomeUpdate(GimbalYawHome *home,
+                                       const GimbalYawHomeConfig *config,
+                                       float now_ms, uint8_t active,
+                                       uint8_t feedback_valid, uint16_t ecd,
+                                       float imu_yaw_deg, float gyro_rad_s)
+{
+    if (home->state == YAW_HOME_READY)
+    {
+        home->feedback_deg = imu_yaw_deg - home->imu_zero_deg;
+        return;
+    }
+
+    if (!active || !feedback_valid || ecd >= 8192u ||
+        !isfinite(imu_yaw_deg) || !isfinite(gyro_rad_s))
+    {
+        home->state = YAW_HOME_WAIT;
+        home->waiting = home->settling = 0u;
+        return;
+    }
+
+    int32_t delta = GimbalYawEncoderDelta(ecd, config->center_ecd);
+    // 仅为原有deg制PID/IMU坐标生成偏置；下方完成判据直接比较整数编码器。
+    home->feedback_deg = (float)delta * (360.0f / 8192.0f) * config->encoder_to_imu_dir;
+    home->imu_zero_deg = imu_yaw_deg - home->feedback_deg;
+
+    if (home->state == YAW_HOME_WAIT)
+    {
+        if (!home->waiting)
+        {
+            home->waiting = 1u;
+            home->wait_since_ms = now_ms;
+        }
+        if (now_ms - home->wait_since_ms < config->start_delay_ms)
+            return;
+        home->state = YAW_HOME_SEEK;
+    }
+
+    if (delta >= -(int32_t)config->tolerance_ecd &&
+        delta <= (int32_t)config->tolerance_ecd)
+    {
+        if (!home->settling)
+        {
+            home->settling = 1u;
+            home->settled_since_ms = now_ms;
+        }
+        if (now_ms - home->settled_since_ms >= config->settle_ms)
+        {
+            /* 保留残余编码器误差补偿：零位仍严格对应2600，
+             * 不能把容差内当前任意一格直接重新定义为0度。 */
+            home->state = YAW_HOME_READY;
+        }
+    }
+    else
+        home->settling = 0u;
+
+    // 按要求取消超时停止。未达标继续归中，急停/离线仍会由调用方停止电机。
+}
+
+/* 世界系yaw零点平移：q_centered = Rz(-zero) * q_raw。
+ * 支持原地运算，保持pitch/roll和四元数模长；机体系gyro不用旋转。 */
+static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
+{
+    float half = GimbalYawWrapDegrees(zero_deg) * (0.017453292519943295f * 0.5f);
+    float c = cosf(half), s = sinf(half);
+    float w = q[0], x = q[1], y = q[2], z = q[3];
+    q[0] = c * w + s * z;
+    q[1] = c * x + s * y;
+    q[2] = c * y - s * x;
+    q[3] = c * z - s * w;
+}
+
 /* JScope只有一组四通道：一次选择一个轴，不可同时调用两个发送函数。
  * 0=关闭电机PID波形(恢复CMD原视觉波形)，1=pitch，2=yaw。
  * 修改后重新编译；两个轴均输出：位置目标deg、位置反馈deg、
- * 速度目标rad/s、速度反馈rad/s。默认调试pitch。 */
+ * 速度目标rad/s、速度反馈rad/s。当前选择yaw。 */
 #define GIMBAL_JSCOPE_OFF   0
 #define GIMBAL_JSCOPE_PITCH 1
 #define GIMBAL_JSCOPE_YAW   2
