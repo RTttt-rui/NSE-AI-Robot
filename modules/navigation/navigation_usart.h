@@ -18,6 +18,9 @@
 #define NAVIGATION_RX_BUFFER_SIZE 64u
 #define NAVIGATION_OFFLINE_RELOAD_COUNT 10u
 
+#define NAVIGATION_REFEREE_FRAME_SIZE 26u
+#define NAVIGATION_REFEREE_FRAME_HEADER 0xFFu
+
 // ROS协议速度范围,单位 m/s
 #define NAVIGATION_SPEED_MIN_MPS (-2.5f)
 #define NAVIGATION_SPEED_MAX_MPS 2.5f
@@ -50,6 +53,19 @@ typedef struct
     uint32_t frame_count;
     uint32_t error_count;
 } Navigation_Ctrl_s;
+
+typedef struct
+{
+    uint8_t is_recover;
+    uint8_t self_status;
+    uint8_t zone_status;
+    uint8_t is_defence;
+    float hp;
+} Navigation_Referee_Status_s;
+
+/** Encode the fixed 26-byte ROS referee status frame. Returns 0 for invalid HP. */
+uint8_t NavigationEncodeRefereeFrame(const Navigation_Referee_Status_s *status,
+                                     uint8_t frame[NAVIGATION_REFEREE_FRAME_SIZE]);
 
 /**
  * @brief 初始化导航USART接收模块

@@ -4,6 +4,7 @@
 // module
 #include "remote_control.h"
 #include "navigation_usart.h"
+#include "rm_referee.h"
 #include "ins_task.h"
 #include "master_process.h"
 #include "message_center.h"
@@ -96,7 +97,10 @@ void RobotCMDInit()
     //bmi088_test = BMI088Register(&bmi088_config);
     rc_data = RemoteControlInit(&huart3);   // 修改为对应串口,注意如果是自研板dbus协议串口需选用添加了反相器的那个
     navigation_data = NavigationUSARTInit(&huart6); // USART6接收ROS导航速度指令
-    vision_recv_data = VisionInit(&huart1); // 视觉通信串口
+#if defined(NAVIGATION_USE_USART6)
+    (void)RefereeInit(&huart1); // USART1接收裁判系统数据，供导航链路回传
+#endif
+    vision_recv_data = VisionInit(&huart1); // 当前 VISION_USE_VCP 配置下仅初始化 USB 视觉，参数被忽略
 
     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
     gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));

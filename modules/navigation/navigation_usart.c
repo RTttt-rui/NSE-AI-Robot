@@ -3,6 +3,11 @@
 #include "daemon.h"
 #include "bsp_log.h"
 #include "string.h"
+#include "rm_referee.h"
+#include "cmsis_os.h"
+#include <float.h>
+
+_Static_assert(sizeof(float) == 4, "referee protocol requires float32");
 
 static Navigation_Ctrl_s navigation_ctrl[2];
 static uint8_t navigation_init_flag = 0;
@@ -14,6 +19,43 @@ static uint8_t navigation_parse_buf[NAVIGATION_FRAME_SIZE];
 static uint8_t navigation_parse_idx = 0;
 static uint32_t navigation_frame_count = 0;
 static uint32_t navigation_error_count = 0;
+
+static void NavigationRefereeTxTask(void const *argument)
+{
+    Navigation_Referee_Status_s status;
+    uint8_t frame[NAVIGATION_REFEREE_FRAME_SIZE];
+    (void)argument;
+
+    for (;;)
+    {
+        if (RefereeGetNavigationStatus(&status) && NavigationEncodeRefereeFrame(&status, frame))
+            (void)HAL_UART_Transmit(navigation_usart_instance->usart_handle,
+                                    frame, NAVIGATION_REFEREE_FRAME_SIZE, 10);
+        osDelay(100); // 10 Hz; transmit from task context, never from the referee RX interrupt
+    }
+}
+
+uint8_t NavigationEncodeRefereeFrame(const Navigation_Referee_Status_s *status,
+                                     uint8_t frame[NAVIGATION_REFEREE_FRAME_SIZE])
+{
+    uint32_t hp_bits;
+
+    if (status == NULL || frame == NULL || !(status->hp >= 0.0f && status->hp <= FLT_MAX))
+        return 0;
+
+    memset(frame, 0, NAVIGATION_REFEREE_FRAME_SIZE);
+    frame[0] = NAVIGATION_REFEREE_FRAME_HEADER;
+    frame[14] = status->is_recover != 0;
+    frame[15] = status->self_status != 0;
+    frame[16] = status->zone_status;
+    frame[17] = status->is_defence != 0;
+    memcpy(&hp_bits, &status->hp, sizeof(hp_bits));
+    frame[18] = (uint8_t)hp_bits;
+    frame[19] = (uint8_t)(hp_bits >> 8);
+    frame[20] = (uint8_t)(hp_bits >> 16);
+    frame[21] = (uint8_t)(hp_bits >> 24);
+    return 1;
+}
 
 
 /**
@@ -273,6 +315,9 @@ Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_hand
         .owner_id = NULL,
     };
     navigation_daemon_instance = DaemonRegister(&daemon_conf);
+
+    osThreadDef(nav_referee_tx, NavigationRefereeTxTask, osPriorityBelowNormal, 0, 256);
+    (void)osThreadCreate(osThread(nav_referee_tx), NULL);
 
     navigation_init_flag = 1;
     return navigation_ctrl;
