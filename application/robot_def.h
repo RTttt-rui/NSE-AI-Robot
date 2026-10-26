@@ -27,7 +27,7 @@
 // LK YAW 固定机械零位和随动上电保护。
 // 按厂家示例和V2.36的16 bit反馈处理；固定零位23200来自本车机械标定，
 // 不是LK协议规定的通用值。只有反馈连续稳定且从零位附近启动，才允许底盘随动。
-#define YAW_CHASSIS_ALIGN_ECD 23200U
+#define YAW_CHASSIS_ALIGN_ECD 13100U
 #define YAW_ENCODER_COUNTS_PER_REV 65536L
 #define YAW_ENCODER_HALF_RANGE 32768L
 #define YAW_ENCODER_DEG_PER_COUNT (360.0f / (float)YAW_ENCODER_COUNTS_PER_REV)
