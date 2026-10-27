@@ -84,7 +84,7 @@ typedef struct
 /**
  * @brief 裁判系统通信初始化,该函数会初始化裁判系统串口,开启中断
  *
- * @param referee_usart_handle 裁判系统串口handle；导航模式使用USART1
+ * @param referee_usart_handle 裁判系统串口handle；导航模式使用USART6
  * @return referee_info_t* 返回裁判系统反馈的数据,包括热量/血量/状态等
  */
 referee_info_t *RefereeInit(UART_HandleTypeDef *referee_usart_handle);

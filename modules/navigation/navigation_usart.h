@@ -70,7 +70,7 @@ uint8_t NavigationEncodeRefereeFrame(const Navigation_Referee_Status_s *status,
 /**
  * @brief 初始化导航USART接收模块
  *
- * @attention C板当前使用USART6接收ROS导航数据,115200-8N1
+ * @attention C板当前使用USART1收发ROS导航数据和裁判状态,115200-8N1
  */
 Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_handle);
 

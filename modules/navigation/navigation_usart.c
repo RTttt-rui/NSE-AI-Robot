@@ -293,7 +293,7 @@ static void NavigationLostCallback(void *id)
 /**
  * @brief 初始化导航USART模块并注册daemon
  *
- * @param navigation_usart_handle 导航通信使用的USART句柄, 当前为USART6
+ * @param navigation_usart_handle 导航通信使用的USART句柄, 当前为USART1
  * @return Navigation_Ctrl_s* 导航数据双缓冲指针
  */
 Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_handle)

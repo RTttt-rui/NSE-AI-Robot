@@ -19,9 +19,9 @@
 // #define VISION_USE_UART  // 视觉数据通过普通硬件串口传输
 
 // 导航通信接口选择。
-// 启用 NAVIGATION_USE_USART6 后，USART6 用于接收 ROS 导航速度指令，
-// 原本挂在 USART6 上的裁判系统/UI 不再初始化，底盘功率上限改用下面的默认值。
-#define NAVIGATION_USE_USART6  // USART6用于接收ROS导航速度指令,启用后不再使用USART6裁判系统/UI
+// NAVIGATION_USE_USART6 沿用旧名称作为导航模式开关：USART1连接ROS雷达/导航，USART6连接裁判系统。
+// 底盘不会再次注册USART6或启动UI任务；功率上限暂用下面的默认值。
+#define NAVIGATION_USE_USART6  // 导航模式：USART1导航，USART6裁判系统
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
 // LK YAW 固定机械零位和随动上电保护。

@@ -96,9 +96,9 @@ void RobotCMDInit()
     // };
     //bmi088_test = BMI088Register(&bmi088_config);
     rc_data = RemoteControlInit(&huart3);   // 修改为对应串口,注意如果是自研板dbus协议串口需选用添加了反相器的那个
-    navigation_data = NavigationUSARTInit(&huart6); // USART6接收ROS导航速度指令
-#if defined(NAVIGATION_USE_USART6)
-    (void)RefereeInit(&huart1); // USART1接收裁判系统数据，供导航链路回传
+    navigation_data = NavigationUSARTInit(&huart1); // USART1接收ROS雷达/导航速度指令并回传裁判状态
+#if defined(NAVIGATION_USE_USART6) // 沿用原导航模式开关；USART6现用于裁判系统
+    (void)RefereeInit(&huart6); // USART6接收裁判系统数据，供导航链路回传
 #endif
     vision_recv_data = VisionInit(&huart1); // 当前 VISION_USE_VCP 配置下仅初始化 USB 视觉，参数被忽略
 

@@ -50,7 +50,7 @@ static PIDInstance buffer_PID;             // 用于底盘的缓冲能量PID
 static referee_info_t *referee_data;       // 用于获取裁判系统的数据
 static Referee_Interactive_info_t ui_data; // UI数据，将底盘中的数据传入此结构体的对应变量中，UI会自动检测是否变化，对应显示UI
 #if defined(NAVIGATION_USE_USART6)
-static referee_info_t navigation_default_referee_data; // 导航占用USART6时使用默认功率限制
+static referee_info_t navigation_default_referee_data; // 导航模式下使用默认功率限制
 #endif
 float chassis_wz_for_gimbal = 0;            // 底盘当前实际角速度(°/s), 由offset_angle微分得到, 供云台yaw前馈
 
