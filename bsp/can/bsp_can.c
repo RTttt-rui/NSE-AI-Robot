@@ -77,7 +77,10 @@ CANInstance *CANRegister(CAN_Init_Config_s *config)
         if (can_instance[i]->rx_id == config->rx_id && can_instance[i]->can_handle == config->can_handle)
         {
             while (1)
-                LOGERROR("[}bsp_can] CAN id crash ,tx [%d] or rx [%d] already registered", &config->tx_id, &config->rx_id);
+                LOGERROR("[bsp_can] CAN%u rx [0x%03X] already registered, new tx [0x%03X], existing tx [0x%03X]",
+                         (unsigned int)(config->can_handle == &hcan1 ? 1u : 2u),
+                         (unsigned int)config->rx_id, (unsigned int)config->tx_id,
+                         (unsigned int)can_instance[i]->tx_id);
         }
     }
     
