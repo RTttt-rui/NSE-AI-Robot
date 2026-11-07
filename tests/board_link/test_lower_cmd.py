@@ -70,6 +70,10 @@ static Gimbal_Upload_Data_s gimbal_fetch_data;
 static int chassis_fetch_data;
 static void *chassis_feed_sub=(void *)1, *gimbal_feed_sub=(void *)2;
 static void *chassis_cmd_pub=(void *)3, *gimbal_cmd_pub=(void *)4;
+static int hcan1;
+// 原测试固定返回1，现增加可注入CAN1故障。
+static int lower_bus_ready=1;
+static int CANBusReady(void *handle){(void)handle;return lower_bus_ready;}
 static BPLowerArm arm;
 static BPUpperArm upper_arm;
 static BPUpper peer={.boot=22};
@@ -166,6 +170,13 @@ int main(void) {
     assert(arm.phase==2);
     link_online=0;step();assert(arm.phase==0 && gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
     link_online=1;run(300);assert(arm.phase==0);
+    receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
+    assert(arm.phase==2 && upper_arm.enabled);
+    // CAN1 failure revokes both-board authorization; recovery requires deliberate rearm.
+    lower_bus_ready=0;step();
+    assert((sent.flags&BP_LOWER_FAULT) && arm.phase==0 && !upper_arm.enabled);
+    assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+    lower_bus_ready=1;run(300);assert(arm.phase==0);
     receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
     assert(arm.phase==2 && upper_arm.enabled);
     puts("PASS: production lower CMD right-switch mapping, left-up stop/rearm, positive dial and loss gates");

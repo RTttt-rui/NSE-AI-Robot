@@ -1,4 +1,9 @@
 #include "runtime_support.h"
+#include "stability_control.h"
+NSEHomeTiming yaw_home_timing;
+/* 世界角速度(rad/s)、相对速度(rad/s)、世界角误差(deg)及最终限幅观察量。 */
+float yaw_world_speed_rad_s,yaw_relative_speed_rad_s,yaw_world_error_deg;
+uint8_t yaw_output_saturated;
 #include "gimbal.h"
 #include "robot_def.h"
 #include "dji_motor.h"
@@ -66,10 +71,10 @@ static uint8_t yaw_was_online;
 static uint8_t yaw_feedback_sample_seen;
 static uint16_t yaw_last_feedback_ecd;
 static uint32_t yaw_last_feedback_sequence;
-static float yaw_feedback_stable_since_ms;
+static uint32_t yaw_feedback_stable_since_ms;
 static YawHomeState_e yaw_home_state;
 static float yaw_home_target_angle;
-static float yaw_home_start_time_ms;
+static uint32_t yaw_home_start_time_ms;
 static uint16_t yaw_home_last_ecd;
 static int32_t yaw_home_travel_counts;
 static uint8_t yaw_last_encoder_follow_mode;
@@ -119,7 +124,7 @@ static int32_t GimbalAbsCount(int32_t value)
 }
 
 /* 掉线或异常跳变后重新执行完整稳定等待，期间云台和底盘都不允许输出。 */
-static void GimbalResetFeedbackGate(float now_ms)
+static void GimbalResetFeedbackGate(uint32_t now_ms)
 {
     yaw_feedback_sample_seen = 0U;
     yaw_feedback_stable = 0U;
@@ -364,7 +369,7 @@ void GimbalTask()
      * LK连续在线500ms且相邻反馈无大跳变后才允许回零或控制。
      * 掉线、异常跳变会撤销使能，并在反馈重新稳定后重新回到YAW_CHASSIS_ALIGN_ECD。
      */
-    float now_ms = DWT_GetTimeline_ms();
+    uint32_t now_ms = HAL_GetTick();
     uint8_t yaw_online = LKMotorIsOnline(yaw_motor);
     if (!yaw_online)
     {
@@ -677,6 +682,18 @@ void GimbalTask()
         break;
     }
 #endif
+
+    /* 下板没有独立的“容差内持续稳定”状态：首次进入容差即DONE，
+     * settling_ms通常为0，如实记录，不为缩短回中时间伪造稳定阶段。 */
+    uint8_t home_phase=yaw_home_state==YAW_HOME_PENDING?0u:
+        (yaw_home_state==YAW_HOME_ACTIVE?1u:(yaw_home_state==YAW_HOME_DONE?3u:4u));
+    NSEHomeTimingUpdate(&yaw_home_timing,now_ms,home_phase);
+    yaw_world_speed_rad_s=gimba_IMU_data->Gyro[2];
+    yaw_relative_speed_rad_s=yaw_motor->measure.speed_rads;
+    yaw_world_error_deg=yaw_applied_ref-yaw_imu_control_angle;
+    yaw_output_saturated=yaw_motor->stop_flag!=MOTOR_STOP &&
+        isfinite(yaw_motor->output_current_unlimited) && yaw_motor->output_limit>0 &&
+        fabsf(yaw_motor->output_current_unlimited)>=yaw_motor->output_limit;
 
     // 设置反馈数据,主要是imu和yaw的ecd
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;

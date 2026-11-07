@@ -1,4 +1,5 @@
 #include "runtime_support.h"
+#include "bsp_can.h"
 /* 下板CMD是整车输入/授权拥有者；本地消息中心只连接底盘和LK。
  * 板间通信单独交给BoardLink，禁止继续发送旧Chassis_Ctrl_Cmd_s内存。 */
 #include "robot_def.h"
@@ -229,8 +230,10 @@ void RobotCMDTask(void)
 #else
     int stop = rc_ok && out.switch_left == RC_SW_UP;
 #endif
+    int lower_bus_ok=CANBusReady(&hcan1);
+    if(!lower_bus_ok)out.flags|=BP_LOWER_FAULT;
     /* 裁判供电许可按用户要求仅保存在out.output_flags，不参与启停。 */
-    BPLowerArmStep(&arm, &peer, link, rc_ok, stop, BPRemoteNeutral(&out), now);
+    BPLowerArmStep(&arm, &peer, link, rc_ok && lower_bus_ok, stop, BPRemoteNeutral(&out), now);
     if (stop)
         out.flags |= BP_ESTOP;
     if (link)

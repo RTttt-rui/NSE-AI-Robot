@@ -77,6 +77,7 @@ static DJIMotorInstance yaw_storage, pitch_storage, *yaw_motor=&yaw_storage, *pi
 static GimbalYawHome yaw_home;
 static Cmd gimbal_cmd_recv, gimbal_cmd_send;
 static NSEPositionTrajectory pitch_trajectory;
+static NSEHomeTiming yaw_home_timing;
 static float yaw_normal_max_out=1000.0f;
 static float yaw_angle_feed, yaw_speed_feedforward, pitch_angle_feed, pitch_speed_feed;
 static float now;
@@ -84,7 +85,8 @@ static int online=1;
 static void *gimbal_sub=(void *)1, *gimbal_pub=(void *)2;
 static void *gimbal_feed_sub=(void *)3;
 static void *gimbal_cmd_pub=(void *)5, *shoot_cmd_pub=(void *)6;
-static float DWT_GetTimeline_ms(void) { return now; }
+// 旧浮点时钟替身停用，归中使用HAL整数tick：
+// static float DWT_GetTimeline_ms(void) { return now; }
 static void INS_GetSnapshot(float q[4], void *gyro) { (void)gyro; q[0]=1; q[1]=q[2]=q[3]=0; }
 static int DaemonIsOnline(int daemon) { (void)daemon; return online; }
 static void DJIMotorStop(DJIMotorInstance *motor) { motor->stop_flag=MOTOR_STOP; }
@@ -149,6 +151,17 @@ typedef int Enemy_Color_e;
 
 tests = r'''
 int main(void) {
+    // 真实归中函数跨HAL tick回绕，等待/稳定确认不受浮点绝对时间精度影响。
+    GimbalYawHome wrap_home={0};
+    GimbalYawHomeConfig wrap_cfg=yaw_home_config;
+    wrap_cfg.start_delay_ms=20;wrap_cfg.settle_ms=10;
+    GimbalYawHomeUpdate(&wrap_home,&wrap_cfg,UINT32_MAX-9u,1,1,wrap_cfg.center_ecd,0,0);
+    assert(wrap_home.state==YAW_HOME_WAIT);
+    GimbalYawHomeUpdate(&wrap_home,&wrap_cfg,10,1,1,wrap_cfg.center_ecd,0,0);
+    assert(wrap_home.state==YAW_HOME_SEEK);
+    GimbalYawHomeUpdate(&wrap_home,&wrap_cfg,20,1,1,wrap_cfg.center_ecd,0,0);
+    assert(wrap_home.state==YAW_HOME_READY);
+
     // Receiver polarity is corrected only in the manual target mapping.
     const int channels[]={-660, -330, 0, 330, 660};
     const float yaw_targets[]={60, 30, 0, -30, -60}, pitch_targets[]={-30, -15, 0, 15, 30};

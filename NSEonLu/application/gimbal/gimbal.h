@@ -30,8 +30,8 @@ typedef struct
     GimbalYawHomeState state;
     float imu_zero_deg;           // 原始IMU中对应编码器2600的角度；READY后冻结
     float feedback_deg;           // 上报的相对零位角度，不替代电机1kHz原始IMU反馈
-    float wait_since_ms;
-    float settled_since_ms;
+    uint32_t wait_since_ms;
+    uint32_t settled_since_ms;
     uint8_t waiting;
     uint8_t settling;
 } GimbalYawHome;
@@ -61,7 +61,7 @@ static inline int32_t GimbalYawEncoderDelta(uint16_t ecd, uint16_t center)
  * 目标会跟着IMU一起变，造成“没有自稳”。 */
 static inline void GimbalYawHomeUpdate(GimbalYawHome *home,
                                        const GimbalYawHomeConfig *config,
-                                       float now_ms, uint8_t active,
+                                       uint32_t now_ms, uint8_t active,
                                        uint8_t feedback_valid, uint16_t ecd,
                                        float imu_yaw_deg, float gyro_rad_s)
 {

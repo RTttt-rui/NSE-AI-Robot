@@ -220,6 +220,13 @@ void DJIMotorChangeFeed(DJIMotorInstance *motor, Closeloop_Type_e loop, Feedback
 
 void DJIMotorStop(DJIMotorInstance *motor)
 {
+    if(motor->stop_flag!=MOTOR_STOP){
+        PIDInstance *loops[3]={&motor->motor_controller.angle_PID,&motor->motor_controller.speed_PID,&motor->motor_controller.current_PID};
+        for(unsigned i=0;i<3;i++){
+            PID_Init_Config_s cfg;memcpy(&cfg,loops[i],sizeof(cfg));PIDInit(loops[i],&cfg);
+        }
+    }
+    motor->output_current=0;
     motor->stop_flag = MOTOR_STOP;
 }
 
@@ -258,6 +265,9 @@ void DJIMotorControl()
         motor_setting = &motor->motor_settings;
         motor_controller = &motor->motor_controller;
         measure = &motor->measure;
+        if(motor->stop_flag==MOTOR_STOP || !motor->feed_cnt || !DaemonIsOnline(motor->daemon)){
+            motor->output_current=0;motor->runtime.target_current=0;continue;
+        }
         pid_ref = motor_controller->pid_ref;
         if (motor_setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
             pid_ref *= -1;
@@ -329,6 +339,10 @@ void DJIMotorTransmit()
         if (motor->stop_flag == MOTOR_STOP)
             motor->output_current = 0;
 
+        /* 功率管理之后仍检查最终值，非法值不得进入有符号整数转换。 */
+        if(!isfinite(motor->output_current))motor->output_current=0;
+        float limit=motor->motor_type==GM6020?30000.0f:16384.0f;
+        motor->output_current=fmaxf(-limit,fminf(limit,motor->output_current));
         set = (int16_t)motor->output_current;
 
         group = motor->sender_group;

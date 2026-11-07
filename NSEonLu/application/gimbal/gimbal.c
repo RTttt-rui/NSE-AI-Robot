@@ -3,6 +3,7 @@
 #include "stability_control.h"
 extern NSEHealthSnapshot nse_health;
 NSEPositionTrajectory pitch_trajectory;
+NSEHomeTiming yaw_home_timing;
 NSELinkageTable pitch_linkage_table;
 uint8_t pitch_linkage_valid;
 static float pitch_linkage_hold_command;
@@ -351,9 +352,12 @@ static uint8_t GimbalUpdateYawHome(void)
         gimbal_cmd_recv.gimbal_mode == GIMBAL_FREE_MODE ||
         gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE;
     GimbalYawHomeState previous = yaw_home.state;
-    GimbalYawHomeUpdate(&yaw_home, &yaw_home_config, DWT_GetTimeline_ms(), active, valid,
+    GimbalYawHomeUpdate(&yaw_home, &yaw_home_config, HAL_GetTick(), active, valid,
                         yaw_motor->measure.ecd, gimba_IMU_data->YawTotalAngle,
                         gimba_IMU_data->Gyro[2]);
+    uint8_t home_phase=yaw_home.state==YAW_HOME_WAIT?0u:
+        (yaw_home.state==YAW_HOME_READY?3u:(yaw_home.settling?2u:1u));
+    NSEHomeTimingUpdate(&yaw_home_timing,HAL_GetTick(),home_phase);
     yaw_angle_feed = yaw_home.feedback_deg;
     gimbal_feedback_data.yaw_homed = yaw_home.state == YAW_HOME_READY && valid;
     gimbal_feedback_data.yaw_home_state = (uint8_t)yaw_home.state;
@@ -481,7 +485,7 @@ void GimbalTask()
 
 uint8_t GimbalFeedbackOnline(void)
 {
-    return INS_IsValid()&&yaw_motor&&pitch_motor&&yaw_motor->feed_cnt&&pitch_motor->feed_cnt&&
+    return CANBusReady(&hcan1)&&INS_IsValid()&&yaw_motor&&pitch_motor&&yaw_motor->feed_cnt&&pitch_motor->feed_cnt&&
         DaemonIsOnline(yaw_motor->daemon)&&DaemonIsOnline(pitch_motor->daemon);
 }
 
