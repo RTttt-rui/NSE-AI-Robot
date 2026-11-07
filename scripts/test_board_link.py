@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMON = ROOT / "common/board_link"
 TESTS = ROOT / "tests/board_link"
 with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
-    for test in ("protocol", "transport"):
+    for test in ("protocol", "transport", "stability"):
         output = Path(directory) / (test + ".exe")
         sources = [str(TESTS / ("test_" + test + ".c")), str(COMMON / "board_protocol.c")]
         if test == "transport":
@@ -24,3 +24,31 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # for name in ("referee", "shoot"):
 for name in ("referee", "shoot", "lower_cmd"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
+
+# 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。
+# 旧版 | """Run production wire/session/transport tests with host GCC; never connect hardware."""
+# 旧版 | from pathlib import Path
+# 旧版 | import subprocess
+# 旧版 | import tempfile
+# 旧版 |
+# 旧版 | ROOT = Path(__file__).resolve().parents[1]
+# 旧版 | COMMON = ROOT / "common/board_link"
+# 旧版 | TESTS = ROOT / "tests/board_link"
+# 旧版 | with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
+# 旧版 |     for test in ("protocol", "transport"):
+# 旧版 |         output = Path(directory) / (test + ".exe")
+# 旧版 |         sources = [str(TESTS / ("test_" + test + ".c")), str(COMMON / "board_protocol.c")]
+# 旧版 |         if test == "transport":
+# 旧版 |             sources.append(str(COMMON / "board_link.c"))
+# 旧版 |         subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+# 旧版 |                         "-I" + str(COMMON), "-I" + str(TESTS / "mocks"),
+# 旧版 |                         *sources, "-o", str(output)], check=True)
+# 旧版 |         subprocess.run([str(output)], check=True)
+# 旧版 |         if test == "transport":
+# 旧版 |             subprocess.run([str(output), "lower"], check=True)
+# 旧版 |             subprocess.run([str(output), "lower", "rng-fail"], check=True)
+# 旧版 |
+# 旧版 | # 旧入口（5fc842d）：仅运行referee、shoot。新增lower_cmd覆盖真实下板模式与反复停止恢复。
+# 旧版 | # for name in ("referee", "shoot"):
+# 旧版 | for name in ("referee", "shoot", "lower_cmd"):
+# 旧版 |     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)

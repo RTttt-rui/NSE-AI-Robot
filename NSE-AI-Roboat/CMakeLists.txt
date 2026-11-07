@@ -11,13 +11,13 @@ set(CMAKE_ASM_COMPILER arm-none-eabi-gcc)
 set(CMAKE_CXX_COMPILER arm-none-eabi-g++)
 set(CMAKE_OBJCOPY arm-none-eabi-objcopy)
 set(CMAKE_OBJDUMP arm-none-eabi-objdump)
-set(SIZE arm-none-eabi-size) 
+set(SIZE arm-none-eabi-size)
 set(CMAKE_AR arm-none-eabi-ar)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
 include_directories("${CMAKE_CURRENT_LIST_DIR}/../common/board_link")
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON) 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # 指定工程名称和语言类型
 project(basic_framework C CXX ASM)
@@ -33,7 +33,7 @@ link_directories(${CMAKE_SOURCE_DIR}/Middlewares/ST/ARM/DSP/Lib)
 
 # Generic compiler settings for optimization and basic link lib
 add_compile_options(-pipe ${MCU_FLAGS} -Wall -Werror -fmessage-length=0 # basic options
-                    -ffunction-sections -fdata-sections -fno-common # optimize options 
+                    -ffunction-sections -fdata-sections -fno-common # optimize options
                     )
 add_link_options(-pipe ${MCU_FLAGS} -T${LINKER_SCRIPT} -Wl,--no-warn-rwx-segments # close RWX warning
                  -lm -lc -lnosys # lib options
@@ -44,9 +44,9 @@ add_link_options(-pipe ${MCU_FLAGS} -T${LINKER_SCRIPT} -Wl,--no-warn-rwx-segment
 # add_compile_definitions() works for compile stage
 # while add_definitions() works for both compile and link stage
 add_definitions(
-    -DUSE_HAL_DRIVER 
-    -DSTM32F407xx 
-    -DARM_MATH_CM4 
+    -DUSE_HAL_DRIVER
+    -DSTM32F407xx
+    -DARM_MATH_CM4
     ) # need -D<macro> to define macro
 
 # add inc
@@ -84,7 +84,8 @@ file(GLOB_RECURSE SOURCES
 # 共用CAN2协议/传输仅维护一份；两板明确引用同一源文件。
 list(APPEND SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../common/board_link/board_protocol.c"
-    "${CMAKE_CURRENT_LIST_DIR}/../common/board_link/board_link.c")
+    "${CMAKE_CURRENT_LIST_DIR}/../common/board_link/board_link.c"
+    "${CMAKE_CURRENT_LIST_DIR}/../common/board_link/runtime_support.c")
 list(APPEND SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/modules/powercontrol/power_manager.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/modules/powercontrol/power_manager_api.cpp")
