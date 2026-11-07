@@ -1,0 +1,14 @@
+{
+  "folders": [
+    { "name": "repository", "path": "." },
+    { "name": "chassis", "path": "NSE-AI-Roboat" },
+    { "name": "gimbal", "path": "NSEonLu" }
+  ],
+  "settings": {
+    "cmake.configureOnOpen": false,
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.venv": true
+    }
+  }
+}

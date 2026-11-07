@@ -1,0 +1,53 @@
+# Build outputs (both firmware projects and host tools)
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+*.o
+*.obj
+*.d
+*.elf
+*.hex
+*.bin
+*.map
+*.su
+*.exe
+*.dll
+*.pdb
+*.cache
+
+# Keep supplied DSP/static libraries (*.a); they are build inputs.
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# .NET outputs
+**/nav_serial_sender/.dotnet/
+**/nav_serial_sender/bin/
+**/nav_serial_sender/obj/
+**/nav_serial_sender/dist/
+
+# Machine-local IDE/debug state; shared .vscode configuration stays versioned.
+.idea/
+*.jdebug*
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+.vscode/.cortex-debug.peripherals.state.json
+.vscode/.cortex-debug.registers.state.json
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
