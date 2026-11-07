@@ -1,5 +1,0 @@
-D:\Users\Download\basic_framework-master\basic_framework-master1\tools\nav_serial_sender\dist\NavSerialSender.exe
-D:\Users\Download\basic_framework-master\basic_framework-master1\tools\nav_serial_sender\dist\NavSerialSender.dll
-D:\Users\Download\basic_framework-master\basic_framework-master1\tools\nav_serial_sender\dist\NavSerialSender.deps.json
-D:\Users\Download\basic_framework-master\basic_framework-master1\tools\nav_serial_sender\dist\NavSerialSender.runtimeconfig.json
-D:\Users\Download\basic_framework-master\basic_framework-master1\tools\nav_serial_sender\dist\NavSerialSender.pdb
