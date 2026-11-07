@@ -239,6 +239,17 @@ int main(void) {
     near(yaw_home.imu_zero_deg, zero);
     test_focus=0;rc_data[TEMP].rc.rocker_l_=110;
     now+=5;RobotCMDTask();near(gimbal_cmd_send.yaw,0); // 默认大Yaw焦点，上板不能再同杆转小Yaw。
+    // 小Yaw保持中心不能吞掉Pitch：用真实CMD/Gimbal任务测试归中后的左纵通道链路。
+    rc_data[TEMP].rc.switch_left=RC_SW_DOWN;
+    for(unsigned int i=0;i<5;i++) {
+        rc_data[TEMP].rc.rocker_l1=channels[i];
+        now+=5;RobotCMDTask();GimbalTask();
+        near(gimbal_cmd_send.pitch,pitch_targets[i]);
+        near(pitch_motor->motor_controller.pid_ref,pitch_targets[i]);
+        assert(pitch_motor->stop_flag==MOTOR_ENALBED);
+        near(gimbal_cmd_send.yaw,0);
+    }
+    rc_data[TEMP].rc.rocker_l1=0;
     test_age=100;now+=5;RobotCMDTask();assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
     assert(shoot_cmd_send.shoot_mode==SHOOT_OFF); // CAN仍在线但遥控源过期，必须停机。
     test_link=0;now+=5;RobotCMDTask();assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);

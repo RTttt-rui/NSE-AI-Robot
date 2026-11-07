@@ -20,5 +20,7 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
             subprocess.run([str(output), "lower"], check=True)
             subprocess.run([str(output), "lower", "rng-fail"], check=True)
 
-for name in ("referee", "shoot"):
+# 旧入口（5fc842d）：仅运行referee、shoot。新增lower_cmd覆盖真实下板模式与反复停止恢复。
+# for name in ("referee", "shoot"):
+for name in ("referee", "shoot", "lower_cmd"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)

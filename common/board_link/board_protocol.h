@@ -85,7 +85,7 @@ int BPRemoteUsable(const BPLower *s, uint32_t receive_age);
 int BPRemoteNeutral(const BPLower *s);
 
 /* 恢复联锁与STM32无关，可用真实实现做主机故障注入测试。
- * 首次启动可在200ms中位后使能；运行后的故障必须先拨轮急停，再回中，不能自动续跑。 */
+ * 首次启动可在200ms中位后使能；运行后的故障必须先左上档停止，再回工作档且摇杆/拨轮回中，不能自动续跑。 */
 typedef struct
 {
     uint32_t peer_boot, neutral_since;

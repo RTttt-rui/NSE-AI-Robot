@@ -214,7 +214,13 @@ void RobotCMDTask(void)
     out.speed_limit_mps = NSE_BULLET_SPEED_LIMIT_MPS;
     if (NSE_BULLET_SPEED_LIMIT_MPS)
         out.ref_valid |= BP_REF_SPEED_LIMIT;
+    /* 来源5fc842d：原拨轮正向急停保留作对照。用户现指定左上档为唯一人工整车停止入口。
+     * 当前生效判断在#else；取消拨轮入口不取消后续失联、遥控失效和上板故障联锁。 */
+#if 0
     int stop = rc_ok && (out.channel[4] > 300 || out.switch_left == RC_SW_UP);
+#else
+    int stop = rc_ok && out.switch_left == RC_SW_UP;
+#endif
     /* 裁判供电许可按用户要求仅保存在out.output_flags，不参与启停。 */
     BPLowerArmStep(&arm, &peer, link, rc_ok, stop, BPRemoteNeutral(&out), now);
     if (stop)
@@ -232,12 +238,24 @@ void RobotCMDTask(void)
     chassis_cmd_send.follow_wz_feedforward = 0;
     if (rc_ok)
     {
+        /* 来源5fc842d：旧映射只有左下档允许手动底盘，左中视觉且右非中时强制底盘零速。
+         * 按用户最新要求停用；当前生效映射在#else，由右开关独立选择底盘输入。
+         * 左上停止仍由授权门统一覆盖；左中只选择上板视觉，不抢占右上手动底盘。 */
+#if 0
         if (out.switch_right == RC_SW_MID)
             NavigationControlSet();
         else if (out.mode == BP_MODE_MANUAL)
             RemoteControlSet();
         else
             ControlSourceIdleSet();
+#else
+        if (out.switch_right == RC_SW_MID)
+            NavigationControlSet(); // 只有右中档接管USART1导航速度。
+        else if (out.switch_right == RC_SW_UP || out.switch_right == RC_SW_DOWN)
+            RemoteControlSet(); // 右上手动随动、右下原小陀螺；左中时大Yaw不接受人工横杆。
+        else
+            ControlSourceIdleSet(); // 非法开关值不产生运动请求。
+#endif
     }
     else
         ControlSourceIdleSet();
