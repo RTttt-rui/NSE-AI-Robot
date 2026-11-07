@@ -1,0 +1,64 @@
+# Prerequisites
+*.d
+
+# Object files
+*.o
+*.ko
+*.obj
+*.elf
+
+# Linker output
+*.ilk
+*.map
+*.exp
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Libraries
+*.la
+*.lo
+
+# Shared objects (inc. Windows DLLs)
+*.dll
+*.so
+*.so.*
+*.dylib
+
+# Executables
+*.exe
+*.out
+*.app
+*.i*86
+*.x86_64
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Kernel Module Compile Results
+*.mod*
+*.cmd
+.tmp_versions/
+modules.order
+Module.symvers
+Mkfile.old
+dkms.conf
+build
+./idea
+.vscode/.cortex-debug.peripherals.state.json
+.vscode/.cortex-debug.registers.state.json
+*.jdebug*
+
+# Generated .NET build files; keep hand-written C# sources such as Program.cs
+tools/nav_serial_sender/.dotnet/
+tools/nav_serial_sender/bin/
+tools/nav_serial_sender/obj/
+tools/nav_serial_sender/dist/
+*.cache
+*.g.cs
+*.AssemblyInfo.cs
+*.GlobalUsings.g.cs

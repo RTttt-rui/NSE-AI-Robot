@@ -1,0 +1,126 @@
+#ifndef LK9025_H
+#define LK9025_H
+
+#include "stdint.h"
+#include "bsp_can.h"
+#include "controller.h"
+#include "motor_def.h"
+#include "daemon.h"
+
+#define LK_MOTOR_MX_CNT 4 // 最多注册4个LK电机；当前均使用独立单电机指令
+
+#define LK_MOTOR_FEEDBACK_ID_BASE 0x140U // 单电机反馈ID基址，ID=1时为0x141
+#define LK_MOTOR_SINGLE_TORQUE_CMD 0xA1U // MF单电机转矩闭环命令
+#define LK_MOTOR_BROADCAST_ID 0x280U // 协议保留：本项目不使用广播模式，避免与同总线设备混用
+#define LK_MOTOR_BROADCAST_MIN (-2000.0f)
+#define LK_MOTOR_BROADCAST_MAX (2000.0f)
+#define LK_MOTOR_SINGLE_IQ_MIN (-2048.0f)
+#define LK_MOTOR_SINGLE_IQ_MAX (2048.0f)
+#define LK_MOTOR_OUTPUT_MAX LK_MOTOR_SINGLE_IQ_MAX
+#define I_MIN (-2000)
+#define I_MAX 2000
+#define CURRENT_SMOOTH_COEF 0.9f
+#define SPEED_SMOOTH_COEF 0.85f
+#define REDUCTION_RATIO_DRIVEN 1
+#define LK_MOTOR_ENCODER_COUNTS_PER_REV 65536.0f // 按厂家示例使用uint16_t；V2.36支持16bit反馈
+#define LK_MOTOR_ENCODER_HALF_RANGE 32768U
+#define ECD_ANGLE_COEF_LK (360.0f / LK_MOTOR_ENCODER_COUNTS_PER_REV)
+#define CURRENT_TORQUE_COEF_LK 0.00512f  // 电流设定值转换成扭矩的系数，这里对应的是16T
+
+typedef struct // 9025
+{
+    uint16_t last_ecd;        // 上一次读取的编码器值
+    uint16_t ecd;             // 当前编码器值
+    float angle_single_round; // 单圈角度
+    float speed_rads;         // speed rad/s
+    int16_t real_current;     // 实际电流
+    uint8_t temperature;      // 温度,C°
+
+    float total_angle;   // 总角度
+    int32_t total_round; // 总圈数
+
+    float feed_dt;
+    uint32_t feed_dwt_cnt;
+} LKMotor_Measure_t;
+
+typedef struct
+{
+    LKMotor_Measure_t measure;
+
+    Motor_Control_Setting_s motor_settings;
+
+    float *other_angle_feedback_ptr; // 其他反馈来源的反馈数据指针
+    float *other_speed_feedback_ptr;
+    float *speed_feedforward_ptr;   // 速度前馈数据指针,可以通过此指针设置速度前馈值,或LQR等时作为速度状态变量的输入
+    float *current_feedforward_ptr; // 电流前馈指针
+    PIDInstance current_PID;
+    PIDInstance speed_PID;
+    PIDInstance angle_PID;
+    float pid_ref;
+
+    /* 运行时监视量；output_current是最终写入单电机0xA1帧的值。 */
+    float output_current;
+    float output_current_unlimited;
+    float output_limit;
+
+    /* 保留物理电机ID及0x140+ID反馈ID，方便调试器监视。 */
+    uint8_t motor_id;
+    uint32_t feedback_id;
+    uint8_t feedback_received; // 至少收到过一帧0x140+ID反馈后才允许应用层使能
+    uint32_t feedback_sequence; // 每收到一帧有效0xA1反馈递增，供应用层检查新鲜度和跳变
+
+    Motor_Working_Type_e stop_flag; // 启停标志
+
+    CANInstance *motor_can_ins;
+
+    DaemonInstance *daemon;
+
+} LKMotorInstance;
+
+/**
+ * @brief 初始化LK电机
+ *
+ * @param config 电机配置
+ * @return LKMotorInstance* 返回实例指针
+ */
+LKMotorInstance *LKMotorInit(Motor_Init_Config_s *config);
+
+/**
+ * @brief 设置参考值
+ * @attention 注意此函数设定的ref是最外层闭环的输入,若要设定内层闭环的值请通过前馈数据指针设置
+ *
+ * @param motor 要设置的电机
+ * @param ref 设定值
+ */
+void LKMotorSetRef(LKMotorInstance *motor, float ref);
+
+/**
+ * @brief 为所有LK电机计算pid/反转/模式控制,并通过bspcan发送电流值(发送CAN报文)
+ *
+ */
+void LKMotorControl();
+
+/**
+ * @brief 停止LK电机,之后电机不会响应任何指令
+ *
+ * @param motor
+ */
+void LKMotorStop(LKMotorInstance *motor);
+
+/**
+ * @brief 启动LK电机
+ *
+ * @param motor
+ */
+void LKMotorEnable(LKMotorInstance *motor);
+
+/* 与DJIMotorChangeFeed/DJIMotorOuterLoop对应的LK运行时控制接口。 */
+void LKMotorChangeFeed(LKMotorInstance *motor, Closeloop_Type_e loop, Feedback_Source_e type);
+void LKMotorOuterLoop(LKMotorInstance *motor, Closeloop_Type_e outer_loop);
+
+/* 设置单电机转矩值绝对限幅，最终会被限制在0~2048。 */
+void LKMotorSetOutputLimit(LKMotorInstance *motor, float limit);
+
+uint8_t LKMotorIsOnline(LKMotorInstance *motor);
+
+#endif // LK9025_H
