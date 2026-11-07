@@ -1,4 +1,7 @@
 #include "robot_def.h"
+/* 历史实现原位保留：来源为双板改造前提交6d6860f。
+ * 当前下板只控制底盘和LK大Yaw，故用角色宏排除下方旧发射实现。
+ * 当前生效发射控制位于 NSEonLu/application/shoot/shoot.c；不得靠切换角色宏恢复旧功能。 */
 #if !defined(NSE_LOWER_BOARD)
 #include "shoot.h"
 #include "robot_def.h"

@@ -1,4 +1,7 @@
 #include "robot_def.h"
+/* 历史实现原位保留：来源为双板改造前提交6d6860f。
+ * 当前上板只控制小云台与发射，故用角色宏排除下方旧底盘实现。
+ * 当前生效底盘控制位于 NSE-AI-Roboat/application/chassis/chassis.c；不得靠切换角色宏恢复旧功能。 */
 #if !defined(NSE_UPPER_BOARD)
 /**
  * @file chassis.c

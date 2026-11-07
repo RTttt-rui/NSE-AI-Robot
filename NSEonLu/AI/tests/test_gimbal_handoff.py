@@ -270,3 +270,235 @@ with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
     subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-empty-body",
                     "-I"+str(common), str(cfile), str(common/"board_protocol.c"), "-lm", "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+# NSE_LEGACY_SNAPSHOT_6D6860F_BEGIN
+# 历史完整测试源码：改造前提交6d6860f；只作对照，当前执行上方测试。
+# 旧版 | """Run actual gimbal/remote control functions with fake motor I/O, without flashing.
+# 旧版 |
+# 旧版 | python AI/tests/test_gimbal_handoff.py
+# 旧版 | Requires a host gcc. The state machine, RobotCMDTask, GimbalTask and remote mode selection are production code.
+# 旧版 | """
+# 旧版 | from pathlib import Path
+# 旧版 | import re
+# 旧版 | import subprocess
+# 旧版 | import tempfile
+# 旧版 |
+# 旧版 | ROOT = Path(__file__).resolve().parents[2]
+# 旧版 | gimbal = (ROOT / "application/gimbal/gimbal.c").read_text(encoding="utf-8")
+# 旧版 | cmd = (ROOT / "application/cmd/robot_cmd.c").read_text(encoding="utf-8")
+# 旧版 | definitions = (ROOT / "application/robot_def.h").read_text(encoding="utf-8")
+# 旧版 |
+# 旧版 |
+# 旧版 | def function(source, name):
+# 旧版 |     return re.search(
+# 旧版 |         r"^(?:static )?(?:void|uint8_t|float) " + name + r"\([^\n]*\)\s*\{.*?^\}",
+# 旧版 |         source, re.M | re.S,
+# 旧版 |     ).group(0)
+# 旧版 |
+# 旧版 |
+# 旧版 | constants = "\n".join(
+# 旧版 |     line for line in definitions.splitlines()
+# 旧版 |     if re.match(r"#define (?:GIMBAL_YAW_|GIMBAL_PITCH_ABS_|GYRO2GIMBAL_DIR_PITCH|GIMBAL_CONTROL_DEBUG_LOG)", line)
+# 旧版 | )
+# 旧版 | enums = "\n".join(
+# 旧版 |     re.search(r"typedef enum\s*\{[^}]*\}\s*" + name + r";", definitions).group(0)
+# 旧版 |     for name in ("gimbal_mode_e", "chassis_mode_e", "loader_mode_e", "friction_mode_e", "shoot_mode_e", "Robot_Status_e")
+# 旧版 | )
+# 旧版 | home_config = re.search(
+# 旧版 |     r"static const GimbalYawHomeConfig yaw_home_config = \{.*?\};", gimbal, re.S
+# 旧版 | ).group(0)
+# 旧版 | stubs = r'''
+# 旧版 | #include <assert.h>
+# 旧版 | #include <stdio.h>
+# 旧版 | #include <string.h>
+# 旧版 | #define MOTOR_STOP 0
+# 旧版 | #define MOTOR_ENALBED 1
+# 旧版 | #define OTHER_FEED 1
+# 旧版 | #define ANGLE_LOOP 4
+# 旧版 | #define SPEED_LOOP 2
+# 旧版 | #define LOGINFO(...) ((void)0)
+# 旧版 | #define LOGERROR(...) ((void)0)
+# 旧版 | #define VISION_MODE_AIM 1
+# 旧版 | #define TEMP 0
+# 旧版 | #define VISION_RX_MODE_IDLE 0
+# 旧版 | #define RC_SW_UP 1
+# 旧版 | #define RC_SW_DOWN 2
+# 旧版 | #define RC_SW_MID 3
+# 旧版 | #define switch_is_down(s) ((s) == RC_SW_DOWN)
+# 旧版 | #define switch_is_mid(s) ((s) == RC_SW_MID)
+# 旧版 | #define switch_is_up(s) ((s) == RC_SW_UP)
+# 旧版 | #define RC_ROCKER_VALUE_MAX 660.0f
+# 旧版 | #define GIMBAL_YAW_ABS_RANGE 60.0f
+# 旧版 | typedef struct { float Gyro[3], Roll, Pitch, Yaw, YawTotalAngle; } Attitude;
+# 旧版 | typedef struct { float MaxOut, Output; } PID;
+# 旧版 | typedef struct {
+# 旧版 |     struct { unsigned int ecd; float speed_aps, angle_single_round; } measure;
+# 旧版 |     struct { PID angle_PID, speed_PID; float pid_ref; } motor_controller;
+# 旧版 |     unsigned int feed_cnt;
+# 旧版 |     int daemon, stop_flag, angle_source, speed_source;
+# 旧版 | } DJIMotorInstance;
+# 旧版 | typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_mode; } Cmd;
+# 旧版 | typedef struct {
+# 旧版 |     Attitude gimbal_imu_data;
+# 旧版 |     float yaw_motor_single_round_angle, yaw_vel, pitch_vel, yaw_imu_zero;
+# 旧版 |     unsigned int yaw_homed, yaw_home_state;
+# 旧版 | } Feedback;
+# 旧版 | static Feedback gimbal_feedback_data, gimbal_fetch_data;
+# 旧版 | static struct { struct { int switch_left, switch_right, rocker_l_, rocker_l1, rocker_r_, rocker_r1, dial; } rc; } rc_storage[1], *rc_data=rc_storage;
+# 旧版 | static struct { float vx, vy; chassis_mode_e chassis_mode; } chassis_cmd_send;
+# 旧版 | static struct { friction_mode_e friction_mode; loader_mode_e load_mode; shoot_mode_e shoot_mode; float shoot_rate, bullet_speed; } shoot_cmd_send;
+# 旧版 | static struct { float bullet_speed; int enemy_color; } chassis_fetch_data;
+# 旧版 | static int shoot_fetch_data;
+# 旧版 | static Robot_Status_e robot_state=ROBOT_READY;
+# 旧版 | static Attitude imu, *gimba_IMU_data=&imu;
+# 旧版 | static DJIMotorInstance yaw_storage, pitch_storage, *yaw_motor=&yaw_storage, *pitch_motor=&pitch_storage;
+# 旧版 | static GimbalYawHome yaw_home;
+# 旧版 | static Cmd gimbal_cmd_recv, gimbal_cmd_send;
+# 旧版 | static float yaw_normal_max_out=1000.0f;
+# 旧版 | static float yaw_angle_feed, yaw_speed_feedforward, pitch_angle_feed, pitch_speed_feed;
+# 旧版 | static float now;
+# 旧版 | static int online=1;
+# 旧版 | static void *gimbal_sub=(void *)1, *gimbal_pub=(void *)2;
+# 旧版 | static void *gimbal_feed_sub=(void *)3, *shoot_feed_sub=(void *)4;
+# 旧版 | static void *gimbal_cmd_pub=(void *)5, *shoot_cmd_pub=(void *)6;
+# 旧版 | static float DWT_GetTimeline_ms(void) { return now; }
+# 旧版 | static void INS_GetSnapshot(float q[4], void *gyro) { (void)gyro; q[0]=1; q[1]=q[2]=q[3]=0; }
+# 旧版 | static int DaemonIsOnline(int daemon) { (void)daemon; return online; }
+# 旧版 | static void DJIMotorStop(DJIMotorInstance *motor) { motor->stop_flag=MOTOR_STOP; }
+# 旧版 | static void DJIMotorEnable(DJIMotorInstance *motor) { motor->stop_flag=MOTOR_ENALBED; }
+# 旧版 | static void DJIMotorSetRef(DJIMotorInstance *motor, float ref) { motor->motor_controller.pid_ref=ref; }
+# 旧版 | static void DJIMotorChangeFeed(DJIMotorInstance *motor, int loop, int source) {
+# 旧版 |     if (loop==ANGLE_LOOP) motor->angle_source=source; else motor->speed_source=source;
+# 旧版 | }
+# 旧版 | static void GimbalResetYawPID(float max_out, uint8_t complete) {
+# 旧版 |     (void)complete; yaw_motor->motor_controller.angle_PID.MaxOut=max_out;
+# 旧版 | }
+# 旧版 | static void GimbalPitchGravityComp(void) {}
+# 旧版 | static void GimbalDebugLogControl(void) {}
+# 旧版 | static void SubGetMessage(void *sub, void *message) {
+# 旧版 |     if (sub==gimbal_sub) *(Cmd *)message=gimbal_cmd_send;
+# 旧版 |     else if (sub==gimbal_feed_sub) *(Feedback *)message=gimbal_feedback_data;
+# 旧版 | }
+# 旧版 | static void PubPushMessage(void *pub, void *message) { (void)pub; (void)message; }
+# 旧版 | // Isolate the manual branch; vision/key processing and non-gimbal I/O are not under test here.
+# 旧版 | static void CalcOffsetAngle(void) {}
+# 旧版 | static void MouseKeySet(void) { assert(0); }
+# 旧版 | static void VisionAutoAimSet(void) { assert(0); }
+# 旧版 | static void VisionSetIMUAltitude(float *q, float *gyro) { (void)q; (void)gyro; }
+# 旧版 | static void VisionSetFlag(int color, int mode, float speed) { (void)color; (void)mode; (void)speed; }
+# 旧版 | static void VisionSend(void) {}
+# 旧版 | static void near(float a, float b) { assert(fabsf(a-b)<0.0002f); }
+# 旧版 | '''
+# 旧版 | tests = r'''
+# 旧版 | int main(void) {
+# 旧版 |     // Receiver polarity is corrected only in the manual target mapping.
+# 旧版 |     const int channels[]={-660, -330, 0, 330, 660};
+# 旧版 |     const float yaw_targets[]={60, 30, 0, -30, -60}, pitch_targets[]={-30, -15, 0, 15, 30};
+# 旧版 |     rc_data[TEMP].rc.switch_right=RC_SW_MID;
+# 旧版 |     for (unsigned int i=0; i<5; ++i) {
+# 旧版 |         rc_data[TEMP].rc.rocker_l_=channels[i];
+# 旧版 |         rc_data[TEMP].rc.rocker_l1=channels[i];
+# 旧版 |         RemoteControlSet();
+# 旧版 |         near(gimbal_cmd_send.yaw, yaw_targets[i]);
+# 旧版 |         near(gimbal_cmd_send.pitch, pitch_targets[i]);
+# 旧版 |     }
+# 旧版 |     rc_data[TEMP].rc.rocker_l1=0;
+# 旧版 |
+# 旧版 |     // Right-up recovery and every valid right-switch position choose a live mode.
+# 旧版 |     const int switches[]={RC_SW_UP, RC_SW_MID, RC_SW_DOWN};
+# 旧版 |     rc_data[TEMP].rc.switch_left=RC_SW_DOWN;
+# 旧版 |     for (unsigned int i=0; i<3; ++i) {
+# 旧版 |         gimbal_cmd_send.gimbal_mode=GIMBAL_ZERO_FORCE;
+# 旧版 |         rc_data[TEMP].rc.switch_right=switches[i];
+# 旧版 |         rc_data[TEMP].rc.rocker_l_=110;
+# 旧版 |         RemoteControlSet();
+# 旧版 |         assert(gimbal_cmd_send.gimbal_mode!=GIMBAL_ZERO_FORCE);
+# 旧版 |         near(gimbal_cmd_send.yaw, -10);
+# 旧版 |     }
+# 旧版 |
+# 旧版 |     gimbal_cmd_send.gimbal_mode=GIMBAL_FREE_MODE;
+# 旧版 |     yaw_motor->feed_cnt=1;
+# 旧版 |     yaw_motor->measure.ecd=3000;
+# 旧版 |     imu.YawTotalAngle=20;
+# 旧版 |     now=0; RobotCMDTask();
+# 旧版 |     near(gimbal_cmd_send.yaw, -10); // Regression: the complete CMD task must not erase the joystick request.
+# 旧版 |     assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+# 旧版 |     GimbalTask();
+# 旧版 |     assert(yaw_home.state==YAW_HOME_WAIT && yaw_motor->stop_flag==MOTOR_STOP);
+# 旧版 |     now=500; RobotCMDTask(); GimbalTask();
+# 旧版 |     assert(fabsf(yaw_motor->motor_controller.pid_ref- (yaw_home.imu_zero_deg-10))>1);
+# 旧版 |     assert(yaw_home.state==YAW_HOME_SEEK && yaw_motor->stop_flag==MOTOR_ENALBED);
+# 旧版 |     assert(pitch_motor->stop_flag==MOTOR_STOP);
+# 旧版 |     now=50000; GimbalTask();
+# 旧版 |     assert(yaw_home.state==YAW_HOME_SEEK && yaw_motor->stop_flag==MOTOR_ENALBED);
+# 旧版 |
+# 旧版 |     // Slight residual and gyro noise previously blocked READY at +/-8 counts / .05rad/s.
+# 旧版 |     yaw_motor->measure.ecd=2620;
+# 旧版 |     imu.YawTotalAngle=1;
+# 旧版 |     imu.Gyro[2]=0.07f;
+# 旧版 |     now=50100; RobotCMDTask(); GimbalTask();
+# 旧版 |     now=50200; RobotCMDTask(); GimbalTask();
+# 旧版 |     assert(yaw_home.state==YAW_HOME_READY && gimbal_feedback_data.yaw_homed);
+# 旧版 |     assert(yaw_motor->stop_flag==MOTOR_ENALBED && pitch_motor->stop_flag==MOTOR_ENALBED);
+# 旧版 |     near(yaw_motor->motor_controller.angle_PID.MaxOut, yaw_normal_max_out);
+# 旧版 |     near(gimbal_cmd_send.yaw, -10);
+# 旧版 |     near(yaw_motor->motor_controller.pid_ref, yaw_home.imu_zero_deg-10);
+# 旧版 |     float zero=yaw_home.imu_zero_deg;
+# 旧版 |
+# 旧版 |     // Production mode branches must pass through the joystick target, not home target 0.
+# 旧版 |     const gimbal_mode_e modes[]={GIMBAL_FREE_MODE,GIMBAL_GYRO_MODE,GIMBAL_VISION_MODE};
+# 旧版 |     for (unsigned int i=0; i<3; ++i) {
+# 旧版 |         gimbal_cmd_send.gimbal_mode=modes[i];
+# 旧版 |         gimbal_cmd_send.yaw=10;
+# 旧版 |         gimbal_cmd_send.pitch=2;
+# 旧版 |         now+=5; GimbalTask();
+# 旧版 |         near(yaw_motor->motor_controller.pid_ref, zero+10);
+# 旧版 |         near(pitch_motor->motor_controller.pid_ref, 2);
+# 旧版 |         assert(yaw_motor->angle_source==OTHER_FEED && yaw_motor->speed_source==OTHER_FEED);
+# 旧版 |         near(yaw_home.imu_zero_deg, zero);
+# 旧版 |     }
+# 旧版 |
+# 旧版 |     // Base/IMU disturbance with encoder unchanged: raw target stays fixed and error opposes motion.
+# 旧版 |     gimbal_cmd_send.yaw=0;
+# 旧版 |     imu.YawTotalAngle=zero+5;
+# 旧版 |     now+=5; GimbalTask();
+# 旧版 |     near(yaw_motor->motor_controller.pid_ref, zero);
+# 旧版 |     near(yaw_motor->motor_controller.pid_ref-imu.YawTotalAngle, -5);
+# 旧版 |     near(gimbal_feedback_data.gimbal_imu_data.YawTotalAngle, 5);
+# 旧版 |
+# 旧版 |     gimbal_cmd_send.gimbal_mode=GIMBAL_ZERO_FORCE;
+# 旧版 |     now+=5; GimbalTask();
+# 旧版 |     assert(yaw_motor->stop_flag==MOTOR_STOP && pitch_motor->stop_flag==MOTOR_STOP);
+# 旧版 |     gimbal_cmd_send.gimbal_mode=GIMBAL_FREE_MODE;
+# 旧版 |     now+=5; GimbalTask();
+# 旧版 |     assert(yaw_motor->stop_flag==MOTOR_ENALBED && pitch_motor->stop_flag==MOTOR_ENALBED);
+# 旧版 |     near(yaw_home.imu_zero_deg, zero);
+# 旧版 |     online=0;
+# 旧版 |     now+=5; GimbalTask();
+# 旧版 |     assert(!gimbal_feedback_data.yaw_homed);
+# 旧版 |     assert(yaw_motor->stop_flag==MOTOR_STOP && pitch_motor->stop_flag==MOTOR_STOP);
+# 旧版 |     online=1;
+# 旧版 |     now+=5; GimbalTask();
+# 旧版 |     assert(gimbal_feedback_data.yaw_homed && yaw_motor->stop_flag==MOTOR_ENALBED);
+# 旧版 |     near(yaw_home.imu_zero_deg, zero);
+# 旧版 |     puts("PASS: full RobotCMDTask preserves manual yaw through homing, remote mode recovery, no timeout, immediate home handoff, three modes, frozen IMU reference, stop/recovery");
+# 旧版 |     return 0;
+# 旧版 | }
+# 旧版 | '''
+# 旧版 | parts = [f'#include "{(ROOT / "application/gimbal/gimbal.h").as_posix()}"',
+# 旧版 |          constants, enums, stubs, home_config,
+# 旧版 |          function(cmd, "LimitFloat"), function(cmd, "RCChannelToAngle"),
+# 旧版 |          function(cmd, "RemoteControlSet"), function(cmd, "GimbalLimitCommand"),
+# 旧版 |          function(cmd, "EmergencyHandler"), function(cmd, "RobotCMDTask"),
+# 旧版 |          function(gimbal, "GimbalSetYawRelativeRef"),
+# 旧版 |          function(gimbal, "GimbalUpdateYawHome"), function(gimbal, "GimbalTask"), tests]
+# 旧版 | with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
+# 旧版 |     cfile = Path(directory) / "test.c"
+# 旧版 |     exe = Path(directory) / "test.exe"
+# 旧版 |     cfile.write_text("\n".join(parts), encoding="utf-8")
+# 旧版 |     # RemoteControlSet has existing empty TODO branches for the magazine servo.
+# 旧版 |     subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-empty-body",
+# 旧版 |                     str(cfile), "-lm", "-o", str(exe)], check=True)
+# 旧版 |     subprocess.run([str(exe)], check=True)
+# NSE_LEGACY_SNAPSHOT_6D6860F_END
