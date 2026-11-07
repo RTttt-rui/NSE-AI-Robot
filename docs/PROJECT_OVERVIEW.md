@@ -17,7 +17,7 @@
 
 底盘工程的 `NAVIGATION_USE_USART6` 是历史宏名，当前源码实际将导航注册到 USART1。云台工程配置为 USB CDC 视觉，保留的 `VisionInit(&huart1)` 参数不能直接作为当前使用 UART 的证据。
 
-任务入口还需按源码核对：底盘当前调用 CMD、LK Gimbal、Chassis，`ShootInit/ShootTask` 已注释；云台调用 CMD、Gimbal、Shoot。用户已明确遥控器接底盘板，面向此接线的后续建议见 [本项目双板通信建议](../ai_md/NSE_DUAL_BOARD_COMMUNICATION_PROPOSAL.md)，尚未实施。
+任务入口还需按源码核对：底盘当前调用 CMD、LK Gimbal、Chassis，`ShootInit/ShootTask` 已注释；云台调用 CMD、Gimbal、Shoot。用户已明确遥控器接底盘板，面向此接线的后续建议见 [本项目双板通信建议](../ai_md/NSE项目双板通信建议_遥控器在底盘板.md)，尚未实施。
 
 ## 代码层次
 
