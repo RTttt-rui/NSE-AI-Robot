@@ -23,5 +23,17 @@ int main(void) {
     assert(NSELinkageLookup(&table,.5f,&q,&j,&u));assert(q==.25f && j==.5f && u==15);
     assert(!NSELinkageLookup(&table,3,&q,&j,&u));points[2].output_rad=-1;
     assert(!NSELinkageLookup(&table,.5f,&q,&j,&u));
+    float acc[3]={0,0,9.81f},quat[4];assert(NSEInitialQuaternion(acc,quat)&&quat[0]==1);
+    acc[2]=-9.81f;assert(NSEInitialQuaternion(acc,quat)&&quat[1]==1);
+    acc[2]=0;assert(!NSEInitialQuaternion(acc,quat)&&quat[0]==1);
+    acc[0]=NAN;assert(!NSEInitialQuaternion(acc,quat));
+    NSEPositionTrajectory trajectory={0};float previous_velocity=0;
+    for(unsigned ms=0;ms<3000;ms+=5){
+        float position=NSEPositionStep(&trajectory,30,0,ms,1,60,180);
+        assert(isfinite(position)&&fabsf(trajectory.velocity)<=60.001f);
+        assert(fabsf(trajectory.velocity-previous_velocity)<=.901f);previous_velocity=trajectory.velocity;
+    }
+    assert(fabsf(trajectory.position-30)<.02f);
+    NSEPositionStep(&trajectory,0,12,3001,0,60,180);assert(trajectory.position==12&&!trajectory.active);
     puts("PASS: bounded spin ramp, immediate stop, shooter fault isolation and monotonic linkage table");
 }

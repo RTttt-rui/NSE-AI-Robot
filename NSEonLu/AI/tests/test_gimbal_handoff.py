@@ -23,7 +23,7 @@ def function(source, name):
 
 constants = "\n".join(
     line for line in definitions.splitlines()
-    if re.match(r"#define (?:GIMBAL_YAW_|GIMBAL_PITCH_ABS_|GYRO2GIMBAL_DIR_PITCH|GIMBAL_CONTROL_DEBUG_LOG)", line)
+    if re.match(r"#define (?:GIMBAL_YAW_|GIMBAL_PITCH_(?:ABS_|TRAJECTORY_)|GYRO2GIMBAL_DIR_PITCH|GIMBAL_CONTROL_DEBUG_LOG)", line)
 )
 enums = "\n".join(
     re.search(r"typedef enum\s*\{[^}]*\}\s*" + name + r";", definitions).group(0)
@@ -76,6 +76,7 @@ static Attitude imu, *gimba_IMU_data=&imu;
 static DJIMotorInstance yaw_storage, pitch_storage, *yaw_motor=&yaw_storage, *pitch_motor=&pitch_storage;
 static GimbalYawHome yaw_home;
 static Cmd gimbal_cmd_recv, gimbal_cmd_send;
+static NSEPositionTrajectory pitch_trajectory;
 static float yaw_normal_max_out=1000.0f;
 static float yaw_angle_feed, yaw_speed_feedforward, pitch_angle_feed, pitch_speed_feed;
 static float now;
@@ -210,7 +211,7 @@ int main(void) {
         gimbal_cmd_send.pitch=2;
         now+=5; GimbalTask();
         near(yaw_motor->motor_controller.pid_ref, zero+10);
-        near(pitch_motor->motor_controller.pid_ref, 2);
+        assert(fabsf(pitch_motor->motor_controller.pid_ref)<=30.0f); // 应用轨迹不再瞬间跳到2度。
         assert(yaw_motor->angle_source==OTHER_FEED && yaw_motor->speed_source==OTHER_FEED);
         near(yaw_home.imu_zero_deg, zero);
     }
@@ -246,7 +247,13 @@ int main(void) {
         rc_data[TEMP].rc.rocker_l1=channels[i];
         now+=5;RobotCMDTask();GimbalTask();
         near(gimbal_cmd_send.pitch,pitch_targets[i]);
-        near(pitch_motor->motor_controller.pid_ref,pitch_targets[i]);
+        float previous=pitch_motor->motor_controller.pid_ref;
+        for(unsigned step=0;step<600;step++) {
+            now+=5;RobotCMDTask();GimbalTask();
+            assert(fabsf(pitch_motor->motor_controller.pid_ref-previous)<=.301f);
+            previous=pitch_motor->motor_controller.pid_ref;
+        }
+        assert(fabsf(pitch_motor->motor_controller.pid_ref-pitch_targets[i])<.02f);
         assert(pitch_motor->stop_flag==MOTOR_ENALBED);
         near(gimbal_cmd_send.yaw,0);
     }
@@ -276,7 +283,7 @@ parts = ['#include "board_protocol.h"', '#include "stability_control.h"', 'NSEHe
          function(cmd, "LimitFloat"), function(cmd, "RCChannelToAngle"),
          function(cmd, "RemoteControlSet"), function(cmd, "GimbalLimitCommand"),
          function(cmd, "AdaptRemote"), function(cmd, "RobotCMDTask"),
-         function(gimbal, "GimbalSetYawRelativeRef"),
+         function(gimbal, "GimbalSetPitchReference"), function(gimbal, "GimbalSetYawRelativeRef"),
          function(gimbal, "GimbalUpdateYawHome"), function(gimbal, "GimbalTask"), tests]
 with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
     cfile = Path(directory) / "test.c"

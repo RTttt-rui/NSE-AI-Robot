@@ -1,3 +1,4 @@
+#include "runtime_support.h"
 /**
  * @file chassis.c
  * @author NeoZeng neozng1@hnu.edu.cn
@@ -280,21 +281,25 @@ void ChassisInit()
     chassis_motor_config.controller_setting_init_config.motor_reverse_flag =
         CHASSIS_MOTOR_LF_REVERSE ? MOTOR_DIRECTION_REVERSE : MOTOR_DIRECTION_NORMAL;
     motor_lf = DJIMotorInit(&chassis_motor_config);
+    NSECheckTask(motor_lf);
 
     chassis_motor_config.can_init_config.tx_id = CHASSIS_MOTOR_RF_ID;
     chassis_motor_config.controller_setting_init_config.motor_reverse_flag =
         CHASSIS_MOTOR_RF_REVERSE ? MOTOR_DIRECTION_REVERSE : MOTOR_DIRECTION_NORMAL;
     motor_rf = DJIMotorInit(&chassis_motor_config);
+    NSECheckTask(motor_rf);
 
     chassis_motor_config.can_init_config.tx_id = CHASSIS_MOTOR_LB_ID;
     chassis_motor_config.controller_setting_init_config.motor_reverse_flag =
         CHASSIS_MOTOR_LB_REVERSE ? MOTOR_DIRECTION_REVERSE : MOTOR_DIRECTION_NORMAL;
     motor_lb = DJIMotorInit(&chassis_motor_config);
+    NSECheckTask(motor_lb);
 
     chassis_motor_config.can_init_config.tx_id = CHASSIS_MOTOR_RB_ID;
     chassis_motor_config.controller_setting_init_config.motor_reverse_flag =
         CHASSIS_MOTOR_RB_REVERSE ? MOTOR_DIRECTION_REVERSE : MOTOR_DIRECTION_NORMAL;
     motor_rb =DJIMotorInit(&chassis_motor_config);
+    NSECheckTask(motor_rb);
 #if defined(NAVIGATION_USE_USART6)
     navigation_default_referee_data.GameRobotState.chassis_power_limit = NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT;
     referee_data = &navigation_default_referee_data;
@@ -338,7 +343,9 @@ void ChassisInit()
 
 #ifdef ONE_BOARD // 单板控制整车,则通过pubsub来传递消息
     chassis_sub = SubRegister("chassis_cmd", sizeof(Chassis_Ctrl_Cmd_s));
+    NSECheckTask(chassis_sub);
     chassis_pub = PubRegister("chassis_feed", sizeof(Chassis_Upload_Data_s));
+    NSECheckTask(chassis_pub);
 #endif // ONE_BOARD
 
     // 初始化底盘功率适配层,迁移底盘时优先检查此模块的电机绑定和功率配置.
@@ -495,7 +502,7 @@ void ChassisTask()
     {
         ChassisFollowReset();
         chassis_cmd_recv.wz=NSERampStep(&spin_ramp,CHASSIS_ROTATE_TARGET_WZ_DEG_S,
-            fabsf(CHASSIS_ROTATE_TARGET_WZ_DEG_S),300.0f,500.0f,HAL_GetTick(),1);
+            CHASSIS_ROTATE_MAX_WZ_DEG_S,CHASSIS_ROTATE_ACCEL_DEG_S2,CHASSIS_ROTATE_DECEL_DEG_S2,HAL_GetTick(),1);
         chassis_spin_command_deg_s=chassis_cmd_recv.wz;
 
         break;

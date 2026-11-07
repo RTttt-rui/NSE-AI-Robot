@@ -1,4 +1,60 @@
 #include "message_center.h"
+#include "main.h"
+#include <string.h>
+/* 初始化注册，运行只复制：每个订阅者保留最新快照，事件仍用执行token。 */
+#define NSE_MAX_SUBSCRIBERS 24u
+static Publisher_t topics[MAX_TOPIC_COUNT];
+static Subscriber_t subscribers[NSE_MAX_SUBSCRIBERS];
+static uint8_t storage[NSE_MAX_SUBSCRIBERS][QUEUE_SIZE][255];
+static unsigned topic_count,sub_count;
+uint32_t message_center_errors;
+Publisher_t *PubRegister(char *name,uint8_t size)
+{
+    if(!name||!size){message_center_errors++;return NULL;}
+    size_t len=0;while(len<=MAX_TOPIC_NAME_LEN && name[len])len++;
+    if(!len||len>MAX_TOPIC_NAME_LEN){message_center_errors++;return NULL;}
+    for(unsigned i=0;i<topic_count;i++)if(!strcmp(topics[i].topic_name,name)){
+        if(topics[i].data_len!=size){message_center_errors++;return NULL;}
+        topics[i].pub_registered_flag=1;return &topics[i];
+    }
+    if(topic_count>=MAX_TOPIC_COUNT){message_center_errors++;return NULL;}
+    Publisher_t *p=&topics[topic_count++];memset(p,0,sizeof(*p));
+    memcpy(p->topic_name,name,len+1);p->data_len=size;p->pub_registered_flag=1;return p;
+}
+Subscriber_t *SubRegister(char *name,uint8_t size)
+{
+    Publisher_t *p=PubRegister(name,size);
+    if(!p||sub_count>=NSE_MAX_SUBSCRIBERS){message_center_errors++;return NULL;}
+    Subscriber_t *s=&subscribers[sub_count];memset(s,0,sizeof(*s));s->data_len=size;
+    for(unsigned i=0;i<QUEUE_SIZE;i++)s->queue[i]=storage[sub_count][i];
+    sub_count++;s->next_subs_queue=p->first_subs;p->first_subs=s;return s;
+}
+uint8_t SubGetMessage(Subscriber_t *s,void *out)
+{
+    if(!s||!out)return 0;
+    uint32_t mask=__get_PRIMASK();__disable_irq();
+    if(!s->temp_size){__set_PRIMASK(mask);return 0;}
+    memcpy(out,s->queue[s->front_idx],s->data_len);
+    s->front_idx=(s->front_idx+1u)%QUEUE_SIZE;s->temp_size--;
+    __set_PRIMASK(mask);return 1;
+}
+uint8_t PubPushMessage(Publisher_t *p,void *data)
+{
+    if(!p||!data)return 0;
+    uint8_t delivered=0;
+    for(Subscriber_t *s=p->first_subs;s;s=s->next_subs_queue){
+        uint32_t mask=__get_PRIMASK();__disable_irq();
+        if(s->temp_size==QUEUE_SIZE){s->front_idx=(s->front_idx+1u)%QUEUE_SIZE;s->temp_size--;}
+        memcpy(s->queue[s->back_idx],data,s->data_len);
+        s->back_idx=(s->back_idx+1u)%QUEUE_SIZE;s->temp_size++;
+        __set_PRIMASK(mask);delivered++;
+    }
+    return delivered;
+}
+
+/* 稳定性改造前完整实现，来源e563b96。停用原因：用上方经过边界检查的实现替换；仅供对照。 */
+#if 0 /* NSE_STABILITY_LEGACY_E563B96 */
+#include "message_center.h"
 #include "stdlib.h"
 #include "string.h"
 #include "bsp_log.h"
@@ -115,3 +171,4 @@ uint8_t PubPushMessage(Publisher_t *pub, void *data_ptr)
     }
     return 1;
 }
+#endif

@@ -21,10 +21,12 @@ typedef struct {
 
 /* 速度轨迹：停止立即清零；异常/过长dt不补跑积压运动。所有单位由调用者明确。 */
 typedef struct { float value; uint32_t last_ms; uint8_t active; } NSERamp;
+typedef struct {float position,velocity;uint32_t last_ms;uint8_t active;} NSEPositionTrajectory;
 static inline float NSEClamp(float x,float lo,float hi) { return x<lo?lo:(x>hi?hi:x); }
 static inline float NSERampStep(NSERamp *s,float target,float limit,float accel,float decel,
                                uint32_t now,int active) {
-    if (!active || !isfinite(target) || !(limit>0) || !(accel>0) || !(decel>0)) {
+    if (!active || !isfinite(target) || !isfinite(limit) || !isfinite(accel) || !isfinite(decel) ||
+        !(limit>0) || !(accel>0) || !(decel>0)) {
         s->value=0;s->active=0;s->last_ms=now;return 0;
     }
     if (!s->active) {s->value=0;s->last_ms=now;s->active=1;return 0;}
@@ -36,9 +38,40 @@ static inline float NSERampStep(NSERamp *s,float target,float limit,float accel,
     s->value=NSEClamp(s->value+NSEClamp(target-s->value,-step,step),-limit,limit);
     return s->value;
 }
+/* 输出轴角度轨迹（deg）：每步限制速度及加速度，按剩余距离提前制动。
+ * 中途反向先减速，不以直接钳到目标的方式制造速度突变。 */
+static inline float NSEPositionStep(NSEPositionTrajectory *s,float target,float measured,
+                                    uint32_t now,int active,float speed,float accel) {
+    if(!active||!isfinite(target)||!isfinite(measured)||!isfinite(speed)||!isfinite(accel)||!(speed>0)||!(accel>0)) {
+        s->position=isfinite(measured)?measured:0;s->velocity=0;s->last_ms=now;s->active=0;return s->position;
+    }
+    if(!s->active){s->position=measured;s->velocity=0;s->last_ms=now;s->active=1;return s->position;}
+    uint32_t ms=now-s->last_ms;s->last_ms=now;
+    if(!ms)return s->position;
+    if(ms>50u){s->position=measured;s->velocity=0;return s->position;}
+    float dt=ms*.001f,error=target-s->position;
+    float desired=copysignf(fminf(speed,sqrtf(2*accel*fabsf(error))),error);
+    float previous_velocity=s->velocity;
+    float velocity=s->velocity+NSEClamp(desired-s->velocity,-accel*dt,accel*dt);
+    s->position+=(s->velocity+velocity)*.5f*dt;s->velocity=velocity;
+    if(fabsf(target-s->position)<.005f && fabsf(velocity)<accel*dt &&
+       fabsf(previous_velocity)<=accel*dt){s->position=target;s->velocity=0;}
+    return s->position;
+}
 
 /* 连杆表使用弧度、最终驱动命令单位。只接受单调装配分支；默认调用方不启用表。 */
 typedef struct {float motor_rad, output_rad, hold_command;} NSELinkagePoint;
+/* 从静止重力方向建立初始姿态，显式处理零向量、平行和反平行；失败输出单位四元数。 */
+static inline int NSEInitialQuaternion(const float a[3],float q[4]) {
+    q[0]=1;q[1]=q[2]=q[3]=0;
+    float norm=sqrtf(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
+    if(!isfinite(norm)||norm<1e-4f)return 0;
+    float x=a[0]/norm,y=a[1]/norm,z=NSEClamp(a[2]/norm,-1,1);
+    if(z>0.999999f)return 1;
+    if(z< -0.999999f){q[0]=0;q[1]=1;return 1;}
+    float n=sqrtf((1+z)*(1+z)+x*x+y*y);
+    q[0]=(1+z)/n;q[1]=y/n;q[2]=-x/n;return 1;
+}
 typedef struct {const NSELinkagePoint *points;size_t count;uint8_t enabled;} NSELinkageTable;
 static inline int NSELinkageLookup(const NSELinkageTable *table,float motor_rad,
                                   float *output_rad,float *jacobian,float *hold) {
@@ -49,7 +82,8 @@ static inline int NSELinkageLookup(const NSELinkageTable *table,float motor_rad,
         if(!isfinite(p[i].motor_rad)||!isfinite(p[i].output_rad)||!isfinite(p[i].hold_command))return 0;
         if(i) {
             float dx=p[i].motor_rad-p[i-1].motor_rad,dy=p[i].output_rad-p[i-1].output_rad;
-            if(dx<1e-5f || fabsf(dy/dx)<0.01f || fabsf(dy/dx)>100.0f)return 0;
+            if(!isfinite(dx)||!isfinite(dy)||dx<1e-5f || !isfinite(dy/dx) ||
+               fabsf(dy/dx)<0.01f || fabsf(dy/dx)>100.0f)return 0;
             int next=dy>0?1:-1;if(direction && direction!=next)return 0;direction=next;
         }
     }

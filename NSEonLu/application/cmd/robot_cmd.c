@@ -1,3 +1,4 @@
+#include "runtime_support.h"
 /* 上板CMD消费CAN2下板快照，不初始化USART3遥控，也不再下发底盘运动命令。
  * 视觉/小云台闭环仍本地运行。所有输入源最后统一通过授权、归中、裁判与热量门控。 */
 #include "robot_def.h"
@@ -268,8 +269,11 @@ void RobotCMDInit(void)
     /* USB视觉保留本地，CAN转发遥控不经过虚构的UART/DMA回调。 */
     (void)VisionInit(NULL);
     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
+    NSECheckTask(gimbal_cmd_pub);
     gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
+    NSECheckTask(gimbal_feed_sub);
     shoot_cmd_pub = PubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
+    NSECheckTask(shoot_cmd_pub);
     BoardLinkInit(BOARD_UPPER);
 }
 
@@ -431,7 +435,7 @@ void RobotCMDTask(void)
         out.status |= BP_U_ENABLED;
     if (arm.safe_seen)
         out.status |= BP_U_SAFE_SEEN;
-    if (ShootFault())
+    if (!shooter_ok)
     {
         out.fault |= BP_FAULT_SHOOTER; // 发射故障只禁火，下板不得据此停止整车。
     }
