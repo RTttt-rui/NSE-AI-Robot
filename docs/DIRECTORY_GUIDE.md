@@ -41,7 +41,7 @@
 | 云台 `chassis/balance.h` | 空的平衡底盘占位头文件 |
 | `gimbal/gimbal.c`、`gimbal.h` | Yaw / Pitch 控制及相关状态；云台工程 `gimbal.h` 中含归中状态机辅助实现 |
 | 云台 `gimbal/yaw_2600_zero.md` | 2600 编码器零位、归中过程与调试记录 |
-| `shoot/shoot.c`、`shoot.h` | 摩擦轮、拨弹电机和发射模式；底盘工程当前含启用的强制拨弹测试段，见 `ai_md` 问题记录 |
+| `shoot/shoot.c`、`shoot.h` | 摩擦轮、拨弹电机和发射模式；底盘源码含强制拨弹测试段，但当前 `robot.c` 的发射初始化 / 周期调用已注释，见 `ai_md` 问题记录 |
 | `application.md`、`APP层应用编写指引.md` 与各模块 `.md` | 框架层设计说明与阅读资料 |
 
 查参数先看 `robot_def.h`；查模式判断先看 `cmd/`；查实际电机目标计算再看 `chassis/`、`gimbal/` 或 `shoot/`。

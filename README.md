@@ -14,6 +14,7 @@ NSE 机器人统一代码仓库，集中管理 **底盘 / 导航固件、云台 
 | 查某个目录、模块、配置文件的用途 | 下方目录树和[目录与文件说明](docs/DIRECTORY_GUIDE.md) |
 | 在 VS Code 中只提交底盘或云台 | [VS Code 提交教程](docs/VSCODE_GIT.md) |
 | 查询当前编译结果、协议差异与后续待办 | [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md) |
+| 评审遥控器接底盘板后的双板分工与通信 | [本项目双板通信建议](ai_md/NSE_DUAL_BOARD_COMMUNICATION_PROPOSAL.md) |
 | 查询旧仓库来源、提交历史与本地备份 | [迁移记录](docs/MIGRATION.md) |
 
 ## 两个固件工程
@@ -175,6 +176,6 @@ python NSEonLu/AI/tests/test_yaw_mount.py
 
 两个工程的原当前分支历史与本地现场改动已保存；`legacy/chassis`、`legacy/gimbal` 标记迁移前 HEAD。源码目录保留原路径，没有改成 Git submodule。旧远程仓库未被修改。
 
-底盘 `ONE_BOARD` 与云台 `GIMBAL_BOARD` 的任务职责、消息结构、Yaw 电机配置存在差异，尚未完成统一协议和双板实机验证。底盘发射任务还保留启用的强制拨弹测试段，相关位置已记录在 `ai_md`。本仓库的构建通过结论不代表已完成整车验证。
+底盘 `ONE_BOARD` 与云台 `GIMBAL_BOARD` 的任务职责、消息结构、Yaw 电机配置存在差异，尚未完成统一协议和双板实机验证。底盘发射源码保留启用的强制拨弹测试段，但当前 `RobotInit/RobotTask` 中 `ShootInit/ShootTask` 调用已注释，该测试段当前没有被应用任务执行；后续恢复发射前需处理。具体问题和通信建议见 `ai_md`。本仓库的构建通过结论不代表已完成整车验证。
 
 原项目来源及迁移细节见 [MIGRATION.md](docs/MIGRATION.md)。保留原 MIT 许可与署名，第三方组件各自条款见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及组件随附声明。
