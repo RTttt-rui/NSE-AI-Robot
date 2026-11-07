@@ -165,4 +165,5 @@ void GimbalInit();
  */
 void GimbalTask();
 
+uint8_t GimbalFeedbackOnline(void); // 本地电机反馈是否真实在线，与归中状态分开。
 #endif // GIMBAL_H

@@ -439,3 +439,9 @@ void GimbalTask()
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);
 }
+
+uint8_t GimbalFeedbackOnline(void)
+{
+    return yaw_motor&&pitch_motor&&yaw_motor->feed_cnt&&pitch_motor->feed_cnt&&
+        DaemonIsOnline(yaw_motor->daemon)&&DaemonIsOnline(pitch_motor->daemon);
+}

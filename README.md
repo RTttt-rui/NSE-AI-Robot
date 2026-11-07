@@ -15,6 +15,7 @@ NSE 机器人统一代码仓库，集中管理 **底盘 / 导航固件、云台 
 | 在 VS Code 中只提交底盘或云台 | [VS Code 提交教程](docs/VSCODE_GIT.md) |
 | 查询当前编译结果、协议差异与后续待办 | [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md) |
 | 评审遥控器接底盘板后的双板分工与通信 | [本项目双板通信建议](ai_md/NSE项目双板通信建议_遥控器在底盘板.md) |
+| 了解当前CAN2接线、遥控模式、裁判与发射逻辑 | [CAN2实现说明](ai_md/CAN2双板通信实现说明_2026-11-07.md) |
 | 查询旧仓库来源、提交历史与本地备份 | [迁移记录](docs/MIGRATION.md) |
 
 ## 两个固件工程
@@ -24,7 +25,7 @@ NSE 机器人统一代码仓库，集中管理 **底盘 / 导航固件、云台 
 | [NSE-AI-Roboat](NSE-AI-Roboat/) | 底盘运动、LK Yaw 随动、导航串口、裁判信息与功率管理 | 当前为 `ONE_BOARD`；看 `application/chassis/`、`application/cmd/`、`modules/navigation/`、`modules/powercontrol/` |
 | [NSEonLu](NSEonLu/) | 云台 Yaw / Pitch、视觉自瞄、归中、发射与 DJI 电机 | 当前为 `GIMBAL_BOARD`；看 `application/gimbal/`、`application/cmd/`、`modules/master_machine/`、`AI/tests/` |
 
-`NSE-AI-Roboat` 沿用旧工程目录拼写，新 GitHub 仓库名为 `NSE-AI-Robot`。两边同名文件已有实际差异，不能直接互相覆盖。当前仓库整合已完成，整车双板协议与职责尚未统一。
+`NSE-AI-Roboat` 沿用旧工程目录拼写，新 GitHub 仓库名为 `NSE-AI-Robot`。两边同名文件已有实际差异，不能直接互相覆盖。当前已接入共用CAN2协议和双板任务分工，尚待实机接线、抓包与整车验证。
 
 ## 仓库目录
 
@@ -42,8 +43,11 @@ NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有�
 │   ├── VSCODE_GIT.md               # VS Code 暂存、提交、推送的操作步骤
 │   └── MIGRATION.md                # 旧仓库导入点、历史标签和本机备份位置
 ├── ai_md/                         # 跨项目参考、问题分析、验证结果和后续待办
+├── common/board_link/              # 共用CAN2协议、会话授权、热预算和STM32传输实现
+├── tests/board_link/               # 生产模块的主机离线与故障注入测试
 ├── scripts/
-│   └── build.ps1                  # 分别调用两套 CMake 构建；当前严格构建有已知阻断
+│   ├── build.ps1                  # 分别调用两套 CMake 构建
+│   └── test_board_link.py          # 协议、传输、裁判和拨弹的主机测试
 ├── NSE-AI-Roboat/                  # 底盘 / 导航工程，独立编译
 │   ├── application/               # 命令、底盘、云台、发射及机器人任务
 │   ├── bsp/                       # 板级外设封装
@@ -84,7 +88,7 @@ NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有�
 | `modules/` | `motor/` | DJI、DM、HT、LK 电机、舵机接口、步进电机占位文件和统一任务 |
 | `modules/` | `algorithm/` | PID、滤波、CRC、四元数 EKF 等算法 |
 | `modules/` | `imu/`、`BMI088/`、`ist8310/` | 姿态解算与惯性 / 磁传感器支持，含历史驱动 |
-| `modules/` | `message_center/`、`can_comm/` | 板内发布订阅与板间 CAN 封包 |
+| `modules/` | `message_center/`、`can_comm/` | 板内发布订阅与历史CAN封包；当前双板改用根目录 `common/board_link/` |
 | `modules/` | `master_machine/`、`remote/` | 上位机 / 视觉数据处理与 DBUS 遥控解析 |
 | `modules/` | `referee/`、`super_cap/` | 裁判系统协议 / UI、超级电容接口 |
 | `modules/` | `daemon/`、`alarm/`、`oled/` | 在线守护、蜂鸣器与 OLED 显示 |
@@ -128,7 +132,7 @@ NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有�
 | --- | --- | --- |
 | 原 Makefile 全量编译、链接、生成 ELF / HEX / BIN | 通过 | 通过 |
 | CMake 配置 | 通过 | 通过 |
-| CMake 严格编译 | 未通过：未使用符号告警 | 未通过：未使用符号告警 |
+| CMake 严格编译 | CAN2接入后已通过 | CAN2接入后已通过 |
 | 云台现有 5 个 Python 离线测试 | — | 全部通过 |
 
 ### 优先使用已验证的 Makefile
@@ -156,7 +160,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project chassis
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project gimbal
 ```
 
-这是严格构建入口，当前有已知编译阻断，详情在 [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md)。本次没有改动原固件源码或关闭告警。
+这是严格构建入口。CAN2接入已补齐共用源文件、底盘C++构建，并处理阻断构建的原有未使用符号/枚举覆盖问题；没有关闭 `-Wall -Werror`。当前结果见 [CAN2实现说明](ai_md/CAN2双板通信实现说明_2026-11-07.md)，迁移时的原始错误仍保存在问题记录中。
 
 导航串口工具源码在 [tools/nav_serial_sender](NSE-AI-Roboat/tools/nav_serial_sender/README.md)，另需对应 .NET SDK；视觉串口工具在 `NSEonLu/AI/`，依赖见各工具说明。离线控制测试需要 Python 和主机 GCC，例如：
 
@@ -176,6 +180,6 @@ python NSEonLu/AI/tests/test_yaw_mount.py
 
 两个工程的原当前分支历史与本地现场改动已保存；`legacy/chassis`、`legacy/gimbal` 标记迁移前 HEAD。源码目录保留原路径，没有改成 Git submodule。旧远程仓库未被修改。
 
-底盘 `ONE_BOARD` 与云台 `GIMBAL_BOARD` 的任务职责、消息结构、Yaw 电机配置存在差异，尚未完成统一协议和双板实机验证。底盘发射源码保留启用的强制拨弹测试段，但当前 `RobotInit/RobotTask` 中 `ShootInit/ShootTask` 调用已注释，该测试段当前没有被应用任务执行；后续恢复发射前需处理。具体问题和通信建议见 `ai_md`。本仓库的构建通过结论不代表已完成整车验证。
+当前用 `NSE_LOWER_BOARD` / `NSE_UPPER_BOARD` 明确职责，兼容保留原本地任务宏；线上契约统一在 `common/board_link/`，双板实机验证尚未完成。底盘发射源码保留启用的强制拨弹测试段，但当前 `RobotInit/RobotTask` 中 `ShootInit/ShootTask` 调用已注释，该测试段当前没有被应用任务执行；后续恢复发射前需处理。具体问题和通信建议见 `ai_md`。本仓库的构建通过结论不代表已完成整车验证。
 
 原项目来源及迁移细节见 [MIGRATION.md](docs/MIGRATION.md)。保留原 MIT 许可与署名，第三方组件各自条款见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及组件随附声明。

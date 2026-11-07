@@ -1,3 +1,4 @@
+#include <stdint.h>
 #ifndef SHOOT_H
 #define SHOOT_H
 
@@ -13,4 +14,8 @@ void ShootInit();
  */
 void ShootTask();
 
+uint8_t ShootFeedbackOnline(void);
+uint8_t ShootCanAccept(void);
+uint16_t ShootFault(void);
+uint32_t ShootCompletedCycles(void);
 #endif // SHOOT_H

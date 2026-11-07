@@ -7,6 +7,7 @@
 #include "bsp_usart.h"
 #include "FreeRTOS.h"
 #include "navigation_usart.h"
+#include "board_protocol.h"
 
 extern uint8_t UI_Seq;
 
@@ -87,6 +88,12 @@ typedef struct
  * @param referee_usart_handle 裁判系统串口handle；导航模式使用USART6
  * @return referee_info_t* 返回裁判系统反馈的数据,包括热量/血量/状态等
  */
+typedef struct {
+    uint8_t valid, robot_id, output_flags;
+    uint16_t heat, heat_limit, cooling, bullet_speed_cms, heat_seq, chassis_power_limit_w;
+} RefereeBoardStatus;
+/* 返回整份一致快照；valid的各位分别老化，不能以UART仍在线延长旧热量。 */
+void RefereeGetBoardStatus(RefereeBoardStatus *out);
 referee_info_t *RefereeInit(UART_HandleTypeDef *referee_usart_handle);
 
 /** Copy the latest valid referee HP/buff state for the ROS status frame. */

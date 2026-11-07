@@ -203,6 +203,7 @@ static void MyUIRefresh(referee_info_t *referee_recv_info, Referee_Interactive_i
     {
         switch (_Interactive_data->gimbal_mode)
         {
+        case GIMBAL_VISION_MODE: // 上板视觉模式沿用云台工作态显示，不改变控制。
         case GIMBAL_ZERO_FORCE:
         {
             UICharDraw(&UI_State_dyn[1], "sd1", UI_Graph_Change, 8, UI_Color_Yellow, 15, 2, 270, 700, "zeroforce");

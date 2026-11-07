@@ -10,6 +10,9 @@
 // ONE_BOARD 表示云台、底盘、发射、命令解析都运行在同一块控制板上。
 // 双板模式下，CHASSIS_BOARD 只运行底盘应用，GIMBAL_BOARD 运行命令/云台/发射应用，
 // 两块板通过 CANComm 传递 Chassis_Ctrl_Cmd_s 和 Chassis_Upload_Data_s。
+/* NSE_LOWER_BOARD是整车职责；旧板型宏仅兼容本板应用编译/消息中心。
+ * 下板虽保留ONE_BOARD本地发布订阅，整车已是CAN2双板，绝非切掉CMD/LK的旧CHASSIS_BOARD。 */
+#define NSE_LOWER_BOARD 1
 #define ONE_BOARD  // 单板控制整车
 // #define CHASSIS_BOARD  // 底盘板（双板模式）
 // #define GIMBAL_BOARD   // 云台板（双板模式）
@@ -176,7 +179,7 @@ typedef enum
 typedef enum
 {
     GIMBAL_ZERO_FORCE = 0,  // 云台零力/急停
-    GIMBAL_FREE_MODE,  // 随动档按电机编码器闭环，机械对齐目标为40280
+    GIMBAL_FREE_MODE,  // 随动档按电机编码器闭环，机械对齐目标为YAW_CHASSIS_ALIGN_ECD
     GIMBAL_GYRO_MODE,  // 云台按 IMU 姿态闭环，常用于正常射击/导航
 } gimbal_mode_e;
 
@@ -230,7 +233,7 @@ typedef struct
     float yaw_speed_cmd;  // LK yaw实时速度输入，直接来自遥控/鼠标原始控制量，云台任务内做死区和限幅
     float pitch;  // pitch 目标角或增量，具体含义由云台模式决定
     float chassis_rotate_wz;  // 底盘旋转角速度前馈/协同控制量，预留给云台使用
-    uint8_t chassis_follow_active;  // 为1时FREE模式锁定编码器40280，不启用IMU自稳
+    uint8_t chassis_follow_active;  // 为1时FREE模式锁定编码器YAW_CHASSIS_ALIGN_ECD，不启用IMU自稳
     gimbal_mode_e gimbal_mode;  // 云台控制模式
 } Gimbal_Ctrl_Cmd_s;
 
@@ -259,9 +262,9 @@ typedef struct
 {
     attitude_t gimbal_imu_data;  // 云台 IMU 姿态数据
     float yaw_motor_single_round_angle;  // LK YAW原始单圈机械角度，单位 deg
-    float yaw_encoder_relative_angle;  // 当前编码器相对固定40280的最短角差，范围[-180, 180)
+    float yaw_encoder_relative_angle;  // 当前编码器相对固定YAW_CHASSIS_ALIGN_ECD的最短角差，范围[-180, 180)
     float yaw_imu_control_angle;  // IMU原始YawTotalAngle，不再减去上电软件零位
-    int32_t yaw_encoder_error_count;  // 当前编码器值减40280后的16bit环绕计数差
+    int32_t yaw_encoder_error_count;  // 当前编码器值减YAW_CHASSIS_ALIGN_ECD后的16bit环绕计数差
     uint16_t yaw_encoder_ecd;  // LK回复帧DATA[6:7]的原始编码器值
     uint8_t yaw_follow_ready;  // LK反馈稳定且上电回零完成后为1
 } Gimbal_Upload_Data_s;

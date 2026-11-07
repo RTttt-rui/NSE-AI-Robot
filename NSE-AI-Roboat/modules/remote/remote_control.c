@@ -5,6 +5,11 @@
 #include "stdlib.h"
 #include "daemon.h"
 #include "bsp_log.h"
+#include "FreeRTOS.h"
+#include "task.h"
+static uint16_t valid_rc_seq;
+static uint32_t valid_rc_at;
+static uint8_t valid_rc_seen;
 
 #define REMOTE_CONTROL_FRAME_SIZE 18u // 遥控器接收的buffer大小
 
@@ -93,8 +98,17 @@ static void sbus_to_rc(const uint8_t *sbus_buf)
  */
 static void RemoteControlRxCallback()
 {
-    DaemonReload(rc_daemon_instance);         // 先喂狗
-    sbus_to_rc(rc_usart_instance->recv_buff); // 进行协议解析
+    const uint8_t *b=rc_usart_instance->recv_buff;
+    if(rc_usart_instance->recv_len!=REMOTE_CONTROL_FRAME_SIZE)return;
+    int ch[5]={((b[0]|(b[1]<<8))&2047)-1024,(((b[1]>>3)|(b[2]<<5))&2047)-1024,
+        (((b[2]>>6)|(b[3]<<2)|(b[4]<<10))&2047)-1024,(((b[4]>>1)|(b[5]<<7))&2047)-1024,
+        ((b[16]|(b[17]<<8))&2047)-1024};
+    for(unsigned i=0;i<5;i++)if(ch[i]<-660||ch[i]>660)return;
+    unsigned right=(b[5]>>4)&3, left=(b[5]>>6)&3;
+    if(!right||!left)return; // 未使用的键鼠字节不参与本项目通道有效性判断。
+    sbus_to_rc(b);
+    valid_rc_seq++;valid_rc_at=HAL_GetTick();valid_rc_seen=1;
+    DaemonReload(rc_daemon_instance); // 只有通过合法性检查的新样本才喂狗/刷新时间。
 }
 
 /**
@@ -133,4 +147,13 @@ uint8_t RemoteControlIsOnline()
     if (rc_init_flag)
         return DaemonIsOnline(rc_daemon_instance);
     return 0;
+}
+uint8_t RemoteControlSnapshot(RC_ctrl_t *out,uint16_t *seq,uint16_t *age_ms)
+{
+    uint32_t age;uint8_t valid;
+    taskENTER_CRITICAL();
+    age=HAL_GetTick()-valid_rc_at;valid=valid_rc_seen&&rc_init_flag&&age<100u&&DaemonIsOnline(rc_daemon_instance);
+    *out=rc_ctrl[TEMP];*seq=valid_rc_seq;*age_ms=(uint16_t)(age>65535u?65535u:age);
+    taskEXIT_CRITICAL();
+    return valid;
 }

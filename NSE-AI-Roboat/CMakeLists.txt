@@ -8,15 +8,19 @@ set(CMAKE_C_COMPILER_FORCED TRUE) # skip compiler test
 set(CMAKE_CXX_COMPILER_FORCED TRUE)
 set(CMAKE_C_COMPILER arm-none-eabi-gcc)
 set(CMAKE_ASM_COMPILER arm-none-eabi-gcc)
+set(CMAKE_CXX_COMPILER arm-none-eabi-g++)
 set(CMAKE_OBJCOPY arm-none-eabi-objcopy)
 set(CMAKE_OBJDUMP arm-none-eabi-objdump)
 set(SIZE arm-none-eabi-size) 
 set(CMAKE_AR arm-none-eabi-ar)
 set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
+include_directories("${CMAKE_CURRENT_LIST_DIR}/../common/board_link")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) 
 
 # 指定工程名称和语言类型
-project(basic_framework C ASM) 
+project(basic_framework C CXX ASM)
 
 # 选择构建类型
 set(CMAKE_BUILD_TYPE Debug) # Debug Release RelWithDebInfo MinSizeRel
@@ -77,6 +81,14 @@ file(GLOB_RECURSE SOURCES
     "application/*.c"
 )
 
+# 共用CAN2协议/传输仅维护一份；两板明确引用同一源文件。
+list(APPEND SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/../common/board_link/board_protocol.c"
+    "${CMAKE_CURRENT_LIST_DIR}/../common/board_link/board_link.c")
+list(APPEND SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/modules/powercontrol/power_manager.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/modules/powercontrol/power_manager_api.cpp")
+
 # 汇编文件路径
 # ENABLE_LANGUAGE(ASM)
 set(ASM_SOURCES
@@ -103,7 +115,7 @@ endif ()
 
 # build binary and hex file
 add_executable(${PROJECT_NAME}.elf  ${SOURCES} ${ASM_SOURCES} ${LINKER_SCRIPT})
-target_link_libraries(${PROJECT_NAME}.elf ${DSP_NAME} m) # link DSP lib and math lib
+target_link_libraries(${PROJECT_NAME}.elf ${DSP_NAME} stdc++ m) # link DSP lib and math lib
 
 add_custom_command(
     TARGET ${PROJECT_NAME}.elf POST_BUILD

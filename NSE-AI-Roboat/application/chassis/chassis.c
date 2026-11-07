@@ -48,7 +48,9 @@ static Chassis_Ctrl_Cmd_s chassis_cmd_recv;         // 底盘接收到的控制�
 static Chassis_Upload_Data_s chassis_feedback_data; // 底盘回传的反馈数据
 static PIDInstance buffer_PID;             // 用于底盘的缓冲能量PID
 static referee_info_t *referee_data;       // 用于获取裁判系统的数据
+#if !defined(NSE_LOWER_BOARD)
 static Referee_Interactive_info_t ui_data; // UI数据，将底盘中的数据传入此结构体的对应变量中，UI会自动检测是否变化，对应显示UI
+#endif
 #if defined(NAVIGATION_USE_USART6)
 static referee_info_t navigation_default_referee_data; // 导航模式下使用默认功率限制
 #endif
@@ -347,7 +349,7 @@ void ChassisInit()
  * @brief 计算每个轮毂电机的输出,正运动学解算
  *        用宏进行预替换减小开销,运动解算具体过程参考教程
  */
-//#if !OMNI_DRIVE
+#if !OMNI_DRIVE
 static void MecanumCalculate()
 {
     vt_lf = -chassis_vx - chassis_vy - chassis_cmd_recv.wz * LF_CENTER;
@@ -355,9 +357,9 @@ static void MecanumCalculate()
     vt_lb = chassis_vx - chassis_vy - chassis_cmd_recv.wz * LB_CENTER;
     vt_rb = chassis_vx + chassis_vy - chassis_cmd_recv.wz * RB_CENTER;
 }
-//#endif /* !OMNI_DRIVE */
+#endif /* !OMNI_DRIVE */
 
-//#if OMNI_DRIVE
+#if OMNI_DRIVE
 #define COS45 0.70710678f
 // 全向轮 X 型排列: 四个轮子距中心等距 (用 LF_CENTER 近似, 四个 CENTER 宏值相等时成立)
 #define OMNI_L (LF_CENTER)
@@ -376,7 +378,7 @@ static void OmniCalculate()
     vt_lb = -chassis_vy * COS45 - chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
     vt_rb =  chassis_vy * COS45 - chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
 }
-//#endif /* OMNI_DRIVE */
+#endif /* OMNI_DRIVE */
 
 /**
  * @brief 根据裁判系统和电容剩余容量对输出进行限制并设置电机参考值
@@ -428,7 +430,11 @@ void ChassisTask()
 #endif
 
     // 设置功率上限（从裁判系统获取，若裁判系统未就绪则用默认80W）
-    ChassisPowerAdapter_SetLimit(referee_data->GameRobotState.chassis_power_limit);
+    RefereeBoardStatus live_referee;
+    RefereeGetBoardStatus(&live_referee);
+    /* 缺失数据时保留明确的80W降级配置；有效裁判值优先，不能一直使用初始化假数据。 */
+    ChassisPowerAdapter_SetLimit((live_referee.valid&BP_REF_STATE)?
+        live_referee.chassis_power_limit_w:NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT);
     if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE)
     { // 如果出现重要模块离线或遥控器设置为急停,让电机停止
         DJIMotorStop(motor_lf);

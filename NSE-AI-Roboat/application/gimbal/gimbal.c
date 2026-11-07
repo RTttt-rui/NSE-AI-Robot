@@ -75,7 +75,7 @@ static uint8_t yaw_last_encoder_follow_mode;
 
 /*
  * 普通GYRO模式直接使用IMU YawTotalAngle，不建立“上电IMU=0°”的软件零位；
- * 上电回零和随动档使用LK原始编码器值减固定机械零位40280。
+ * 上电回零和随动档使用LK原始编码器值减固定机械零位YAW_CHASSIS_ALIGN_ECD。
  * 这些变量保留为全局符号，便于实机调试器直接观察。
  */
 float yaw_imu_control_angle;
@@ -356,7 +356,7 @@ void GimbalTask()
 
     /*
      * LK连续在线500ms且相邻反馈无大跳变后才允许回零或控制。
-     * 掉线、异常跳变会撤销使能，并在反馈重新稳定后重新回到40280。
+     * 掉线、异常跳变会撤销使能，并在反馈重新稳定后重新回到YAW_CHASSIS_ALIGN_ECD。
      */
     float now_ms = DWT_GetTimeline_ms();
     uint8_t yaw_online = LKMotorIsOnline(yaw_motor);
@@ -535,7 +535,7 @@ void GimbalTask()
                  * 右拨杆上档采用“打杆转速、回中机械对中”：
                  * 1. 打杆时沿用6e96341验证过的IMU角速度环，遥控器直接驱动YAW；
                  * 2. 同一个2rad/s目标前馈给底盘，编码器PD负责让底盘追上云台；
-                 * 3. 回中后切回LK编码器角度环，主动回到固定机械零位40280。
+                 * 3. 回中后切回LK编码器角度环，主动回到固定机械零位YAW_CHASSIS_ALIGN_ECD。
                  * 这里只使用IMU角速度反馈，不使用IMU Yaw角度自稳。
                  */
                 yaw_remote_input = gimbal_cmd_recv.yaw_speed_cmd;

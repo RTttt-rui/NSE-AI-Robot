@@ -10,9 +10,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / "application/cmd/robot_cmd.c").read_text(encoding="utf-8")
-start = source.index("static void VisionAutoAimSet()")
-end = source.index("\nvoid RobotCMDInit()", start)
-function = source[start:end]
+function = re.search(r"static void VisionAutoAimSet\([^\n]*\)\s*\{.*?^\}", source, re.M | re.S).group(0)
+
 defines = (ROOT / "application/robot_def.h").read_text(encoding="utf-8")
 names = [
     "GYRO2GIMBAL_DIR_PITCH", "VISION_YAW_DIR", "VISION_PITCH_DIR",

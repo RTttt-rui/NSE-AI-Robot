@@ -3,7 +3,6 @@
 #include "user_lib.h"
 #include "daemon.h"
 
-static DaemonInstance *bmi088_daemon_instance __attribute__((unused));
 
 // ---------------------------以下私有函数,用于读写BMI088寄存器封装,blocking--------------------------------//
 /**
@@ -229,6 +228,7 @@ static void BMI088GyroINTCallback(GPIOInstance *gpio)
     bmi088->update_flag.imu_ready = 1;
     bmi088->update_flag.gyro = 1;
     uint8_t whoami_check = 0;
+    (void)whoami_check; // 原驱动预留身份检查值，当前路径未消费，保持原读取行为。
     (void)whoami_check;
     //do{BMI088GyroRead(bmi088, BMI088_GYRO_CHIP_ID, &whoami_check, 1);}while(whoami_check != BMI088_GYRO_CHIP_ID_VALUE);
 

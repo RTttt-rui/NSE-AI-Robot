@@ -8,6 +8,7 @@
 
 #include "power_manager_api.h"
 #include "power_manager.h"
+#include <cmath>
 #include "FreeRTOS.h"           // pvPortMalloc / vPortFree
 
 // ==================== M3508 电机功率模型拟合参数 ====================
@@ -109,7 +110,8 @@ void ChassisPower_Update(void)
 
 void ChassisPower_SetLimit(float power_limit)
 {
-    if (power_limit > 0)
+    /* 有效裁判0W也是真实限制，不能沿用上一个80W；无效输入由应用选择降级值。 */
+    if (std::isfinite(power_limit) && power_limit >= 0)
         total_power_limit_w = power_limit;
 }
 

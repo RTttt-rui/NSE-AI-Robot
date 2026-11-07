@@ -10,7 +10,9 @@ static uint8_t idx; // 用于记录当前的daemon instance数量,配合回调�
 
 DaemonInstance *DaemonRegister(Daemon_Init_Config_s *config)
 {
+    if (!config || idx >= DAEMON_MX_CNT) return NULL;
     DaemonInstance *instance = (DaemonInstance *)malloc(sizeof(DaemonInstance));
+    if (!instance) return NULL;
     memset(instance, 0, sizeof(DaemonInstance));
 
     instance->owner_id = config->owner_id;
@@ -18,7 +20,7 @@ DaemonInstance *DaemonRegister(Daemon_Init_Config_s *config)
     instance->callback = config->callback;
     instance->temp_count = config->init_count == 0 ? 100 : config->init_count; // 默认值为100,初始计数
 
-    instance->temp_count = config->reload_count;
+    instance->temp_count = config->init_count; // 0表示尚无有效数据；不得覆盖成未经默认处理的reload_count。
     daemon_instances[idx++] = instance;
     return instance;
 }
@@ -26,12 +28,14 @@ DaemonInstance *DaemonRegister(Daemon_Init_Config_s *config)
 /* "喂狗"函数 */
 void DaemonReload(DaemonInstance *instance)
 {
+    if (!instance) return;
     instance->temp_count = instance->reload_count;
+    instance->offline_reported = 0;
 }
 
 uint8_t DaemonIsOnline(DaemonInstance *instance)
 {
-    return instance->temp_count > 0;
+    return instance && instance->temp_count > 0;
 }
 
 void DaemonTask()
@@ -43,8 +47,9 @@ void DaemonTask()
         dins = daemon_instances[i];
         if (dins->temp_count > 0) // 如果计数器还有值,说明上一次喂狗后还没有超时,则计数器减一
             dins->temp_count--;
-        else if (dins->callback) // 等于零说明超时了,调用回调函数(如果有的话)
+        else if (dins->callback && !dins->offline_reported) // 等于零说明超时了,调用回调函数(如果有的话)
         {
+            dins->offline_reported = 1;
             dins->callback(dins->owner_id); // module内可以将owner_id强制类型转换成自身类型从而调用特定module的offline callback
             // @todo 为蜂鸣器/led等增加离线报警的功能,非常关键!
         }

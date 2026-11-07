@@ -1,3 +1,5 @@
+#include "robot_def.h"
+#if !defined(NSE_LOWER_BOARD)
 #include "shoot.h"
 #include "robot_def.h"
 #include "jam_detector.h"
@@ -244,3 +246,4 @@ void ShootTask()
     // 反馈数据,目前暂时没有要设定的反馈数据,后续可能增加应用离线监测以及卡弹反馈
     PubPushMessage(shoot_pub, (void *)&shoot_feedback_data);
 }
+#endif /* 当前板角色不运行这个遗留应用。 */

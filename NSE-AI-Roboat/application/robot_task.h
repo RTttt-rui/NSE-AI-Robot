@@ -13,6 +13,7 @@
 #include "referee_task.h"
 #include "master_process.h"
 #include "daemon.h"
+#include "board_link.h"
 #include "HT04.h"
 #include "buzzer.h"
 
@@ -102,6 +103,7 @@ __attribute__((noreturn)) void StartDAEMONTASK(void const *argument)
     {
         // 100Hz
         daemon_start = DWT_GetTimeline_ms();
+        BoardLinkService(); // 任务上下文恢复CAN2；禁止在接收ISR等待Stop/Start。
         DaemonTask();
         BuzzerTask();
         daemon_dt = DWT_GetTimeline_ms() - daemon_start;

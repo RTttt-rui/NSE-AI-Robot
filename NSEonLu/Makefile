@@ -160,6 +160,8 @@ application/shoot/shoot.c \
 application/cmd/robot_cmd.c \
 application/robot.c
 
+C_SOURCES += ../common/board_link/board_protocol.c ../common/board_link/board_link.c
+
 # ASM sources
 ASM_SOURCES =  \
 startup_stm32f407xx.s \
@@ -277,6 +279,7 @@ C_INCLUDES =  \
 # compile gcc flags
 ASFLAGS = $(MCU) $(AS_DEFS) $(AS_INCLUDES) $(OPT) -fdata-sections -ffunction-sections
 
+C_INCLUDES += -I../common/board_link
 CFLAGS += $(MCU) $(C_DEFS) $(C_INCLUDES) $(OPT) -fdata-sections -ffunction-sections -fmessage-length=0 -Werror
 
 ifeq ($(DEBUG), 1)

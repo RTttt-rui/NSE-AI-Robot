@@ -1,3 +1,5 @@
+#include "robot_def.h"
+#if !defined(NSE_UPPER_BOARD)
 /**
  * @file chassis.c
  * @author NeoZeng neozng1@hnu.edu.cn
@@ -262,3 +264,4 @@ void ChassisTask()
     CANCommSend(chasiss_can_comm, (void *)&chassis_feedback_data);
 #endif // CHASSIS_BOARD
 }
+#endif /* 当前板角色不运行这个遗留应用。 */

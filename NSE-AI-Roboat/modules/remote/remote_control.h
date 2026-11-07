@@ -130,4 +130,6 @@ RC_ctrl_t *RemoteControlInit(UART_HandleTypeDef *rc_usart_handle);
  */
 uint8_t RemoteControlIsOnline();
 
+/* 一致读取真实UART输入：seq只随合法DBUS样本增加；age与CAN发包频率无关。 */
+uint8_t RemoteControlSnapshot(RC_ctrl_t *out, uint16_t *seq, uint16_t *age_ms);
 #endif

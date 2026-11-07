@@ -4,6 +4,8 @@
 
 目录存在不代表对应功能正在运行：先核对 `application/robot_def.h` 的宏、初始化调用和 Makefile 源文件列表。第三方代码按组件解释，不逐个列出 HAL / CMSIS 头文件。
 
+当前CAN2实现请同时阅读 [实现说明](../ai_md/CAN2双板通信实现说明_2026-11-07.md)。旧框架目录保留，但当前板间传输已由共用模块承担。
+
 ## 1. 统一仓库外层
 
 | 路径 | 用途 |
@@ -15,7 +17,10 @@
 | `docs/GIT_WORKFLOW.md` | 单仓库管理与按项目提交的约定 |
 | `docs/VSCODE_GIT.md` | VS Code 中暂存、提交、推送的步骤 |
 | `docs/MIGRATION.md` | 原分支、HEAD、历史导入与本地恢复材料 |
-| `scripts/build.ps1` | 分别调用两个工程的 CMake，不执行烧录；当前严格编译有已知问题 |
+| `scripts/build.ps1` | 分别调用两个工程的CMake，不执行烧录；CAN2接入后严格构建已通过 |
+| `scripts/test_board_link.py` | 共用协议、真实CAN2适配器、裁判解析和拨弹执行的主机测试入口 |
+| `common/board_link/` | 两板共用的线协议、序号/授权/热预算、CAN2分片和恢复及配置 |
+| `tests/board_link/` | 主机测试、假CAN/UART/电机接口与故障注入 |
 | `NSE-AI-Robot.code-workspace` | VS Code 同时显示根目录、底盘、云台三个文件夹视图；三个视图共用一个 Git 仓库 |
 | `.gitignore` | 全仓库后续文件跟踪规则，子工程的 `.gitignore` 也继续生效 |
 | `LICENSE`、`THIRD_PARTY_NOTICES.md` | 原许可文本、来源与组件许可说明 |
@@ -94,7 +99,7 @@ BSP 封装 STM32 外设接口，供模块注册实例和收发数据。修改接
 | 路径 | 作用 |
 | --- | --- |
 | `message_center/` | 板内发布订阅，使命令和执行模块通过消息交换数据 |
-| `can_comm/` | 板间 CAN 数据封装、分包与重组；两边数据结构仍需对齐 |
+| `can_comm/` | 历史CAN封包代码保留；当前两板应用不再注册其旧实例，使用共用BoardLink |
 | `master_machine/` | 上位机 / 视觉通信处理，含 `master_process.*` 与 `seasky_protocol.*` 等实现 |
 | `remote/` | 遥控器 DBUS 数据解析与状态 |
 | `referee/` | 裁判串口接收解析、协议结构、CRC 与 UI |
@@ -176,7 +181,7 @@ CubeMX 重新生成代码前需核对用户代码区和现有改动；当前资�
 | --- | --- |
 | `Makefile` | 当前已验证构建入口，需跟踪；新增源文件时检查列表 |
 | `Makefile.upgrade` | 历史构建文件，保留作比较；并非当前验证入口 |
-| `CMakeLists.txt` | CMake 构建配置，需跟踪；底盘 C++ 源码列表尚未与 Makefile 对齐 |
+| `CMakeLists.txt` | CMake构建配置，需跟踪；已加入共用CAN2模块与底盘C++功率管理源码 |
 | `basic_framework.ioc`、`.mxproject` | CubeMX 配置及元数据，需跟踪 |
 | `startup_stm32f407xx.s` | 中断向量和 MCU 启动汇编，需跟踪 |
 | `STM32F407IGHx_FLASH.ld` | Flash / RAM 地址和段布局，需跟踪 |

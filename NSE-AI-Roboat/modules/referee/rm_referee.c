@@ -17,6 +17,10 @@
 #include "daemon.h"
 #include "bsp_log.h"
 #include "cmsis_os.h"
+#include <math.h>
+static uint32_t state_at, heat_at, speed_at;
+static uint16_t heat_sequence;
+static uint8_t seen_groups;
 
 #define RE_RX_BUFFER_SIZE 255u // 裁判系统接收缓冲区大小
 
@@ -120,9 +124,11 @@ static void JudgeReadData(uint8_t *buff)
 				case ID_game_robot_state: // 0x0201
 					memcpy(&referee_info.GameRobotState, (buff + DATA_Offset), LEN_game_robot_state);
 					referee_robot_state_valid = 1;
+                    state_at=HAL_GetTick();seen_groups|=BP_REF_STATE;
 					break;
 				case ID_power_heat_data: // 0x0202
 					memcpy(&referee_info.PowerHeatData, (buff + DATA_Offset), LEN_power_heat_data);
+                    heat_at=HAL_GetTick();heat_sequence++;seen_groups|=BP_REF_HEAT;
 					break;
 				case ID_game_robot_pos: // 0x0203
 					memcpy(&referee_info.GameRobotPos, (buff + DATA_Offset), LEN_game_robot_pos);
@@ -138,6 +144,7 @@ static void JudgeReadData(uint8_t *buff)
 					break;
 				case ID_shoot_data: // 0x0207
 					memcpy(&referee_info.ShootData, (buff + DATA_Offset), LEN_shoot_data);
+                    speed_at=HAL_GetTick();seen_groups|=BP_REF_SPEED;
 					break;
 				case ID_student_interactive: // 0x0301   syhtodo接收代码未测试
 					memcpy(&referee_info.ReceiveData, (buff + DATA_Offset), LEN_receive_data);
@@ -198,6 +205,7 @@ static void RefereeLostCallback(void *arg)
 {
 	(void)arg;
 	referee_robot_state_valid = 0;
+    seen_groups=0;
 	referee_parse_len = 0;
 	memset(&referee_info.BuffMusk, 0, sizeof(referee_info.BuffMusk));
 	USARTServiceInit(referee_usart_instance);
@@ -207,8 +215,10 @@ static void RefereeLostCallback(void *arg)
 /* 裁判系统通信初始化 */
 referee_info_t *RefereeInit(UART_HandleTypeDef *referee_usart_handle)
 {
+    if(referee_usart_instance)return &referee_info; // CMD/Chassis/UI不得重复注册同一UART。
 	USART_Init_Config_s conf;
 	referee_robot_state_valid = 0;
+    seen_groups=0;
 	referee_parse_len = 0;
 	conf.module_callback = RefereeRxCallback;
 	conf.usart_handle = referee_usart_handle;
@@ -233,4 +243,34 @@ void RefereeSend(uint8_t *send, uint16_t tx_len)
 {
 	USARTSend(referee_usart_instance, send, tx_len, USART_TRANSFER_DMA);
 	osDelay(115);
+}
+
+void RefereeGetBoardStatus(RefereeBoardStatus *out)
+{
+    /* 三类命令有不同刷新周期。以下期限只属于本组，任何其他合法帧都不能续期。
+     * 供电位在此仅复制到字段；是否控制输出由应用决定，本轮按用户要求不使用。 */
+    uint32_t now=HAL_GetTick();float speed;
+    taskENTER_CRITICAL();
+    memset(out,0,sizeof(*out));
+    if((seen_groups&BP_REF_STATE)&&now-state_at<1000u){
+        out->valid|=BP_REF_STATE;out->robot_id=referee_info.GameRobotState.robot_id;
+        out->heat_limit=referee_info.GameRobotState.shooter_barrel_heat_limit;
+        out->cooling=referee_info.GameRobotState.shooter_barrel_cooling_value;
+        out->chassis_power_limit_w=referee_info.GameRobotState.chassis_power_limit;
+        if(referee_info.GameRobotState.power_management_chassis_output)out->output_flags|=BP_OUTPUT_CHASSIS;
+        if(referee_info.GameRobotState.power_management_gimbal_output)out->output_flags|=BP_OUTPUT_GIMBAL;
+        if(referee_info.GameRobotState.power_management_shooter_output)out->output_flags|=BP_OUTPUT_SHOOTER;
+    }
+    /* 第一17mm枪管的真实热量；heat_seq只在接收0x0202时递增。 */
+    if((seen_groups&BP_REF_HEAT)&&now-heat_at<300u){
+        out->valid|=BP_REF_HEAT;out->heat=referee_info.PowerHeatData.shooter_17mm_1_barrel_heat;
+        out->heat_seq=heat_sequence;
+    }
+    speed=referee_info.ShootData.bullet_speed;
+    /* 0x0207是实际射击事件，并非周期心跳。无新事件时不伪造新弹速样本。 */
+    if((seen_groups&BP_REF_SPEED)&&now-speed_at<2000u&&referee_info.ShootData.shooter_id==1&&
+       referee_info.ShootData.bullet_type==1&&isfinite(speed)&&speed>0&&speed<655.35f){
+        out->valid|=BP_REF_SPEED;out->bullet_speed_cms=(uint16_t)(speed*100.0f);
+    }
+    taskEXIT_CRITICAL();
 }

@@ -19,6 +19,9 @@
 /* 开发板类型定义,烧录时注意不要弄错对应功能;修改定义后需要重新编译,只能存在一个定义! */
 //#define ONE_BOARD // 单板控制整车
 // #define CHASSIS_BOARD //底盘板
+/* NSE_UPPER_BOARD是整车职责；旧板型宏仅兼容本板应用编译/消息中心。
+ * 下板虽保留ONE_BOARD本地发布订阅，整车已是CAN2双板，绝非切掉CMD/LK的旧CHASSIS_BOARD。 */
+#define NSE_UPPER_BOARD 1
 #define GIMBAL_BOARD  //云台板
 
 // #define VISION_USE_UART // 使用原有 USART + DMA 发送视觉数据
@@ -222,6 +225,10 @@ typedef struct
     Bullet_Speed_e bullet_speed; // 弹速枚举
     uint8_t rest_heat;
     float shoot_rate; // 连续发射的射频,unit per s,发/秒
+    uint8_t fire_authorized; // CMD统一授权：链路/遥控/裁判/归中/热量检查均通过。
+    uint8_t fire_count; // 仅本周期新token有效；没有新token时不得自行增加拨盘目标。
+    uint16_t fire_id; // 上板本地动作序号，Shoot按source_boot+fire_id去重。
+    uint32_t source_boot; // 下板会话变化后旧动作不能恢复执行。
 } Shoot_Ctrl_Cmd_s;
 
 /* ----------------gimbal/shoot/chassis发布的反馈数据----------------*/
