@@ -28,7 +28,7 @@
 // 云台参数
 #define GIMBAL_YAW_CENTER_ECD 2600u // yaw 上电归中编码器值，此位置定义为 yaw=0°
 #define YAW_CHASSIS_ALIGN_ECD GIMBAL_YAW_CENTER_ECD // 底盘对齐与云台零位使用同一标定
-#define GIMBAL_YAW_ENCODER_TO_IMU_DIR 1.0f // 编码器递增与IMU yaw递增同向为+1，反向为-1
+#define GIMBAL_YAW_ENCODER_TO_IMU_DIR 1.0f // 恢复bb44372的编码器到IMU映射；与YAW最终输出NORMAL配对，撤销导致向外推的反向安装假设
 #define GIMBAL_YAW_HOME_TOLERANCE_ECD 23u // 直接判定2600±23格，即2577~2623；约±1度
 #define GIMBAL_YAW_HOME_START_DELAY_MS 500.0f // 有效反馈及使能持续500ms后开始归中
 #define GIMBAL_YAW_HOME_SETTLE_MS 100.0f // 编码器在2577~2623内持续100ms后放行，无角速度门槛
@@ -78,9 +78,10 @@
 #define GIMBAL_MOMENT_ARM 0.0f          // 重力作用力臂 m
 #define GIMBAL_OFFSET_ANGLE 0.0f        // pitch 水平零位偏置角 rad
 
-/* 力矩限幅:内环 speed_PID.MaxOut 即最终电流(力矩)上限,3D 打印小云台务必取小值实测 */
-#define GIMBAL_PITCH_TORQUE_LIMIT 20000.0f // pitch 内环电流上限
-#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环电流上限
+/* 历史宏名保留。当前GM6020发送0x1FF/0x2FF，按官方手册属于电压控制，
+ * speed_PID.MaxOut限制的是CAN驱动命令，不是安培或牛米；本次不改协议或限幅数值。 */
+#define GIMBAL_PITCH_TORQUE_LIMIT 20000.0f // pitch 内环CAN驱动命令上限
+#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环CAN驱动命令上限
 // 发射参数
 #define ONE_BULLET_DELTA_ANGLE 36    // 发射一发弹丸拨盘转动的距离,由机械设计图纸给出
 #define REDUCTION_RATIO_LOADER 36.0f // 2006拨盘电机的减速比,英雄需要修改为3508的19.0f

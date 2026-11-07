@@ -116,6 +116,19 @@ static void near(float a, float b) { assert(fabsf(a-b)<0.0002f); }
 '''
 tests = r'''
 int main(void) {
+    // Receiver polarity is corrected only in the manual target mapping.
+    const int channels[]={-660, -330, 0, 330, 660};
+    const float yaw_targets[]={60, 30, 0, -30, -60}, pitch_targets[]={-30, -15, 0, 15, 30};
+    rc_data[TEMP].rc.switch_right=RC_SW_MID;
+    for (unsigned int i=0; i<5; ++i) {
+        rc_data[TEMP].rc.rocker_l_=channels[i];
+        rc_data[TEMP].rc.rocker_l1=channels[i];
+        RemoteControlSet();
+        near(gimbal_cmd_send.yaw, yaw_targets[i]);
+        near(gimbal_cmd_send.pitch, pitch_targets[i]);
+    }
+    rc_data[TEMP].rc.rocker_l1=0;
+
     // Right-up recovery and every valid right-switch position choose a live mode.
     const int switches[]={RC_SW_UP, RC_SW_MID, RC_SW_DOWN};
     rc_data[TEMP].rc.switch_left=RC_SW_DOWN;
@@ -125,7 +138,7 @@ int main(void) {
         rc_data[TEMP].rc.rocker_l_=110;
         RemoteControlSet();
         assert(gimbal_cmd_send.gimbal_mode!=GIMBAL_ZERO_FORCE);
-        near(gimbal_cmd_send.yaw, 10);
+        near(gimbal_cmd_send.yaw, -10);
     }
 
     gimbal_cmd_send.gimbal_mode=GIMBAL_FREE_MODE;
@@ -133,12 +146,12 @@ int main(void) {
     yaw_motor->measure.ecd=3000;
     imu.YawTotalAngle=20;
     now=0; RobotCMDTask();
-    near(gimbal_cmd_send.yaw, 10); // Regression: the complete CMD task must not erase the joystick request.
+    near(gimbal_cmd_send.yaw, -10); // Regression: the complete CMD task must not erase the joystick request.
     assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
     GimbalTask();
     assert(yaw_home.state==YAW_HOME_WAIT && yaw_motor->stop_flag==MOTOR_STOP);
     now=500; RobotCMDTask(); GimbalTask();
-    assert(fabsf(yaw_motor->motor_controller.pid_ref- (yaw_home.imu_zero_deg+10))>1);
+    assert(fabsf(yaw_motor->motor_controller.pid_ref- (yaw_home.imu_zero_deg-10))>1);
     assert(yaw_home.state==YAW_HOME_SEEK && yaw_motor->stop_flag==MOTOR_ENALBED);
     assert(pitch_motor->stop_flag==MOTOR_STOP);
     now=50000; GimbalTask();
@@ -153,8 +166,8 @@ int main(void) {
     assert(yaw_home.state==YAW_HOME_READY && gimbal_feedback_data.yaw_homed);
     assert(yaw_motor->stop_flag==MOTOR_ENALBED && pitch_motor->stop_flag==MOTOR_ENALBED);
     near(yaw_motor->motor_controller.angle_PID.MaxOut, yaw_normal_max_out);
-    near(gimbal_cmd_send.yaw, 10);
-    near(yaw_motor->motor_controller.pid_ref, yaw_home.imu_zero_deg+10);
+    near(gimbal_cmd_send.yaw, -10);
+    near(yaw_motor->motor_controller.pid_ref, yaw_home.imu_zero_deg-10);
     float zero=yaw_home.imu_zero_deg;
 
     // Production mode branches must pass through the joystick target, not home target 0.

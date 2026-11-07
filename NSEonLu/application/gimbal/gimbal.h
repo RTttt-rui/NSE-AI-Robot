@@ -78,7 +78,12 @@ static inline void GimbalYawHomeUpdate(GimbalYawHome *home,
     }
 
     int32_t delta = GimbalYawEncoderDelta(ecd, config->center_ecd);
-    // 仅为原有deg制PID/IMU坐标生成偏置；下方完成判据直接比较整数编码器。
+    /* delta始终是电机原始编码器坐标，只在这里乘一次encoder_to_imu_dir。
+     * SEEK目标为imu_zero，故本次更新时位置误差为：
+     *   imu_zero - imu_yaw = -delta * (360/8192) * encoder_to_imu_dir。
+     * 原始IMU反馈、下方对称容差及2600中心都不再取反；否则重复改变归中方向。
+     * 最终驱动符号由gimbal.c的电机配置在PID之后处理。
+     * 注意：此等式只说明更新瞬间的位置误差，运动中的陀螺反馈和微分项仍参与控制。 */
     home->feedback_deg = (float)delta * (360.0f / 8192.0f) * config->encoder_to_imu_dir;
     home->imu_zero_deg = imu_yaw_deg - home->feedback_deg;
 

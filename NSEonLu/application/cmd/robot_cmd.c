@@ -381,7 +381,11 @@ static void RemoteControlSet()
     // 云台参数,确定云台控制数据
     // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理
     { // 2600归中位置统一为0°，不再另取首次手动控制时的IMU角度作为零位。
-        float yaw_target = GIMBAL_YAW_ABS_RANGE *
+        /* 现场确认归中/IMU纠偏正常，但遥控左右与期望相反。
+         * 仅将左摇杆水平通道反号后生成yaw目标；满杆仍为对称±60°、回中仍为0°。
+         * 此处是操作方向映射，不改电机输出极性、IMU反馈或归中零位。
+         * 视觉由独立入口生成目标，不经过本映射。 */
+        float yaw_target = -GIMBAL_YAW_ABS_RANGE *
             LimitFloat((float)rc_data[TEMP].rc.rocker_l_ / RC_ROCKER_VALUE_MAX, -1.0f, 1.0f);
 
         gimbal_cmd_send.yaw = yaw_target;

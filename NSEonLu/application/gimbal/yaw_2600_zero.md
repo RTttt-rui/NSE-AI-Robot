@@ -25,6 +25,29 @@ Yaw 电机单圈编码器的 **2600** 定义为云台 **0°**。每次上电，�
 
 “上电归中”遵循现有控制使能：如果遥控器当前让云台处于零力矩，不会绕过零力矩状态自行运动。自由、陀螺仪或视觉控制启用后，归中流程自动运行。遥控器离线检测仍取决于项目原有逻辑，本次未新增遥控器看门狗。
 
+## 2026-10-31：依据实测撤销错误的安装极性假设
+
+用户确认：目标为0时，手拨到中点左侧电机继续推左，拨到右侧继续推右。现场日志为home=2、ready=1、ecd=3905、fb_yaw=65.361、yaw_out=-5000；说明已经退出机械归中，当前闭环把两侧偏差继续放大。此前基于“反向安装”而配置最终输出REVERSE、编码器映射-1，不能由安装描述直接确定，现依据向外施力的实测表现撤销。
+
+恢复用户确认能归中的bb44372配置：
+
+| 项目 | 当前值 |
+| --- | --- |
+| motor_reverse_flag（PID前目标反向） | NORMAL |
+| feedback_reverse_flag（PID后最终输出反向） | NORMAL |
+| GIMBAL_YAW_ENCODER_TO_IMU_DIR | +1 |
+| 机械中心 | 2600 |
+
+归中状态机、PID参数及视觉协议不变。SEEK仍以编码器计算IMU零位，READY后冻结零位并使用原始IMU角度/角速度。归中也经过统一驱动极性处理，没有遗漏反向的独立发送分支。遥控左右对应习惯应在负反馈恢复后从输入目标方向核对，不能用翻转最终驱动来调整。
+
+配对反转最终输出与编码器映射，可以让静止起步命令与旧版相同，但运动中的速度负反馈会改变。因此静止归中命令一致不能证明整个闭环正确，也不能证明机械安装方向。实际PID/CAN回归对比中心两侧、现场ecd=3904和编码器跨零位置，检查当前命令与bb44372一致；在+CAN产生+IMU运动的模型中，当前配置抑制速度扰动，已撤销的反向配置则放大扰动。该模型由现场向外施力现象推断，测试不能替代实机方向和稳定性复测。
+
+诊断保持2Hz：启动YAW_CFG应显示center=2600、enc_to_imu=1、ref_rev=0、output_rev=0。MOTOR_REF中的yaw_out为最终输出极性处理之前的速度PID输出，speed_yaw为编码器deg/s，并非内环使用的Gyro[2]。SEEK时新增YAW_PID，打印实际angle_err/angle_d、w_ref/w_fb及两个反向开关；低频字段不是同一1kHz周期的同步采样。
+
+用户随后确认回中和纠偏已正常，遥控左右仍相反。现仅在robot_cmd.c的RemoteControlSet中，将左摇杆水平通道生成的yaw目标乘-1：CH2的-660/-330/0/+330/+660对应yaw的+60/+30/0/-30/-60度。两侧范围保持对称，回中仍为0；电机输出极性、编码器/IMU映射、归中及视觉目标不再反号。键鼠入口不经过该遥控映射。RC_YAW专用日志和曾尝试的底盘偏角修改当前均未保留。此前左右实际行程不对称的问题，如仍存在，应继续核对原始通道量程、目标与反馈。
+
+核对[DJI官方GM6020 User Guide v1.4](https://rm-static.djicdn.com/tem/17348/RM%20GM6020%20%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%EF%BC%88%E8%8B%B1%EF%BC%8920231103.pdf)：正文第4页的正方向是电机输出轴顶部观察的逆时针，不能直接确定云台IMU与电机的安装极性。当前驱动0x1FF/0x2FF是电压控制报文，不切换为0x1FE/0x2FE电流控制；历史电流/力矩限幅命名不代表安培或牛米。
+
 ## 参数
 
 统一在 `application/robot_def.h` 设置：
@@ -33,7 +56,7 @@ Yaw 电机单圈编码器的 **2600** 定义为云台 **0°**。每次上电，�
 | --- | --- | --- |
 | `GIMBAL_YAW_CENTER_ECD` | `2600u` | 上电归中位置，也是 yaw 的 0° |
 | `YAW_CHASSIS_ALIGN_ECD` | 同上 | 底盘跟随偏角也使用同一机械零位 |
-| `GIMBAL_YAW_ENCODER_TO_IMU_DIR` | `1.0f` | 编码器递增与 IMU yaw 递增同向；反向安装时用 `-1.0f` |
+| `GIMBAL_YAW_ENCODER_TO_IMU_DIR` | `1.0f` | 恢复bb44372编码器到IMU映射，与最终输出NORMAL配对；依据现场向外施力诊断撤销旧反向假设 |
 | `GIMBAL_YAW_HOME_TOLERANCE_ECD` | `23u` | 直接判断编码器2577～2623，保留残差补偿 |
 | `GIMBAL_YAW_HOME_START_DELAY_MS` | `500.0f` | 有效反馈、正常使能连续保持的等待时间 |
 | `GIMBAL_YAW_HOME_SETTLE_MS` | `100.0f` | 编码器在容差内的连续时间 |
@@ -125,6 +148,8 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror AI/tests/test_gimbal_frame.c -lm -o build
 python AI/tests/test_gimbal_limits.py
 python AI/tests/test_gimbal_handoff.py
 python AI/tests/test_vision_auto_aim.py
+python AI/tests/test_yaw_mount.py
+python AI/tests/test_remote_channels.py
 ```
 
 上机待验证：从中心附近上电，在正常使能后确认误差向2600缩小并出现 `ready` 日志；再拨小幅摇杆观察目标改变，摇杆回中后转动底盘观察IMU误差和纠偏。分别从自由/视觉模式上电验证先归中，归中后切换模式验证不再额外归中。实际方向、机械可达性和自稳性能仍需要实机确认；归中长期未完成时根据进度日志检查编码器、反馈有效性与输出。

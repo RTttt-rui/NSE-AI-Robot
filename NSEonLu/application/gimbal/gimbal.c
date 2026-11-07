@@ -101,6 +101,8 @@ static void GimbalDebugLogControl()
     static char pid_yaw_str[16], pid_pitch_str[16];
     static char yaw_meas_str[16], pitch_meas_str[16];
     static char yaw_speed_str[16], pitch_speed_str[16], yaw_output_str[16];
+    static char imu_yaw_str[16], imu_speed_str[16], yaw_error_str[16], yaw_speed_ref_str[16];
+    static char yaw_d_str[16], yaw_speed_meas_str[16];
     float now_ms = DWT_GetTimeline_ms();
 
     if (now_ms - last_log_ms < 500.0f)
@@ -117,6 +119,15 @@ static void GimbalDebugLogControl()
     Float2Str(yaw_speed_str, yaw_motor->measure.speed_aps);
     Float2Str(pitch_speed_str, pitch_motor->measure.speed_aps);
     Float2Str(yaw_output_str, yaw_motor->motor_controller.speed_PID.Output);
+    /* yaw_out仍是最终反向之前的速度PID输出，不代表CAN最终符号。
+     * 新增原始IMU/内环目标，避免把speed_yaw(编码器deg/s)误当成Gyro[2](rad/s)。
+     * 这些是低频诊断读数，并非同一个1kHz周期的同步采样。 */
+    Float2Str(imu_yaw_str, gimba_IMU_data->YawTotalAngle);
+    Float2Str(imu_speed_str, gimba_IMU_data->Gyro[2]);
+    Float2Str(yaw_error_str, yaw_motor->motor_controller.angle_PID.Err);
+    Float2Str(yaw_speed_ref_str, yaw_motor->motor_controller.speed_PID.Ref);
+    Float2Str(yaw_d_str, yaw_motor->motor_controller.angle_PID.Dout);
+    Float2Str(yaw_speed_meas_str, yaw_motor->motor_controller.speed_PID.Measure);
     LOGINFO("[MOTOR_REF] home=%u ready=%u ecd=%u mode=%u yaw_on=%u pitch_on=%u cmd_yaw=%s cmd_pitch=%s yaw_ff=%s "
             "pid_yaw=%s pid_pitch=%s fb_yaw=%s fb_pitch=%s "
             "speed_yaw=%s speed_pitch=%s yaw_out=%s",
@@ -130,6 +141,14 @@ static void GimbalDebugLogControl()
             pid_yaw_str, pid_pitch_str,
             yaw_meas_str, pitch_meas_str,
             yaw_speed_str, pitch_speed_str, yaw_output_str);
+    if (yaw_home.state == YAW_HOME_SEEK)
+        LOGINFO("[YAW_PID] ecd_err=%d imu_yaw=%s imu_w=%s angle_err=%s angle_d=%s "
+                "w_ref=%s w_fb=%s out_before_rev=%s ref_rev=%u output_rev=%u",
+                (int)GimbalYawEncoderDelta(yaw_motor->measure.ecd, yaw_home_config.center_ecd),
+                imu_yaw_str, imu_speed_str, yaw_error_str, yaw_d_str,
+                yaw_speed_ref_str, yaw_speed_meas_str, yaw_output_str,
+                (unsigned int)yaw_motor->motor_settings.motor_reverse_flag,
+                (unsigned int)yaw_motor->motor_settings.feedback_reverse_flag);
 }
 
 void GimbalInit()
@@ -174,6 +193,10 @@ void GimbalInit()
             .outer_loop_type = ANGLE_LOOP,
             .close_loop_type = ANGLE_LOOP | SPEED_LOOP,
             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
+            /* 实测旧反向配置在零位两侧均向外推，构成正反馈。
+             * 恢复bb44372的最终输出极性，并与编码器到IMU的+1映射配对。
+             * feedback_reverse_flag在驱动中作用于PID之后，不改变传感器数据。
+             * 目标仍使用原始IMU坐标；遥控左右习惯不能通过翻转最终输出调整。 */
             .feedback_reverse_flag = FEEDBACK_DIRECTION_NORMAL,
             .feedforward_flag = SPEED_FEEDFORWARD,
         },
@@ -226,6 +249,14 @@ void GimbalInit()
     yaw_normal_max_out = yaw_motor->motor_controller.angle_PID.MaxOut;
     DJIMotorStop(yaw_motor);
     DJIMotorStop(pitch_motor);
+
+    // 核对板上生效的安装配置；该项目GM6020仍使用0x1FF电压控制报文。
+    LOGINFO("[YAW_CFG] center=%u enc_to_imu=%d ref_rev=%u output_rev=%u build=%s %s",
+            (unsigned int)yaw_home_config.center_ecd,
+            (int)yaw_home_config.encoder_to_imu_dir,
+            (unsigned int)yaw_motor->motor_settings.motor_reverse_flag,
+            (unsigned int)yaw_motor->motor_settings.feedback_reverse_flag,
+            __DATE__, __TIME__);
 
     // 关闭旧的电机实例直发入口，只注册下方一个轴的函数，避免重复波形。
     // 回调由MotorControlTask在DJIMotorControl之后调用，正常约1kHz。
@@ -314,6 +345,9 @@ static uint8_t GimbalUpdateYawHome(void)
     {
         DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+        /* 相对目标0会加上imu_zero，编码器方向已在GimbalYawHomeUpdate中转换。
+         * 不能再把imu_zero或原始IMU反馈取反；二者处于同一原始IMU坐标。
+         * 归中也经过DJIMotorControl的统一输出极性处理，没有独立的发送分支。 */
         GimbalSetYawRelativeRef(0.0f);
         DJIMotorEnable(yaw_motor);
     }
