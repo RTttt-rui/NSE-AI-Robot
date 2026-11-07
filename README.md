@@ -1,44 +1,180 @@
 # NSE-AI-Robot
 
-NSE 机器人统一代码仓库：集中管理底盘 / 导航工程、云台 / 视觉工程和联调资料。
+NSE 机器人统一代码仓库，集中管理 **底盘 / 导航固件、云台 / 视觉固件、主机调试工具和技术资料**。两套固件均基于 STM32F407、FreeRTOS 和湖南大学跃鹿战队 basic_framework。
 
-仓库采用一个 Git 历史入口、两个独立固件工程的结构。两个工程使用 STM32F407、FreeRTOS 和跃鹿 basic_framework，但硬件配置、控制逻辑及通信结构已经分化，分别编译、分别烧录。
+当前采用 **Monorepo（多项目单仓库）**：根目录只有一套 Git 管理，两个固件工程保留独立目录、构建入口和硬件配置。可以只提交其中一个工程的修改；分支、提交历史和 GitHub 远程由整个仓库共享。详细操作见 [Git 工作约定](docs/GIT_WORKFLOW.md) 和 [VS Code 提交教程](docs/VSCODE_GIT.md)。
 
-## 目录与入口
+仓库地址：[RTttt-rui/NSE-AI-Robot](https://github.com/RTttt-rui/NSE-AI-Robot)（私有）。
 
-| 路径 | 用途 | 主要入口 |
+## 从哪里开始
+
+| 你要做什么 | 先看哪里 |
+| --- | --- |
+| 了解机器人项目和两块工程的分工 | [项目梳理](docs/PROJECT_OVERVIEW.md) |
+| 查某个目录、模块、配置文件的用途 | 下方目录树和[目录与文件说明](docs/DIRECTORY_GUIDE.md) |
+| 在 VS Code 中只提交底盘或云台 | [VS Code 提交教程](docs/VSCODE_GIT.md) |
+| 查询当前编译结果、协议差异与后续待办 | [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md) |
+| 查询旧仓库来源、提交历史与本地备份 | [迁移记录](docs/MIGRATION.md) |
+
+## 两个固件工程
+
+| 项目 | 主要用途 | 当前配置 / 重点入口 |
 | --- | --- | --- |
-| `NSE-AI-Roboat/` | 底盘、LK Yaw 随动、导航与裁判串口；保留原目录拼写 | `application/robot_def.h`、`application/chassis/`、`application/cmd/` |
-| `NSEonLu/` | 云台、视觉自瞄、发射与 DJI 电机控制 | `application/robot_def.h`、`application/gimbal/`、`application/cmd/` |
-| `ai_md/` | 已有的跨项目技术参考与学习资料 | COD CAN FD 参考、LK Yaw 控制说明 |
-| `docs/` | 项目梳理、迁移记录和开发约定 | [项目梳理](docs/PROJECT_OVERVIEW.md)、[问题与待办](ai_md/2026-11-07_仓库整合问题与待办.md) |
-| `scripts/` | 从根目录构建两套固件的脚本 | `build.ps1` |
+| [NSE-AI-Roboat](NSE-AI-Roboat/) | 底盘运动、LK Yaw 随动、导航串口、裁判信息与功率管理 | 当前为 `ONE_BOARD`；看 `application/chassis/`、`application/cmd/`、`modules/navigation/`、`modules/powercontrol/` |
+| [NSEonLu](NSEonLu/) | 云台 Yaw / Pitch、视觉自瞄、归中、发射与 DJI 电机 | 当前为 `GIMBAL_BOARD`；看 `application/gimbal/`、`application/cmd/`、`modules/master_machine/`、`AI/tests/` |
 
-原工程内的 `README.md` 和 `.Doc/` 保留上游框架教程；本文件是新仓库入口。
+`NSE-AI-Roboat` 沿用旧工程目录拼写，新 GitHub 仓库名为 `NSE-AI-Robot`。两边同名文件已有实际差异，不能直接互相覆盖。当前仓库整合已完成，整车双板协议与职责尚未统一。
 
-## 开发与构建
+## 仓库目录
 
-可用 VS Code 打开 `NSE-AI-Robot.code-workspace`，同时浏览仓库资料和两个工程。
+```text
+NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有外层目录名可能仍是 NSE-AI-Roboat
+├── README.md                      # 新仓库总入口：结构、构建、提交与资料导航
+├── NSE-AI-Robot.code-workspace     # VS Code 工作区：repository / chassis / gimbal 三个视图
+├── .gitignore                     # 全仓库忽略规则：构建输出、虚拟环境、缓存等
+├── LICENSE                        # 沿用原工程 MIT 许可文本
+├── THIRD_PARTY_NOTICES.md          # 两个工程及第三方组件的来源 / 许可说明
+├── docs/                          # 面向维护者的正式说明
+│   ├── PROJECT_OVERVIEW.md         # 代码分层、板级配置、两工程差异与阅读入口
+│   ├── DIRECTORY_GUIDE.md          # 子目录及关键文件的详细用途
+│   ├── GIT_WORKFLOW.md             # Monorepo、按项目提交、分支与历史查询
+│   ├── VSCODE_GIT.md               # VS Code 暂存、提交、推送的操作步骤
+│   └── MIGRATION.md                # 旧仓库导入点、历史标签和本机备份位置
+├── ai_md/                         # 跨项目参考、问题分析、验证结果和后续待办
+├── scripts/
+│   └── build.ps1                  # 分别调用两套 CMake 构建；当前严格构建有已知阻断
+├── NSE-AI-Roboat/                  # 底盘 / 导航工程，独立编译
+│   ├── application/               # 命令、底盘、云台、发射及机器人任务
+│   ├── bsp/                       # 板级外设封装
+│   ├── modules/                   # 电机、算法、通信、导航、功率管理等
+│   ├── Src/、Inc/                 # MCU 初始化、外设、中断、USB 与 RTOS 配置
+│   ├── Drivers/、Middlewares/     # HAL / CMSIS / FreeRTOS / USB / DSP / SEGGER
+│   ├── tools/nav_serial_sender/   # .NET 导航串口模拟器源码
+│   ├── memory/                    # 功率管理集成记录
+│   ├── .Doc/、.assets/            # 原框架教程与图片
+│   └── .vscode/                   # 原工程构建任务、调试及代码分析配置
+└── NSEonLu/                       # 云台 / 视觉工程，独立编译
+    ├── application/、bsp/、modules/ # 与底盘工程同层次，但源码 / 参数分别维护
+    ├── Src/、Inc/、Drivers/、Middlewares/
+    ├── AI/                        # 云台技术笔记、视觉串口工具和已有测试
+    │   ├── Tu_ai_learn/            # BSP / 模块 / 应用 / 进阶学习资料
+    │   ├── tests/                  # 主机 GCC 离线控制与协议测试
+    │   ├── py/                     # USB CDC 波形测试脚本
+    │   ├── application/、bsp/      # 应用层与 BSP 学习记录
+    │   ├── moudle/                 # 模块分析笔记，保留原拼写
+    │   └── 老代码/                 # 历史实现参考，不是当前固件入口
+    ├── .Doc/、.assets/            # 原框架教程、调试文档与图片
+    └── .vscode/                   # 原云台工程的构建与调试配置
+```
 
-准备 Git、CMake 3.16+、Ninja、Arm GNU 工具链，并将 `arm-none-eabi-gcc` 等程序加入 PATH。在仓库根目录执行：
+### 工程里面的小目录是做什么的
+
+下列路径以两个固件工程各自的根目录为起点；“两边都有”表示目录存在，不表示实现或启用状态相同。
+
+| 大目录 | 小目录 / 文件 | 用途 |
+| --- | --- | --- |
+| `application/` | `cmd/` | 遥控、视觉、导航等输入的模式决策和控制命令分发 |
+| `application/` | `chassis/` | 底盘运动学、轮速目标、随动及功率接口 |
+| `application/` | `gimbal/` | 云台 Yaw / Pitch 控制；云台工程含归中与限位逻辑 |
+| `application/` | `shoot/` | 摩擦轮、拨弹和发射状态处理 |
+| `bsp/` | `can/`、`usart/`、`usb/` | CAN、硬件串口、USB 通信接口 |
+| `bsp/` | `spi/`、`iic/`、`gpio/`、`adc/`、`pwm/` | 常用外设封装；目录 `iic` 对应 I²C |
+| `bsp/` | `dwt/`、`flash/`、`log/`、`jscope/` | 计时、Flash 操作、日志与 JScope 调试支持 |
+| `modules/` | `motor/` | DJI、DM、HT、LK 电机、舵机接口、步进电机占位文件和统一任务 |
+| `modules/` | `algorithm/` | PID、滤波、CRC、四元数 EKF 等算法 |
+| `modules/` | `imu/`、`BMI088/`、`ist8310/` | 姿态解算与惯性 / 磁传感器支持，含历史驱动 |
+| `modules/` | `message_center/`、`can_comm/` | 板内发布订阅与板间 CAN 封包 |
+| `modules/` | `master_machine/`、`remote/` | 上位机 / 视觉数据处理与 DBUS 遥控解析 |
+| `modules/` | `referee/`、`super_cap/` | 裁判系统协议 / UI、超级电容接口 |
+| `modules/` | `daemon/`、`alarm/`、`oled/` | 在线守护、蜂鸣器与 OLED 显示 |
+| `modules/` | `bluetooth/`、`TFminiPlus/` | HC-05 蓝牙、TFmini Plus 测距传感器支持 |
+| `modules/` | `encoder/`、`standard_cmd/`、`unicomm/` | 预留说明 / 占位；不能仅凭目录名认定已实现 |
+| 底盘 `modules/` | `navigation/`、`powercontrol/` | 导航 USART 协议、C++ 底盘功率管理，仅底盘工程有 |
+| `Drivers/` | `CMSIS/`、`STM32F4xx_HAL_Driver/` | Cortex-M 内核 / STM32 设备定义与 ST HAL 驱动 |
+| `Middlewares/` | `ST/ARM/`、`ST/STM32_USB_Device_Library/` | DSP 头文件 / 静态库与 USB Device 协议栈 |
+| `Middlewares/` | `Third_Party/FreeRTOS/`、`Third_Party/SEGGER/` | RTOS 与 RTT / SystemView 等调试支持 |
+
+更多子目录（包括电机型号目录、学习资料分章）及使用边界见[目录与文件说明](docs/DIRECTORY_GUIDE.md)。
+
+### 工程根目录的其他文件
+
+| 文件 | 意义 |
+| --- | --- |
+| `application/robot_def.h` | 机器人参数、板级宏、模式枚举和消息结构；修改配置先读这里 |
+| `application/robot.c`、`robot.h` | 机器人应用初始化和周期任务入口 |
+| `application/robot_task.h` | 创建 FreeRTOS 任务并定义任务函数；本工程中不只是声明 |
+| `Makefile` | 已验证可用的 GNU Make 构建入口，列出源文件、编译 / 链接参数和输出规则 |
+| `Makefile.upgrade` | 保留的旧版生成构建文件；当前验证使用 `Makefile` |
+| `CMakeLists.txt` | CMake 构建定义；目前与 Makefile 的告警选项 / 部分源码列表尚未对齐 |
+| `basic_framework.ioc`、`.mxproject` | STM32CubeMX 工程配置与生成相关元数据 |
+| `startup_stm32f407xx.s` | MCU 启动汇编、向量表与启动流程 |
+| `STM32F407IGHx_FLASH.ld` | 链接脚本，指定 Flash / RAM 布局及代码数据段位置 |
+| `STM32F407.svd` | 调试器显示外设寄存器时使用的芯片描述 |
+| `openocd_*.cfg` | 不同调试器的 OpenOCD 配置；`stlink` 配置仅在云台工程中 |
+| `stm32.jflash` | SEGGER J-Flash 工程配置 |
+| `.flash.jlink` | 底盘工程保留的 J-Link 烧录命令文件 |
+| `.clangd` | clangd 代码分析配置；不是固件编译入口 |
+| `.vscode/*.json` | 构建任务、调试启动、补全和编辑器设置；可能含原机器路径 |
+| 各工程 `README.md`、`LICENSE` | 保留原框架说明与许可，新的项目总入口是本文件 |
+
+`build/` 是本地生成目录，`.venv/` 是本地 Python 环境，均不提交；`.a` DSP 静态库是构建输入，需要保留。`.elf/.hex/.bin` 含义及详细文件表见[目录与文件说明](docs/DIRECTORY_GUIDE.md)。
+
+## 构建与验证
+
+2026-11-07 验证结果：
+
+| 检查项 | 底盘工程 | 云台工程 |
+| --- | --- | --- |
+| 原 Makefile 全量编译、链接、生成 ELF / HEX / BIN | 通过 | 通过 |
+| CMake 配置 | 通过 | 通过 |
+| CMake 严格编译 | 未通过：未使用符号告警 | 未通过：未使用符号告警 |
+| 云台现有 5 个 Python 离线测试 | — | 全部通过 |
+
+### 优先使用已验证的 Makefile
+
+准备 Git、GNU Make（本机命令为 `mingw32-make`）和 Arm GNU 工具链，将 `arm-none-eabi-gcc`、`arm-none-eabi-g++`、`arm-none-eabi-objcopy`、`arm-none-eabi-size` 加入 PATH。本次使用 Arm GNU GCC 13.3.1。
+
+在仓库根目录的 PowerShell 执行：
 
 ```powershell
-# 分别构建两套固件，不烧录硬件
-powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
+# 独立输出目录；首次验证时为空，不复用原构建结果
+New-Item -ItemType Directory -Force NSE-AI-Roboat/build/make-validation, NSEonLu/build/make-validation | Out-Null
 
-# 仅构建云台工程，或将 gimbal 改成 chassis
+mingw32-make -C NSE-AI-Roboat all -j8 BUILD_DIR=build/make-validation
+mingw32-make -C NSEonLu all -j8 BUILD_DIR=build/make-validation
+```
+
+两套输出分别位于各自 `build/make-validation/basic_framework.elf/.hex/.bin`。在工程自己的目录执行 `mingw32-make all -j8` 时，默认输出到该工程的 `build/`；已有调试配置多指向这个默认位置，不会自动改为验证目录。
+
+### CMake 与主机工具
+
+根目录 `scripts/build.ps1` 分别调用两套 CMake，要求 CMake 3.16+、Ninja 和 Arm 工具链：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project chassis
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project gimbal
 ```
 
-成功构建后的输出分别位于两个工程的 `build/unified/`，文件名沿用 `basic_framework.elf/.hex/.bin`。脚本在各工程根目录运行 CMake，以兼容原构建文件中的路径。手动构建方式和现有工具见[项目梳理](docs/PROJECT_OVERVIEW.md)。
+这是严格构建入口，当前有已知编译阻断，详情在 [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md)。本次没有改动原固件源码或关闭告警。
 
-本次验证：两套工程的 CMake 配置成功，但严格编译被原有未使用符号告警阻断；云台现有 5 个 Python 离线测试全部通过。具体错误、源码位置与后续待办统一记录在 [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md)。
+导航串口工具源码在 [tools/nav_serial_sender](NSE-AI-Roboat/tools/nav_serial_sender/README.md)，另需对应 .NET SDK；视觉串口工具在 `NSEonLu/AI/`，依赖见各工具说明。离线控制测试需要 Python 和主机 GCC，例如：
 
-## 当前整合边界
+```powershell
+python NSEonLu/AI/tests/test_gimbal_handoff.py
+python NSEonLu/AI/tests/test_remote_channels.py
+python NSEonLu/AI/tests/test_yaw_mount.py
+```
 
-- 两个旧仓库的当前分支历史均已导入，并保留 `legacy/chassis`、`legacy/gimbal` 标签；本地未提交的源码和测试单独提交保存。
-- 编译产物、Python 缓存、虚拟环境和 IDE 临时文件不进入当前版本。
-- 底盘工程当前启用 `ONE_BOARD`，云台工程启用 `GIMBAL_BOARD`。板间控制结构存在字段差异，尚未完成统一协议与整车双板联调。
-- `ai_md` 中的 COD CAN FD 资料是其他工程的参考，不能当作当前 STM32F407 工程已经实现的协议。
+## 怎么分开提交两个工程
 
-开发前阅读[Git 工作约定](docs/GIT_WORKFLOW.md)；来源与历史查询见[迁移记录](docs/MIGRATION.md)。授权说明见 [LICENSE](LICENSE) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+在 VS Code 打开 `NSE-AI-Robot.code-workspace`，或直接打开仓库外层目录。按 `Ctrl+Shift+G` 打开源代码管理，只将这次要提交的文件点 `+` 暂存，然后填写说明并提交。之后通过“推送”上传本地提交。
+
+例如只暂存 `NSEonLu/application/gimbal/gimbal.c`，这次提交就只包含该文件已暂存的修改，底盘的未暂存修改继续留在工作区。两个工程可分成两次提交；推送会上传当前分支上全部尚未上传的提交，不按文件夹分别推送。完整步骤与示例见 [VS Code 提交教程](docs/VSCODE_GIT.md)。
+
+## 来源和当前边界
+
+两个工程的原当前分支历史与本地现场改动已保存；`legacy/chassis`、`legacy/gimbal` 标记迁移前 HEAD。源码目录保留原路径，没有改成 Git submodule。旧远程仓库未被修改。
+
+底盘 `ONE_BOARD` 与云台 `GIMBAL_BOARD` 的任务职责、消息结构、Yaw 电机配置存在差异，尚未完成统一协议和双板实机验证。底盘发射任务还保留启用的强制拨弹测试段，相关位置已记录在 `ai_md`。本仓库的构建通过结论不代表已完成整车验证。
+
+原项目来源及迁移细节见 [MIGRATION.md](docs/MIGRATION.md)。保留原 MIT 许可与署名，第三方组件各自条款见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及组件随附声明。

@@ -56,14 +56,16 @@ flowchart TB
 
 ## 手动构建和工具
 
-在对应工程目录运行：
+两边原 Makefile 已从空输出目录全量编译和链接成功。在对应工程目录使用 `mingw32-make all -j8`，默认输出到该工程的 `build/`。本次实际验证使用独立输出目录，根目录复现命令见 README。
+
+两边 CMake 配置成功，但严格编译因原有未使用符号告警停止；底盘 CMake 还未纳入 Makefile 中已有的 C++ 功率管理源码。下面保留 CMake 手动入口，便于后续修复与验证，不能视为当前已通过的构建方式。在对应工程目录运行：
 
 ```powershell
 cmake -S . -B build/unified -G Ninja
 cmake --build build/unified --parallel 8
 ```
 
-两个工程输出相同文件名，需按所在目录区分。原 `Makefile` 与烧录配置保留；本次仓库整理不连接或烧录硬件。
+两个工程输出相同文件名，需按所在目录区分。Makefile 与 CMake 的输出目录不同，原调试配置通常指向 `build/basic_framework.elf`，使用独立验证目录时需核对路径。本次没有连接或烧录硬件。
 
 导航模拟器在底盘工程中构建，另需 .NET SDK（项目目标为 Windows）：
 
