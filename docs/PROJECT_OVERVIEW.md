@@ -79,4 +79,4 @@ python NSEonLu/AI/tests/test_remote_channels.py
 python NSEonLu/AI/tests/test_yaw_mount.py
 ```
 
-测试的具体覆盖范围以各脚本说明为准；构建或主机测试通过不代表完成硬件联调。此次实际验证结果记录在 `docs/VALIDATION.md`。
+测试的具体覆盖范围以各脚本说明为准；构建或主机测试通过不代表完成硬件联调。此次实际问题和验证结果统一记录在 `ai_md/2026-11-07_仓库整合问题与待办.md`。

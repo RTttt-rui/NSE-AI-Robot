@@ -11,7 +11,7 @@ NSE 机器人统一代码仓库：集中管理底盘 / 导航工程、云台 / �
 | `NSE-AI-Roboat/` | 底盘、LK Yaw 随动、导航与裁判串口；保留原目录拼写 | `application/robot_def.h`、`application/chassis/`、`application/cmd/` |
 | `NSEonLu/` | 云台、视觉自瞄、发射与 DJI 电机控制 | `application/robot_def.h`、`application/gimbal/`、`application/cmd/` |
 | `ai_md/` | 已有的跨项目技术参考与学习资料 | COD CAN FD 参考、LK Yaw 控制说明 |
-| `docs/` | 项目梳理、迁移记录和开发约定 | [项目梳理](docs/PROJECT_OVERVIEW.md)、[联调待办](docs/INTEGRATION.md) |
+| `docs/` | 项目梳理、迁移记录和开发约定 | [项目梳理](docs/PROJECT_OVERVIEW.md)、[问题与待办](ai_md/2026-11-07_仓库整合问题与待办.md) |
 | `scripts/` | 从根目录构建两套固件的脚本 | `build.ps1` |
 
 原工程内的 `README.md` 和 `.Doc/` 保留上游框架教程；本文件是新仓库入口。
@@ -30,7 +30,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project gimbal
 ```
 
-输出分别位于两个工程的 `build/unified/`，文件名沿用 `basic_framework.elf/.hex/.bin`。脚本在各工程根目录运行 CMake，以兼容原构建文件中的路径。手动构建方式和现有工具见[项目梳理](docs/PROJECT_OVERVIEW.md)。
+成功构建后的输出分别位于两个工程的 `build/unified/`，文件名沿用 `basic_framework.elf/.hex/.bin`。脚本在各工程根目录运行 CMake，以兼容原构建文件中的路径。手动构建方式和现有工具见[项目梳理](docs/PROJECT_OVERVIEW.md)。
+
+本次验证：两套工程的 CMake 配置成功，但严格编译被原有未使用符号告警阻断；云台现有 5 个 Python 离线测试全部通过。具体错误、源码位置与后续待办统一记录在 [ai_md 问题记录](ai_md/2026-11-07_仓库整合问题与待办.md)。
 
 ## 当前整合边界
 
