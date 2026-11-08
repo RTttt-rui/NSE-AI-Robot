@@ -1,3 +1,64 @@
+#include "bsp_usart.h"
+#include <string.h>
+static USARTInstance instances[DEVICE_USART_CNT];
+static unsigned count;
+void USARTServiceInit(USARTInstance *p)
+{
+    if(!p||!p->usart_handle||!p->usart_handle->hdmarx)return;
+    if(HAL_UARTEx_ReceiveToIdle_DMA(p->usart_handle,p->recv_buff,p->recv_buff_size)!=HAL_OK)p->rx_errors++;
+    __HAL_DMA_DISABLE_IT(p->usart_handle->hdmarx,DMA_IT_HT);
+}
+USARTInstance *USARTRegister(USART_Init_Config_s *cfg)
+{
+    if(!cfg||!cfg->usart_handle||!cfg->usart_handle->hdmarx||!cfg->recv_buff_size||
+       cfg->recv_buff_size>USART_RXBUFF_LIMIT||count>=DEVICE_USART_CNT)return NULL;
+    for(unsigned i=0;i<count;i++)if(instances[i].usart_handle==cfg->usart_handle)return NULL;
+    USARTInstance *p=&instances[count];memset(p,0,sizeof(*p));
+    p->usart_handle=cfg->usart_handle;p->recv_buff_size=cfg->recv_buff_size;p->module_callback=cfg->module_callback;
+    /* 先完成接收启动再发布实例；RobotInit阶段全局中断关闭。 */
+    if(HAL_UARTEx_ReceiveToIdle_DMA(p->usart_handle,p->recv_buff,p->recv_buff_size)!=HAL_OK)return NULL;
+    __HAL_DMA_DISABLE_IT(p->usart_handle->hdmarx,DMA_IT_HT);count++;return p;
+}
+uint8_t USARTIsReady(USARTInstance *p)
+{
+    return p&&p->usart_handle&&p->usart_handle->gState==HAL_UART_STATE_READY;
+}
+HAL_StatusTypeDef USARTTrySend(USARTInstance *p,uint8_t *data,uint16_t size,USART_TRANSFER_MODE mode)
+{
+    if(!p||!p->usart_handle||!data||!size||size>USART_RXBUFF_LIMIT)return HAL_ERROR;
+    if(mode==USART_TRANSFER_BLOCKING){
+        if(__get_IPSR()||!USARTIsReady(p))return HAL_BUSY;
+        return HAL_UART_Transmit(p->usart_handle,data,size,100);
+    }
+    if(mode!=USART_TRANSFER_IT && mode!=USART_TRANSFER_DMA)return HAL_ERROR;
+    uint32_t mask=__get_PRIMASK();__disable_irq();
+    if(!USARTIsReady(p)){p->tx_busy++;__set_PRIMASK(mask);return HAL_BUSY;}
+    /* DMA/IT只能引用实例拥有的缓存；忙时绝不改写上一帧。 */
+    memcpy(p->tx_buff,data,size);
+    HAL_StatusTypeDef r=mode==USART_TRANSFER_IT?
+        HAL_UART_Transmit_IT(p->usart_handle,p->tx_buff,size):HAL_UART_Transmit_DMA(p->usart_handle,p->tx_buff,size);
+    if(r!=HAL_OK)p->tx_errors++;
+    __set_PRIMASK(mask);return r;
+}
+void USARTSend(USARTInstance *p,uint8_t *data,uint16_t size,USART_TRANSFER_MODE mode)
+{(void)USARTTrySend(p,data,size,mode);}
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *h,uint16_t size)
+{
+    for(unsigned i=0;i<count;i++)if(instances[i].usart_handle==h){
+        USARTInstance *p=&instances[i];
+        if(size>0 && size<=p->recv_buff_size && size<=USART_RXBUFF_LIMIT){
+            p->recv_len=size;if(p->module_callback)p->module_callback();
+        }else p->rx_errors++;
+        USARTServiceInit(p);return;
+    }
+}
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *h)
+{
+    for(unsigned i=0;i<count;i++)if(instances[i].usart_handle==h){instances[i].rx_errors++;USARTServiceInit(&instances[i]);return;}
+}
+
+/* 稳定性改造前完整实现，来源e563b96。停用原因：用上方经过边界检查的实现替换；仅供对照。 */
+#if 0 /* NSE_STABILITY_LEGACY_E563B96 */
 /**
  * @file bsp_usart.c
  * @author neozng
@@ -134,3 +195,4 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
         }
     }
 }
+#endif

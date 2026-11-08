@@ -1,3 +1,57 @@
+#include "bsp_dwt.h"
+#include <math.h>
+static uint32_t CPU_FREQ_Hz, last_cycle;
+static uint64_t cycle_epoch;
+static DWT_Time_t SysTime;
+/* 主任务/ISR共享时钟：仅在短关中断区扩展CYCCNT，64bit除法在区外执行。
+ * 至少每次CYCCNT回绕前调用一次（168MHz约25.6s）；周期任务满足这一前提。 */
+static uint64_t DWT_Cycles64(void)
+{
+    uint32_t mask=__get_PRIMASK();__disable_irq();
+    uint32_t now=DWT->CYCCNT;
+    if(now<last_cycle)cycle_epoch+=(1ULL<<32);
+    last_cycle=now;uint64_t value=cycle_epoch+now;
+    __set_PRIMASK(mask);return value;
+}
+void DWT_Init(uint32_t mhz)
+{
+    CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
+    CPU_FREQ_Hz=mhz*1000000u;cycle_epoch=0;last_cycle=0;
+}
+float DWT_GetDeltaT(uint32_t *last)
+{
+    uint32_t now=DWT->CYCCNT,delta=now-*last;*last=now;
+    (void)DWT_Cycles64();return CPU_FREQ_Hz?(float)delta/(float)CPU_FREQ_Hz:0;
+}
+double DWT_GetDeltaT64(uint32_t *last)
+{
+    uint32_t now=DWT->CYCCNT,delta=now-*last;*last=now;
+    (void)DWT_Cycles64();return CPU_FREQ_Hz?(double)delta/(double)CPU_FREQ_Hz:0;
+}
+uint64_t DWT_GetTimeline_us(void)
+{
+    uint64_t cycles=DWT_Cycles64();
+    /* 先除整秒再换算，64bit乘法不随长时间运行溢出；中间项明确为64bit。 */
+    if(!CPU_FREQ_Hz)return 0;
+    return (cycles/CPU_FREQ_Hz)*1000000ULL+((cycles%CPU_FREQ_Hz)*1000000ULL)/CPU_FREQ_Hz;
+}
+void DWT_SysTimeUpdate(void)
+{
+    uint64_t us=DWT_GetTimeline_us();
+    SysTime.s=(uint32_t)(us/1000000ULL);SysTime.ms=(uint16_t)((us/1000ULL)%1000u);SysTime.us=(uint16_t)(us%1000u);
+}
+float DWT_GetTimeline_s(void){return (float)((double)DWT_GetTimeline_us()/1000000.0);}
+float DWT_GetTimeline_ms(void){return (float)((double)DWT_GetTimeline_us()/1000.0);}
+void DWT_Delay(float seconds)
+{
+    if(!isfinite(seconds)||seconds<=0||!CPU_FREQ_Hz)return;
+    uint64_t start=DWT_GetTimeline_us(),duration=(uint64_t)((double)seconds*1000000.0);
+    while(DWT_GetTimeline_us()-start<duration){}
+}
+
+/* 稳定性改造前完整实现，来源e563b96。停用原因：用上方经过边界检查的实现替换；仅供对照。 */
+#if 0 /* NSE_STABILITY_LEGACY_E563B96 */
 /**
  ******************************************************************************
  * @file	bsp_dwt.c
@@ -132,3 +186,4 @@ void DWT_Delay(float Delay)
     while ((DWT->CYCCNT - tickstart) < wait * (float)CPU_FREQ_Hz)
         ;
 }
+#endif
