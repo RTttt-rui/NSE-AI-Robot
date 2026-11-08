@@ -144,6 +144,11 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 
 // 小陀螺自旋目标，单位 deg/s。底盘按此转速自旋，云台反向转到锁住世界方向；
 // 该值必须小于云台电机的实际最大反旋转速，否则云台跟不上。实机若跟不上就调低。
+/* 2026-11-08用户确认原小陀螺效果良好：默认恢复e563b96相对角差分+PI。
+ * 为0时才使用稳定性分支的限幅斜坡方案，旧方案留存供对照。
+ * 原PI中的1000deg/s为目标，不是PI最终运动命令的硬上限。 */
+#define CHASSIS_ROTATE_USE_RELATIVE_PI 1U
+/* 以下三个参数只供USE_RELATIVE_PI=0的备用斜坡分支使用。 */
 #define CHASSIS_ROTATE_MAX_WZ_DEG_S 1000.0f
 #define CHASSIS_ROTATE_ACCEL_DEG_S2 300.0f
 #define CHASSIS_ROTATE_DECEL_DEG_S2 500.0f

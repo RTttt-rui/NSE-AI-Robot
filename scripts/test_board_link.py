@@ -24,7 +24,8 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # for name in ("referee", "shoot"):
 # 41ca41e入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot"):
 # 027213d入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor"):
-for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return"):
+# 942a506入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return"):
+for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。

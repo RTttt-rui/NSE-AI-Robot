@@ -71,8 +71,10 @@ ChassisPowerInfo chassis_power_info = {0};
 static float chassis_vx, chassis_vy;                      // 将云台系的速度投影到底盘
 static float vt_lf, vt_rf, vt_lb, vt_rb;                  // 轮缘线速度解算结果,单位 mm/s
 static float chassis_motor_ref_lf, chassis_motor_ref_rf;  // 电机转子目标角速度,单位 deg/s
-static NSERamp spin_ramp;
-/* 世界角与相对角不能混用：轮速逆解仅作观测，不参与首版自旋速度PI。 */
+#if !CHASSIS_ROTATE_USE_RELATIVE_PI
+static NSERamp spin_ramp; /* 942a506斜坡方案留存，默认不启用。 */
+#endif
+/* 四轮逆解继续只作观测；当前自旋恢复用户确认有效的相对角差分PI。 */
 float chassis_spin_command_deg_s, chassis_observed_wz_deg_s;
 uint8_t chassis_observer_valid;
 static float chassis_motor_ref_lb, chassis_motor_ref_rb;  // 电机转子目标角速度,单位 deg/s
@@ -479,7 +481,9 @@ void ChassisTask()
     }
 
     if(chassis_cmd_recv.chassis_mode!=CHASSIS_ROTATE) {
+#if !CHASSIS_ROTATE_USE_RELATIVE_PI
         (void)NSERampStep(&spin_ramp,0,1000,300,500,HAL_GetTick(),0);
+#endif
         chassis_spin_command_deg_s=0;
     }
     // 根据控制模式设定旋转速度
@@ -501,8 +505,43 @@ void ChassisTask()
     case CHASSIS_ROTATE: // 小陀螺：底盘自旋，云台用IMU反向转保持世界指向
     {
         ChassisFollowReset();
+#if CHASSIS_ROTATE_USE_RELATIVE_PI
+        /* 按用户2026-11-08确认恢复e563b96原控制段，保留原增益、积分限幅、
+         * 时间状态及命令公式；机械回中提速仍由gimbal.c独立处理。
+         * 这里actual_wz是相对角变化率，不能直接当成独立测得的底盘世界转速。 */
+        static float last_offset = 0, last_time = 0, rot_iout = 0;
+        float now = DWT_GetTimeline_ms();
+        float dt = now - last_time;
+
+        /*
+         * offset_angle 是云台相对底盘的夹角。云台被IMU锁在世界系时，底盘正转会让
+         * 该夹角减小，所以 offset_angle 变化率 = 底盘真实转速的相反数。因此闭环用
+         * 「目标 + actual_wz」，不能用「目标 - actual_wz」，后者是正反馈会疯转。
+         */
+        float actual_wz = 0;
+        if (dt > 1.0f)
+        {
+            float delta = chassis_cmd_recv.offset_angle - last_offset;
+            if (delta > 180.0f)  delta -= 360.0f;   // 处理 ±180° 跳变
+            if (delta < -180.0f) delta += 360.0f;
+            actual_wz = delta / dt * 1000.0f;        // °/s
+        }
+
+        // PI 闭环：目标自旋速度，实际不够就加输出，超了就减
+        float error = CHASSIS_ROTATE_TARGET_WZ_DEG_S + actual_wz;
+        float kp = 3.0f, ki = 0.3f;
+        rot_iout += error * dt * ki * 0.001f;
+        LIMIT_MIN_MAX(rot_iout, -500, 500);
+
+        chassis_cmd_recv.wz = CHASSIS_ROTATE_TARGET_WZ_DEG_S + kp * error + rot_iout;
+
+        last_offset = chassis_cmd_recv.offset_angle;
+        last_time = now;
+#else
+        /* 942a506方案默认停用留存；不叠加到恢复后的PI上。 */
         chassis_cmd_recv.wz=NSERampStep(&spin_ramp,CHASSIS_ROTATE_TARGET_WZ_DEG_S,
             CHASSIS_ROTATE_MAX_WZ_DEG_S,CHASSIS_ROTATE_ACCEL_DEG_S2,CHASSIS_ROTATE_DECEL_DEG_S2,HAL_GetTick(),1);
+#endif
         chassis_spin_command_deg_s=chassis_cmd_recv.wz;
 
         break;
