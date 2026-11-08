@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # 旧入口（5fc842d）：仅运行referee、shoot。新增lower_cmd覆盖真实下板模式与反复停止恢复。
 # for name in ("referee", "shoot"):
 # 41ca41e入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot"):
-for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor"):
+# 027213d入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor"):
+for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。

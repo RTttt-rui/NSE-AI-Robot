@@ -97,6 +97,9 @@ int32_t yaw_home_travel_debug;
 float yaw_remote_input;
 float yaw_remote_speed_ref;
 uint8_t yaw_remote_speed_active;
+/* 仅切入编码器随动档后的本次机械回中使用；用于Watch观察。 */
+uint8_t yaw_mode_return_active;
+float yaw_mode_return_speed_limit;
 
 static float GimbalClamp(float value, float min_value, float max_value)
 {
@@ -121,6 +124,35 @@ static int32_t GimbalEncoderDelta(uint16_t current, uint16_t reference)
 static int32_t GimbalAbsCount(int32_t value)
 {
     return value < 0 ? -value : value;
+}
+
+/* 已确认现场问题是退出小陀螺后的机械回中慢，不能据此推断世界自稳失效。
+ * 本函数只选择这一次机械回中的速度上限：打杆、离开随动档或到位立即退出。
+ * 普通随动松杆继续用旧1rad/s；授权/反馈无效由任务中的停止路径清除此标志。
+ * 位置相关的上限收缩不是加速度轨迹；实际制动与温升仍需台架确认。 */
+static float GimbalModeReturnSpeed(uint8_t encoder_follow_mode, uint8_t entering_follow,
+                                   float remote_input, int32_t error_counts)
+{
+    if (!encoder_follow_mode || !isfinite(remote_input) ||
+        fabsf(remote_input) >= LK_YAW_REMOTE_DEADBAND)
+        yaw_mode_return_active = 0U;
+    else if (entering_follow)
+        yaw_mode_return_active = 1U;
+
+    if (GimbalAbsCount(error_counts) <= YAW_STARTUP_HOME_TOLERANCE_COUNTS)
+        yaw_mode_return_active = 0U;
+
+    yaw_mode_return_speed_limit = YAW_ENCODER_HOLD_MAX_SPEED_RAD_S;
+    if (yaw_mode_return_active)
+    {
+        float error_deg = (float)GimbalAbsCount(error_counts) * YAW_ENCODER_DEG_PER_COUNT;
+        float blend = GimbalClamp(
+            (error_deg - YAW_MODE_RETURN_BASE_ZONE_DEG) /
+            (YAW_MODE_RETURN_SLOW_ZONE_DEG - YAW_MODE_RETURN_BASE_ZONE_DEG), 0.0f, 1.0f);
+        yaw_mode_return_speed_limit += blend *
+            (YAW_MODE_RETURN_MAX_SPEED_RAD_S - YAW_ENCODER_HOLD_MAX_SPEED_RAD_S);
+    }
+    return yaw_mode_return_speed_limit;
 }
 
 /* 掉线或异常跳变后重新执行完整稳定等待，期间云台和底盘都不允许输出。 */
@@ -215,6 +247,8 @@ void GimbalInit()
     yaw_remote_input = 0.0f;
     yaw_remote_speed_ref = 0.0f;
     yaw_remote_speed_active = 0U;
+    yaw_mode_return_active = 0U;
+    yaw_mode_return_speed_limit = YAW_ENCODER_HOLD_MAX_SPEED_RAD_S;
 
     Motor_Init_Config_s lk_yaw_config = {
         .can_init_config = {
@@ -425,6 +459,8 @@ void GimbalTask()
     uint8_t yaw_control_ready = yaw_online && yaw_feedback_stable && INS_IsValid();
     if (!yaw_control_ready)
     {
+        yaw_mode_return_active = 0U;
+        yaw_mode_return_speed_limit = YAW_ENCODER_HOLD_MAX_SPEED_RAD_S;
         LKMotorStop(yaw_motor);
         yaw_requested_ref = GimbalLimitYawReference(yaw_imu_control_angle);
         yaw_applied_ref = yaw_requested_ref;
@@ -495,6 +531,8 @@ void GimbalTask()
     switch (gimbal_cmd_recv.gimbal_mode)
     {
     case GIMBAL_ZERO_FORCE:
+        yaw_mode_return_active = 0U;
+        yaw_mode_return_speed_limit = YAW_ENCODER_HOLD_MAX_SPEED_RAD_S;
         LKMotorStop(yaw_motor);
         /* 停止期间持续同步命令，并从当前姿态重新起步，防止恢复时追赶旧目标。 */
         yaw_requested_ref = GimbalLimitYawReference(yaw_imu_control_angle);
@@ -514,6 +552,9 @@ void GimbalTask()
             uint8_t encoder_follow_mode =
                 gimbal_cmd_recv.gimbal_mode == GIMBAL_FREE_MODE &&
                 gimbal_cmd_recv.chassis_follow_active != 0U;
+            float encoder_return_speed = GimbalModeReturnSpeed(
+                encoder_follow_mode, !yaw_last_encoder_follow_mode,
+                gimbal_cmd_recv.yaw_speed_cmd, yaw_encoder_error_count);
 
             /* 反馈源切换时清积分，并从当前值生成无跳变的保持目标。 */
             if (!yaw_was_online ||
@@ -563,8 +604,13 @@ void GimbalTask()
                     }
 
                     yaw_remote_speed_ref = 0.0f;
+                    /* 027213d原固定1rad/s调用保留。切档回中完成后新路径也回到该值。 */
+#if 0
                     GimbalSetEncoderAngleReference(
                         yaw_encoder_hold_ref, YAW_ENCODER_HOLD_MAX_SPEED_RAD_S);
+#else
+                    GimbalSetEncoderAngleReference(yaw_encoder_hold_ref, encoder_return_speed);
+#endif
                 }
                 else
                 {
@@ -643,6 +689,8 @@ void GimbalTask()
         break;
 
     default:
+        yaw_mode_return_active = 0U;
+        yaw_mode_return_speed_limit = YAW_ENCODER_HOLD_MAX_SPEED_RAD_S;
         LKMotorStop(yaw_motor);
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;

@@ -44,6 +44,12 @@
 #define YAW_ENCODER_HOLD_DEADBAND_COUNTS 100L  // 回中机械保持死区：容忍约100个编码器静态误差
 #define YAW_ENCODER_HOLD_DEADBAND_DEG ((float)YAW_ENCODER_HOLD_DEADBAND_COUNTS * YAW_ENCODER_DEG_PER_COUNT)
 #define YAW_ENCODER_HOLD_MAX_SPEED_RAD_S 1.0f  // 回中纠偏限速；上电回零仍使用上面的2rad/s
+/* 退出小陀螺/导航并进入右上随动档时，单独提高本次机械回中上限。
+ * 远处最多1.5rad/s（约86deg/s）；2~10deg内逐步退回原1rad/s，
+ * 近零位保持原控制行为。未提高PID、400驱动限幅或放宽到位容差。 */
+#define YAW_MODE_RETURN_MAX_SPEED_RAD_S 1.5f
+#define YAW_MODE_RETURN_SLOW_ZONE_DEG 10.0f
+#define YAW_MODE_RETURN_BASE_ZONE_DEG 2.0f
 #define YAW_FOLLOW_REMOTE_INPUT_MAX 660.0f
 #define YAW_FOLLOW_REMOTE_DEADBAND 30.0f
 #define YAW_FOLLOW_MAX_SPEED_RAD_S 2.0f  // 参考6e96341，随动时云台/底盘共同目标角速度上限
