@@ -2,8 +2,46 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static void TestLocalArm(void)
+{
+    BPLocalArm a = {0};
+    /* 未接上板也能授权；启动时拨杆未回中不得使能。 */
+    BPLocalArmStep(&a, 1, 0, 0, 0);
+    BPLocalArmStep(&a, 1, 0, 0, 500);
+    assert(!a.enabled);
+    BPLocalArmStep(&a, 1, 0, 1, 501);
+    BPLocalArmStep(&a, 1, 0, 1, 700);
+    assert(!a.enabled);
+    BPLocalArmStep(&a, 1, 0, 1, 701);
+    assert(a.enabled);
+    BPLocalArmStep(&a, 1, 0, 0, 702);
+    assert(a.enabled); /* 运行打杆不能重新要求回中。 */
+    BPLocalArmStep(&a, 0, 0, 0, 703);
+    assert(!a.enabled && a.require_stop && !a.stop_seen);
+    BPLocalArmStep(&a, 1, 0, 1, 1000);
+    BPLocalArmStep(&a, 1, 0, 1, 2000);
+    assert(!a.enabled); /* 本地故障恢复后不能自动续跑。 */
+    BPLocalArmStep(&a, 1, 1, 1, 2001);
+    assert(a.stop_seen && !a.enabled);
+    BPLocalArmStep(&a, 1, 0, 1, 2002);
+    BPLocalArmStep(&a, 1, 0, 0, 2201);
+    BPLocalArmStep(&a, 1, 0, 1, 2202);
+    BPLocalArmStep(&a, 1, 0, 1, 2401);
+    assert(!a.enabled); /* 中途打杆必须重新累计连续200ms。 */
+    BPLocalArmStep(&a, 1, 0, 1, 2402);
+    assert(a.enabled && !a.require_stop && !a.stop_seen);
+    BPLocalArmStep(&a, 1, 1, 0, 2403);
+    assert(!a.enabled);
+    /* 回中计时跨HAL tick回绕仍须完整200ms。 */
+    BPLocalArmStep(&a, 1, 0, 1, UINT32_MAX - 99u);
+    BPLocalArmStep(&a, 1, 0, 1, 99u);
+    assert(!a.enabled);
+    BPLocalArmStep(&a, 1, 0, 1, 100u);
+    assert(a.enabled);
+}
 int main(void)
 {
+    TestLocalArm();
     uint8_t bytes[60];
     BPLower l = {0}, decoded = {0};
     BPUpper u = {0}, ud = {0};

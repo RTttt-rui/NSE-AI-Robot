@@ -88,7 +88,17 @@ int BPSequenceNew(uint16_t next, uint16_t previous);
 int BPRemoteUsable(const BPLower *s, uint32_t receive_age);
 int BPRemoteNeutral(const BPLower *s);
 
+/* 下板本地授权与上板握手独立，不因上板失联/故障/未归中而停止底盘和大Yaw。
+ * 首次启动回中200ms；本地输入/总线故障后仍须左上停止，再回工作档且回中200ms。 */
+typedef struct
+{
+    uint32_t neutral_since;
+    uint8_t enabled, require_stop, stop_seen, neutral_timing;
+} BPLocalArm;
+void BPLocalArmStep(BPLocalArm *a, int control_ok, int stop, int neutral, uint32_t now);
+
 /* 恢复联锁与STM32无关，可用真实实现做主机故障注入测试。
+ * 来源eafd2b0：原整车握手现仅负责上板授权，不能用phase门控下板本地运动。
  * 首次启动可在200ms中位后使能；运行后的故障必须先左上档停止，再回工作档且摇杆/拨轮回中，不能自动续跑。 */
 typedef struct
 {

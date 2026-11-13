@@ -184,6 +184,41 @@ int BPRemoteNeutral(const BPLower *s)
             return 0;
     return s->channel[4] >= -100 && s->channel[4] <= 100 && !s->buttons && !s->keys;
 }
+void BPLocalArmStep(BPLocalArm *a, int control_ok, int stop, int neutral, uint32_t now)
+{
+    if (stop)
+    {
+        a->stop_seen = 1;
+        a->require_stop = 1;
+    }
+    if (!control_ok || stop)
+    {
+        if (a->enabled)
+            a->require_stop = 1;
+        a->enabled = 0;
+        a->neutral_timing = 0;
+        return;
+    }
+    if (a->enabled)
+        return;
+    if (!neutral || (a->require_stop && !a->stop_seen))
+    {
+        a->neutral_timing = 0;
+        return;
+    }
+    if (!a->neutral_timing)
+    {
+        a->neutral_since = now;
+        a->neutral_timing = 1;
+    }
+    if (now - a->neutral_since >= 200u)
+    {
+        a->enabled = 1;
+        a->require_stop = 0;
+        a->stop_seen = 0;
+        a->neutral_timing = 0;
+    }
+}
 void BPLowerArmStep(BPLowerArm *a, const BPUpper *p, int link, int rc, int stop, int neutral, uint32_t now)
 {
     if (link && p->boot != a->peer_boot)

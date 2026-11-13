@@ -1,4 +1,4 @@
-"""Exercise the production lower CMD and both arm state machines without hardware.
+"""Exercise independent lower control and the production interboard arm state machines.
 
 The UART/CAN boundary is simulated. Mode selection, output gating and stop/rearm
 run the actual production function bodies, including the latest default-off history.
@@ -75,35 +75,43 @@ static int hcan1;
 static int lower_bus_ready=1;
 static int CANBusReady(void *handle){(void)handle;return lower_bus_ready;}
 static BPLowerArm arm;
+static BPLocalArm local_arm;
 static BPUpperArm upper_arm;
 static BPUpper peer={.boot=22};
 static BPLower sent;
 static uint32_t tick;
 static uint8_t rc_online=1, link_online=1, nav_online=1, nav_status=NAVIGATION_STATUS_OK;
+static uint8_t local_homed=1, upper_homed=1, upper_motors_online=1;
+static uint16_t upper_fault;
+static RefereeBoardStatus referee={.valid=BP_REF_STATE|BP_REF_HEAT,.heat_limit=100};
 static uint16_t remote_seq;
 static uint32_t HAL_GetTick(void) { return tick; }
 static void BoardLinkPoll(void) {}
 static int BoardLinkUpper(BPUpper *out,uint32_t *age) {
-    *out=peer; *age=0; return link_online;
+    *age=link_online?0:BP_LINK_TIMEOUT_MS;
+    if(link_online)*out=peer;
+    return link_online;
 }
 static int RemoteControlSnapshot(RC_ctrl_t *out,uint16_t *seq,uint16_t *age) {
     *out=receiver; *seq=++remote_seq; *age=rc_online?0:100; return rc_online;
 }
-static void RefereeGetBoardStatus(RefereeBoardStatus *out) { memset(out,0,sizeof(*out)); }
+static void RefereeGetBoardStatus(RefereeBoardStatus *out) { *out=referee; }
 static int NavigationUSARTIsOnline(void) { return nav_online; }
 static int NavigationUSARTGetStatus(void) { return nav_status; }
 static void SubGetMessage(void *sub,void *out) {
     (void)out;
     if(sub==gimbal_feed_sub) {
-        gimbal_fetch_data.yaw_follow_ready=1;
+        gimbal_fetch_data.yaw_follow_ready=local_homed;
         gimbal_fetch_data.yaw_encoder_relative_angle=0;
     }
 }
 static void PubPushMessage(void *pub,void *message) { (void)pub;(void)message; }
 static void BoardLinkSendLower(BPLower *out) {
     sent=*out;sent.boot=11;
-    int enabled=BPUpperArmStep(&upper_arm,&sent,link_online,0,1);
-    peer.status=BP_U_HEALTHY|BP_U_HOMED;
+    int enabled=BPUpperArmStep(&upper_arm,&sent,link_online,0,
+                              upper_motors_online&&!(upper_fault&BP_FAULT_CRITICAL_MASK));
+    peer.status=(upper_motors_online?BP_U_HEALTHY:0u)|(upper_homed?BP_U_HOMED:0u);
+    peer.fault=upper_fault;
     if(upper_arm.safe_seen) peer.status|=BP_U_SAFE_SEEN;
     if(enabled) peer.status|=BP_U_ENABLED;
     peer.ack_arm_epoch=upper_arm.epoch;
@@ -118,9 +126,56 @@ static void centered(void) {
     receiver.rc.rocker_l_=receiver.rc.rocker_l1=0;
     receiver.rc.rocker_r_=receiver.rc.rocker_r1=receiver.rc.dial=0;
 }
+static void driving(void) {
+    receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;
+    receiver.rc.rocker_l_=120;receiver.rc.rocker_l1=0;
+    receiver.rc.rocker_r_=100;receiver.rc.rocker_r1=-200;receiver.rc.dial=0;
+}
+static void assert_local_driving(void) {
+    assert(local_arm.enabled && nse_health.enabled);
+    assert(!(nse_health.inhibit&(NSE_INHIBIT_LINK|NSE_INHIBIT_HOME|NSE_INHIBIT_AUTH)));
+    assert(chassis_cmd_send.chassis_mode==CHASSIS_FOLLOW_GIMBAL_YAW);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE);
+    near(chassis_cmd_send.vx,-300);near(chassis_cmd_send.vy,150);
+    near(gimbal_cmd_send.yaw_speed_cmd,120);
+}
+static void assert_stopped(void) {
+    assert(!local_arm.enabled && !nse_health.enabled);
+    assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
+    near(chassis_cmd_send.vx,0);near(chassis_cmd_send.vy,0);near(chassis_cmd_send.wz,0);
+    near(gimbal_cmd_send.yaw_speed_cmd,0);
+    assert(!(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+}
+static void rearm(void) {
+    uint16_t previous_epoch=arm.epoch;
+    receiver.rc.switch_left=RC_SW_UP;step();assert_stopped();
+    receiver.rc.switch_left=RC_SW_DOWN;centered();run(300);
+    assert(local_arm.enabled && arm.phase==2 && upper_arm.enabled);
+    assert(BPSequenceNew(arm.epoch,previous_epoch));
+}
 int main(void) {
     receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;
-    run(300);assert(arm.phase==2 && upper_arm.enabled);
+    // The lower board can cold-start without the upper board, with the same neutral delay.
+    link_online=0;
+    run(200);assert(!local_arm.enabled);
+    run(100);assert(local_arm.enabled && nse_health.enabled && arm.phase==0);
+    assert(!(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    assert(!(nse_health.inhibit&(NSE_INHIBIT_LINK|NSE_INHIBIT_HOME|NSE_INHIBIT_AUTH)));
+    driving();step();assert_local_driving();
+    // Its own large Yaw readiness still gates the four wheels while allowing local homing.
+    local_homed=0;step();assert(local_arm.enabled);
+    assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE);
+    assert(nse_health.inhibit&NSE_INHIBIT_GIMBAL);
+    assert(!(sent.flags&BP_FIRE_PERMIT));
+    local_homed=1;step();assert_local_driving();
+    // An upper board appearing later cannot arm from a deflected stick.
+    link_online=1;run(300);assert_local_driving();
+    assert(arm.phase==0 && !upper_arm.enabled);
+    centered();run(300);
+    assert(local_arm.enabled && arm.phase==2 && upper_arm.enabled);
+    assert(sent.flags&BP_FIRE_PERMIT);
     const uint8_t lefts[]={RC_SW_DOWN,RC_SW_MID};
     const uint8_t rights[]={RC_SW_UP,RC_SW_MID,RC_SW_DOWN};
     navigation[0].vx=0.2f;navigation[0].vy=-0.3f;
@@ -129,7 +184,7 @@ int main(void) {
         receiver.rc.switch_left=lefts[l];receiver.rc.switch_right=rights[r];
         receiver.rc.rocker_r_=100;receiver.rc.rocker_r1=-200;
         receiver.rc.rocker_l_=120;step();
-        assert(arm.phase==2 && !(sent.flags&BP_ESTOP));
+        assert(local_arm.enabled && arm.phase==2 && !(sent.flags&BP_ESTOP));
         assert(sent.mode==(l?BP_MODE_VISION:BP_MODE_MANUAL));
         if(r==1) {
             assert(chassis_cmd_send.chassis_mode==CHASSIS_NO_FOLLOW);
@@ -144,42 +199,62 @@ int main(void) {
     // Positive dial no longer acts as an artificial whole-robot stop.
     receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;
     receiver.rc.dial=660;step();
-    assert(arm.phase==2 && upper_arm.enabled && !(sent.flags&BP_ESTOP));
+    assert(local_arm.enabled && arm.phase==2 && upper_arm.enabled && !(sent.flags&BP_ESTOP));
     // A missing navigation stream zeros navigation targets while the upper mode remains selected.
     receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_MID;
     nav_online=0;step();near(chassis_cmd_send.vx,0);near(chassis_cmd_send.vy,0);
-    assert(sent.mode==BP_MODE_VISION && arm.phase==2);nav_online=1;
+    assert(sent.mode==BP_MODE_VISION && local_arm.enabled && arm.phase==2);nav_online=1;
     // Repeated physical left-up stops and rearming must work, without rebooting either board.
     for(unsigned i=0;i<3;i++) {
         uint16_t previous_epoch=arm.epoch;
         receiver.rc.switch_left=RC_SW_UP;receiver.rc.switch_right=rights[i];step();
-        assert(arm.phase==0 && !upper_arm.enabled && (sent.flags&BP_ESTOP));
-        assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
-        assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
+        assert(arm.phase==0 && !upper_arm.enabled && (sent.flags&BP_ESTOP));assert_stopped();
         receiver.rc.switch_left=i==1?RC_SW_MID:RC_SW_DOWN;
-        centered();receiver.rc.rocker_r_=100;run(300);assert(arm.phase==0);
-        centered();receiver.rc.dial=101;run(300);assert(arm.phase==0);
+        centered();receiver.rc.rocker_r_=100;run(300);assert_stopped();
+        centered();receiver.rc.dial=101;run(300);assert_stopped();
         centered();run(300);
-        assert(arm.phase==2 && upper_arm.enabled && BPSequenceNew(arm.epoch,previous_epoch));
+        assert(local_arm.enabled && arm.phase==2 && upper_arm.enabled && BPSequenceNew(arm.epoch,previous_epoch));
         assert(!(sent.flags&BP_ESTOP));
     }
-    // Removing the dial stop must not remove remote-loss or link-loss output gates.
-    rc_online=0;step();assert(arm.phase==0 && chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
-    rc_online=1;centered();run(300);assert(arm.phase==0);
-    receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
-    assert(arm.phase==2);
-    link_online=0;step();assert(arm.phase==0 && gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
-    link_online=1;run(300);assert(arm.phase==0);
-    receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
-    assert(arm.phase==2 && upper_arm.enabled);
-    // CAN1 failure revokes both-board authorization; recovery requires deliberate rearm.
-    lower_bus_ready=0;step();
+    // Upper homing only inhibits firing; the lower board keeps following real local inputs.
+    driving();upper_homed=0;run(10);assert_local_driving();
+    assert(arm.phase==2 && !(sent.flags&BP_FIRE_PERMIT));
+    upper_homed=1;run(10);assert(sent.flags&BP_FIRE_PERMIT);
+    // Upper critical feedback faults revoke upper authorization, with no lower interruption.
+    upper_fault=BP_FAULT_GIMBAL;upper_motors_online=0;run(10);assert_local_driving();
+    assert(arm.phase==0 && !upper_arm.enabled && !(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    upper_fault=0;upper_motors_online=1;run(300);assert_local_driving();
+    centered();run(300);assert(local_arm.enabled && arm.phase==0 && !upper_arm.enabled);
+    rearm();
+    // A runtime link loss keeps lower motion, but upper recovery needs a deliberate new epoch.
+    driving();link_online=0;step();assert_local_driving();
+    assert(arm.phase==0 && !upper_arm.enabled && !(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    run(300);assert_local_driving();
+    link_online=1;run(300);assert_local_driving();
+    centered();run(300);assert(local_arm.enabled && arm.phase==0 && !upper_arm.enabled);
+    assert(!(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    rearm();
+    // An upper reboot changes its boot nonce but cannot stop the lower or inherit authorization.
+    driving();peer.boot++;memset(&upper_arm,0,sizeof(upper_arm));step();assert_local_driving();
+    assert(arm.phase==0 && !upper_arm.enabled && !(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    run(300);assert_local_driving();centered();run(300);
+    assert(local_arm.enabled && arm.phase==0 && !upper_arm.enabled);rearm();
+    // Remote loss still immediately stops both boards and cannot auto-resume after recovery.
+    driving();rc_online=0;step();assert_stopped();assert(!upper_arm.enabled);
+    rc_online=1;centered();run(300);assert_stopped();rearm();
+    // CAN1 is a local critical fault; recovery still requires explicit stopping and neutral.
+    driving();lower_bus_ready=0;step();assert_stopped();
     assert((sent.flags&BP_LOWER_FAULT) && arm.phase==0 && !upper_arm.enabled);
-    assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
-    lower_bus_ready=1;run(300);assert(arm.phase==0);
-    receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
-    assert(arm.phase==2 && upper_arm.enabled);
-    puts("PASS: production lower CMD right-switch mapping, left-up stop/rearm, positive dial and loss gates");
+    lower_bus_ready=1;centered();run(300);assert_stopped();rearm();
+    // Local neutral/STOP rearming also remains usable when the upper board is absent.
+    link_online=0;driving();step();assert_local_driving();
+    rc_online=0;step();assert_stopped();rc_online=1;centered();run(300);assert_stopped();
+    receiver.rc.switch_left=RC_SW_UP;step();assert_stopped();
+    receiver.rc.switch_left=RC_SW_DOWN;run(200);assert_stopped();run(100);
+    driving();step();assert_local_driving();
+    assert(arm.phase==0 && !(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    puts("PASS: production lower independent startup/control, upper loss/fault/reboot isolation, "
+         "local stop/RC/CAN1/homing gates and deliberate upper rearm");
 }
 '''
 
@@ -385,3 +460,204 @@ with tempfile.TemporaryDirectory(prefix="nse_lower_cmd_") as directory:
 # 旧版 |                     "-I" + str(COMMON), str(cfile), str(COMMON / "board_protocol.c"),
 # 旧版 |                     "-lm", "-o", str(exe)], check=True)
 # 旧版 |     subprocess.run([str(exe)], check=True)
+
+# 来源eafd2b0：下板依赖上板授权的旧测试；现停用，当前独立本地授权回归见文件上方。
+# eafd2b0旧版 | """Exercise the production lower CMD and both arm state machines without hardware.
+# eafd2b0旧版 |
+# eafd2b0旧版 | The UART/CAN boundary is simulated. Mode selection, output gating and stop/rearm
+# eafd2b0旧版 | run the actual production function bodies, including the latest default-off history.
+# eafd2b0旧版 | """
+# eafd2b0旧版 | from pathlib import Path
+# eafd2b0旧版 | import re
+# eafd2b0旧版 | import subprocess
+# eafd2b0旧版 | import tempfile
+# eafd2b0旧版 |
+# eafd2b0旧版 | ROOT = Path(__file__).resolve().parents[2]
+# eafd2b0旧版 | LOWER = ROOT / "NSE-AI-Roboat"
+# eafd2b0旧版 | COMMON = ROOT / "common/board_link"
+# eafd2b0旧版 | source = (LOWER / "application/cmd/robot_cmd.c").read_text(encoding="utf-8")
+# eafd2b0旧版 | definitions = (LOWER / "application/robot_def.h").read_text(encoding="utf-8")
+# eafd2b0旧版 | remote = (LOWER / "modules/remote/remote_control.h").read_text(encoding="utf-8")
+# eafd2b0旧版 |
+# eafd2b0旧版 |
+# eafd2b0旧版 | def function(name):
+# eafd2b0旧版 |     return re.search(r"^(?:static )?void " + name + r"\([^\n]*\)\s*\{.*?^\}",
+# eafd2b0旧版 |                      source, re.M | re.S).group(0)
+# eafd2b0旧版 |
+# eafd2b0旧版 |
+# eafd2b0旧版 | enums = "\n".join(re.search(r"typedef enum\s*\{[^}]*\}\s*" + name + r";",
+# eafd2b0旧版 |                             definitions).group(0)
+# eafd2b0旧版 |                   for name in ("gimbal_mode_e", "chassis_mode_e"))
+# eafd2b0旧版 | constants = "\n".join(line for line in definitions.splitlines()
+# eafd2b0旧版 |                       if re.match(r"#define YAW_FOLLOW_(?:REMOTE|MAX_SPEED)", line))
+# eafd2b0旧版 | switches = "\n".join(line for line in remote.splitlines()
+# eafd2b0旧版 |                      if re.match(r"#define (?:RC_SW_|switch_is_)", line))
+# eafd2b0旧版 |
+# eafd2b0旧版 | stubs = r'''
+# eafd2b0旧版 | #include <assert.h>
+# eafd2b0旧版 | #include <math.h>
+# eafd2b0旧版 | #include <stdio.h>
+# eafd2b0旧版 | #include <stdlib.h>
+# eafd2b0旧版 | #include <string.h>
+# eafd2b0旧版 | #define TEMP 0
+# eafd2b0旧版 | #define NAVIGATION_TEMP 0
+# eafd2b0旧版 | #define NAVIGATION_STATUS_OK 1
+# eafd2b0旧版 | typedef struct { struct {
+# eafd2b0旧版 |     int16_t rocker_l_, rocker_l1, rocker_r_, rocker_r1, dial;
+# eafd2b0旧版 |     uint8_t switch_left, switch_right;
+# eafd2b0旧版 | } rc; } RC_ctrl_t;
+# eafd2b0旧版 | typedef struct {
+# eafd2b0旧版 |     chassis_mode_e chassis_mode;
+# eafd2b0旧版 |     float vx, vy, wz, follow_wz_feedforward, offset_angle;
+# eafd2b0旧版 |     int chassis_speed_buff;
+# eafd2b0旧版 |     uint8_t gimbal_yaw_follow_ready;
+# eafd2b0旧版 | } Chassis_Ctrl_Cmd_s;
+# eafd2b0旧版 | typedef struct {
+# eafd2b0旧版 |     gimbal_mode_e gimbal_mode;
+# eafd2b0旧版 |     float yaw_speed_cmd, pitch;
+# eafd2b0旧版 |     uint8_t chassis_follow_active;
+# eafd2b0旧版 | } Gimbal_Ctrl_Cmd_s;
+# eafd2b0旧版 | typedef struct {
+# eafd2b0旧版 |     uint8_t yaw_follow_ready;
+# eafd2b0旧版 |     float yaw_encoder_relative_angle;
+# eafd2b0旧版 | } Gimbal_Upload_Data_s;
+# eafd2b0旧版 | typedef struct { float vx, vy; } Navigation_Ctrl_s;
+# eafd2b0旧版 | typedef struct {
+# eafd2b0旧版 |     uint8_t valid, robot_id, output_flags;
+# eafd2b0旧版 |     uint16_t heat, heat_limit, cooling, bullet_speed_cms, heat_seq;
+# eafd2b0旧版 | } RefereeBoardStatus;
+# eafd2b0旧版 | static RC_ctrl_t rc_snapshot[2], *rc_data=rc_snapshot, receiver;
+# eafd2b0旧版 | static Navigation_Ctrl_s navigation[1], *navigation_data=navigation;
+# eafd2b0旧版 | static Chassis_Ctrl_Cmd_s chassis_cmd_send;
+# eafd2b0旧版 | static Gimbal_Ctrl_Cmd_s gimbal_cmd_send;
+# eafd2b0旧版 | static Gimbal_Upload_Data_s gimbal_fetch_data;
+# eafd2b0旧版 | static int chassis_fetch_data;
+# eafd2b0旧版 | static void *chassis_feed_sub=(void *)1, *gimbal_feed_sub=(void *)2;
+# eafd2b0旧版 | static void *chassis_cmd_pub=(void *)3, *gimbal_cmd_pub=(void *)4;
+# eafd2b0旧版 | static int hcan1;
+# eafd2b0旧版 | // 原测试固定返回1，现增加可注入CAN1故障。
+# eafd2b0旧版 | static int lower_bus_ready=1;
+# eafd2b0旧版 | static int CANBusReady(void *handle){(void)handle;return lower_bus_ready;}
+# eafd2b0旧版 | static BPLowerArm arm;
+# eafd2b0旧版 | static BPUpperArm upper_arm;
+# eafd2b0旧版 | static BPUpper peer={.boot=22};
+# eafd2b0旧版 | static BPLower sent;
+# eafd2b0旧版 | static uint32_t tick;
+# eafd2b0旧版 | static uint8_t rc_online=1, link_online=1, nav_online=1, nav_status=NAVIGATION_STATUS_OK;
+# eafd2b0旧版 | static uint16_t remote_seq;
+# eafd2b0旧版 | static uint32_t HAL_GetTick(void) { return tick; }
+# eafd2b0旧版 | static void BoardLinkPoll(void) {}
+# eafd2b0旧版 | static int BoardLinkUpper(BPUpper *out,uint32_t *age) {
+# eafd2b0旧版 |     *out=peer; *age=0; return link_online;
+# eafd2b0旧版 | }
+# eafd2b0旧版 | static int RemoteControlSnapshot(RC_ctrl_t *out,uint16_t *seq,uint16_t *age) {
+# eafd2b0旧版 |     *out=receiver; *seq=++remote_seq; *age=rc_online?0:100; return rc_online;
+# eafd2b0旧版 | }
+# eafd2b0旧版 | static void RefereeGetBoardStatus(RefereeBoardStatus *out) { memset(out,0,sizeof(*out)); }
+# eafd2b0旧版 | static int NavigationUSARTIsOnline(void) { return nav_online; }
+# eafd2b0旧版 | static int NavigationUSARTGetStatus(void) { return nav_status; }
+# eafd2b0旧版 | static void SubGetMessage(void *sub,void *out) {
+# eafd2b0旧版 |     (void)out;
+# eafd2b0旧版 |     if(sub==gimbal_feed_sub) {
+# eafd2b0旧版 |         gimbal_fetch_data.yaw_follow_ready=1;
+# eafd2b0旧版 |         gimbal_fetch_data.yaw_encoder_relative_angle=0;
+# eafd2b0旧版 |     }
+# eafd2b0旧版 | }
+# eafd2b0旧版 | static void PubPushMessage(void *pub,void *message) { (void)pub;(void)message; }
+# eafd2b0旧版 | static void BoardLinkSendLower(BPLower *out) {
+# eafd2b0旧版 |     sent=*out;sent.boot=11;
+# eafd2b0旧版 |     int enabled=BPUpperArmStep(&upper_arm,&sent,link_online,0,1);
+# eafd2b0旧版 |     peer.status=BP_U_HEALTHY|BP_U_HOMED;
+# eafd2b0旧版 |     if(upper_arm.safe_seen) peer.status|=BP_U_SAFE_SEEN;
+# eafd2b0旧版 |     if(enabled) peer.status|=BP_U_ENABLED;
+# eafd2b0旧版 |     peer.ack_arm_epoch=upper_arm.epoch;
+# eafd2b0旧版 | }
+# eafd2b0旧版 | '''
+# eafd2b0旧版 |
+# eafd2b0旧版 | tests = r'''
+# eafd2b0旧版 | static void step(void) { tick+=5; RobotCMDTask(); }
+# eafd2b0旧版 | static void run(unsigned ms) { for(unsigned i=0;i<ms;i+=5) step(); }
+# eafd2b0旧版 | static void near(float a,float b) { assert(fabsf(a-b)<0.001f); }
+# eafd2b0旧版 | static void centered(void) {
+# eafd2b0旧版 |     receiver.rc.rocker_l_=receiver.rc.rocker_l1=0;
+# eafd2b0旧版 |     receiver.rc.rocker_r_=receiver.rc.rocker_r1=receiver.rc.dial=0;
+# eafd2b0旧版 | }
+# eafd2b0旧版 | int main(void) {
+# eafd2b0旧版 |     receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;
+# eafd2b0旧版 |     run(300);assert(arm.phase==2 && upper_arm.enabled);
+# eafd2b0旧版 |     const uint8_t lefts[]={RC_SW_DOWN,RC_SW_MID};
+# eafd2b0旧版 |     const uint8_t rights[]={RC_SW_UP,RC_SW_MID,RC_SW_DOWN};
+# eafd2b0旧版 |     navigation[0].vx=0.2f;navigation[0].vy=-0.3f;
+# eafd2b0旧版 |     // Both working left positions share independent right-switch chassis selection.
+# eafd2b0旧版 |     for(unsigned l=0;l<2;l++) for(unsigned r=0;r<3;r++) {
+# eafd2b0旧版 |         receiver.rc.switch_left=lefts[l];receiver.rc.switch_right=rights[r];
+# eafd2b0旧版 |         receiver.rc.rocker_r_=100;receiver.rc.rocker_r1=-200;
+# eafd2b0旧版 |         receiver.rc.rocker_l_=120;step();
+# eafd2b0旧版 |         assert(arm.phase==2 && !(sent.flags&BP_ESTOP));
+# eafd2b0旧版 |         assert(sent.mode==(l?BP_MODE_VISION:BP_MODE_MANUAL));
+# eafd2b0旧版 |         if(r==1) {
+# eafd2b0旧版 |             assert(chassis_cmd_send.chassis_mode==CHASSIS_NO_FOLLOW);
+# eafd2b0旧版 |             near(chassis_cmd_send.vx,-200);near(chassis_cmd_send.vy,300);
+# eafd2b0旧版 |             near(gimbal_cmd_send.yaw_speed_cmd,0);
+# eafd2b0旧版 |         } else {
+# eafd2b0旧版 |             assert(chassis_cmd_send.chassis_mode==(r==0?CHASSIS_FOLLOW_GIMBAL_YAW:CHASSIS_ROTATE));
+# eafd2b0旧版 |             near(chassis_cmd_send.vx,-300);near(chassis_cmd_send.vy,150);
+# eafd2b0旧版 |             near(gimbal_cmd_send.yaw_speed_cmd,l?0:120);
+# eafd2b0旧版 |         }
+# eafd2b0旧版 |     }
+# eafd2b0旧版 |     // Positive dial no longer acts as an artificial whole-robot stop.
+# eafd2b0旧版 |     receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;
+# eafd2b0旧版 |     receiver.rc.dial=660;step();
+# eafd2b0旧版 |     assert(arm.phase==2 && upper_arm.enabled && !(sent.flags&BP_ESTOP));
+# eafd2b0旧版 |     // A missing navigation stream zeros navigation targets while the upper mode remains selected.
+# eafd2b0旧版 |     receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_MID;
+# eafd2b0旧版 |     nav_online=0;step();near(chassis_cmd_send.vx,0);near(chassis_cmd_send.vy,0);
+# eafd2b0旧版 |     assert(sent.mode==BP_MODE_VISION && arm.phase==2);nav_online=1;
+# eafd2b0旧版 |     // Repeated physical left-up stops and rearming must work, without rebooting either board.
+# eafd2b0旧版 |     for(unsigned i=0;i<3;i++) {
+# eafd2b0旧版 |         uint16_t previous_epoch=arm.epoch;
+# eafd2b0旧版 |         receiver.rc.switch_left=RC_SW_UP;receiver.rc.switch_right=rights[i];step();
+# eafd2b0旧版 |         assert(arm.phase==0 && !upper_arm.enabled && (sent.flags&BP_ESTOP));
+# eafd2b0旧版 |         assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+# eafd2b0旧版 |         assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
+# eafd2b0旧版 |         receiver.rc.switch_left=i==1?RC_SW_MID:RC_SW_DOWN;
+# eafd2b0旧版 |         centered();receiver.rc.rocker_r_=100;run(300);assert(arm.phase==0);
+# eafd2b0旧版 |         centered();receiver.rc.dial=101;run(300);assert(arm.phase==0);
+# eafd2b0旧版 |         centered();run(300);
+# eafd2b0旧版 |         assert(arm.phase==2 && upper_arm.enabled && BPSequenceNew(arm.epoch,previous_epoch));
+# eafd2b0旧版 |         assert(!(sent.flags&BP_ESTOP));
+# eafd2b0旧版 |     }
+# eafd2b0旧版 |     // Removing the dial stop must not remove remote-loss or link-loss output gates.
+# eafd2b0旧版 |     rc_online=0;step();assert(arm.phase==0 && chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+# eafd2b0旧版 |     rc_online=1;centered();run(300);assert(arm.phase==0);
+# eafd2b0旧版 |     receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
+# eafd2b0旧版 |     assert(arm.phase==2);
+# eafd2b0旧版 |     link_online=0;step();assert(arm.phase==0 && gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
+# eafd2b0旧版 |     link_online=1;run(300);assert(arm.phase==0);
+# eafd2b0旧版 |     receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
+# eafd2b0旧版 |     assert(arm.phase==2 && upper_arm.enabled);
+# eafd2b0旧版 |     // CAN1 failure revokes both-board authorization; recovery requires deliberate rearm.
+# eafd2b0旧版 |     lower_bus_ready=0;step();
+# eafd2b0旧版 |     assert((sent.flags&BP_LOWER_FAULT) && arm.phase==0 && !upper_arm.enabled);
+# eafd2b0旧版 |     assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+# eafd2b0旧版 |     lower_bus_ready=1;run(300);assert(arm.phase==0);
+# eafd2b0旧版 |     receiver.rc.switch_left=RC_SW_UP;step();receiver.rc.switch_left=RC_SW_DOWN;run(300);
+# eafd2b0旧版 |     assert(arm.phase==2 && upper_arm.enabled);
+# eafd2b0旧版 |     puts("PASS: production lower CMD right-switch mapping, left-up stop/rearm, positive dial and loss gates");
+# eafd2b0旧版 | }
+# eafd2b0旧版 | '''
+# eafd2b0旧版 |
+# eafd2b0旧版 | parts = ['#include "board_protocol.h"', '#include "nse_board_config.h"', '#include "stability_control.h"', 'NSEHealthSnapshot nse_health;',
+# eafd2b0旧版 |          enums, constants, switches, stubs]
+# eafd2b0旧版 | parts += [function(name) for name in ("CalcOffsetAngle", "RemoteControlSet",
+# eafd2b0旧版 |                                     "NavigationControlSet", "ControlSourceIdleSet", "RobotCMDTask")]
+# eafd2b0旧版 | parts.append(tests)
+# eafd2b0旧版 | with tempfile.TemporaryDirectory(prefix="nse_lower_cmd_") as directory:
+# eafd2b0旧版 |     cfile = Path(directory) / "lower_cmd.c"
+# eafd2b0旧版 |     exe = Path(directory) / "lower_cmd.exe"
+# eafd2b0旧版 |     cfile.write_text("\n".join(parts), encoding="utf-8")
+# eafd2b0旧版 |     subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+# eafd2b0旧版 |                     "-I" + str(COMMON), str(cfile), str(COMMON / "board_protocol.c"),
+# eafd2b0旧版 |                     "-lm", "-o", str(exe)], check=True)
+# eafd2b0旧版 |     subprocess.run([str(exe)], check=True)
+# eafd2b0旧版 |

@@ -27,7 +27,8 @@ static Gimbal_Upload_Data_s gimbal_fetch_data;
 static RC_ctrl_t rc_snapshot[2];
 RC_ctrl_t *rc_data = rc_snapshot;
 static Navigation_Ctrl_s *navigation_data;
-static BPLowerArm arm;
+static BPLowerArm arm; /* 仅上板握手，phase不再决定下板运动。 */
+static BPLocalArm local_arm; /* 本地遥控/CAN1/停止恢复授权。 */
 void RobotCMDInit(void)
 {
     NSECheckTask(RemoteControlInit(&huart3));
@@ -224,7 +225,7 @@ void RobotCMDTask(void)
     if (NSE_BULLET_SPEED_LIMIT_MPS)
         out.ref_valid |= BP_REF_SPEED_LIMIT;
     /* 来源5fc842d：原拨轮正向急停保留作对照。用户现指定左上档为唯一人工整车停止入口。
-     * 当前生效判断在#else；取消拨轮入口不取消后续失联、遥控失效和上板故障联锁。 */
+     * 当前生效判断在#else；遥控失效仍停本地，上板失联/故障仅撤销上板授权。 */
 #if 0
     int stop = rc_ok && (out.channel[4] > 300 || out.switch_left == RC_SW_UP);
 #else
@@ -233,6 +234,7 @@ void RobotCMDTask(void)
     int lower_bus_ok=CANBusReady(&hcan1);
     if(!lower_bus_ok)out.flags|=BP_LOWER_FAULT;
     /* 裁判供电许可按用户要求仅保存在out.output_flags，不参与启停。 */
+    BPLocalArmStep(&local_arm, rc_ok && lower_bus_ok, stop, BPRemoteNeutral(&out), now);
     BPLowerArmStep(&arm, &peer, link, rc_ok && lower_bus_ok, stop, BPRemoteNeutral(&out), now);
     if (stop)
         out.flags |= BP_ESTOP;
@@ -272,7 +274,10 @@ void RobotCMDTask(void)
         ControlSourceIdleSet();
     if (NSE_MANUAL_FOCUS_UPPER)
         gimbal_cmd_send.yaw_speed_cmd = 0;
-    /* 上板握手确认前，下板不能开始运动；上板归中期间也停止四轮，LK可进行本地归中。 */
+    /* 来源eafd2b0：旧版下板执行依赖上板握手/归中，断CAN2即整车停机。
+     * 按用户要求停用；当前门控见下方，只看下板本地授权与大Yaw归中。
+     * 线上BP_ENABLE仍由上方arm负责，上板失联停机及重连握手保持有效。 */
+#if 0 /* NSE_LOWER_COUPLED_AUTH_EAFD2B0 */
     if (arm.phase != 2)
     {
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
@@ -282,6 +287,16 @@ void RobotCMDTask(void)
     }
     else if (!(peer.status & BP_U_HOMED) || !gimbal_fetch_data.yaw_follow_ready)
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
+#endif
+    if (!local_arm.enabled)
+    {
+        chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
+        chassis_cmd_send.vx = chassis_cmd_send.vy = chassis_cmd_send.wz = 0;
+        gimbal_cmd_send.gimbal_mode = GIMBAL_ZERO_FORCE;
+        gimbal_cmd_send.yaw_speed_cmd = 0;
+    }
+    else if (!gimbal_fetch_data.yaw_follow_ready)
+        chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
 
     PubPushMessage(chassis_cmd_pub, &chassis_cmd_send);
     PubPushMessage(gimbal_cmd_pub, &gimbal_cmd_send);
@@ -289,17 +304,27 @@ void RobotCMDTask(void)
     out.lower_ready = gimbal_fetch_data.yaw_follow_ready ? 3u : 0u;
     /* chassis_wz_for_gimbal来自偏角差分，未完成惯性实测标定，因此本版不声称该速度有效。 */
     out.base_wz_mdeg_s = 0;
-    if (arm.phase == 2 && (peer.status & BP_U_HOMED) && gimbal_fetch_data.yaw_follow_ready &&
+    /* 来源eafd2b0旧条件：arm.phase == 2 && (peer.status & BP_U_HOMED) &&
+     * gimbal_fetch_data.yaw_follow_ready && 热量有效。现显式补充本地授权和link，避免降级时发许可。 */
+    if (local_arm.enabled && link && arm.phase == 2 && (peer.status & BP_U_HOMED) && gimbal_fetch_data.yaw_follow_ready &&
         (ref.valid & (BP_REF_STATE | BP_REF_HEAT)) == (BP_REF_STATE | BP_REF_HEAT))
         out.flags |= BP_FIRE_PERMIT;
 
     /* 本版仅手动拨轮/视觉连发；不接入键鼠单发事件，事件字段固定0。 */
     nse_health.tick=now;nse_health.link_age_ms=age;nse_health.faults=peer.fault;
-    nse_health.enabled=arm.phase==2;nse_health.gimbal_ready=gimbal_fetch_data.yaw_follow_ready;
-    nse_health.shooter_ready=link && !(peer.fault&BP_FAULT_SHOOTER);
+    /* 来源eafd2b0旧值：enabled=arm.phase==2；旧inhibit还包含LINK、上板HOME和上板AUTH。
+     * 现enabled/inhibit只描述下板执行门；上板另看arm、link_age_ms和faults。 */
+#if 0 /* NSE_LOWER_COUPLED_HEALTH_EAFD2B0 */
+    nse_health.enabled=arm.phase==2;
     nse_health.inhibit=(!link?NSE_INHIBIT_LINK:0u)|(!rc_ok?NSE_INHIBIT_REMOTE:0u)|
         (!gimbal_fetch_data.yaw_follow_ready?NSE_INHIBIT_GIMBAL:0u)|
         (!(peer.status&BP_U_HOMED)?NSE_INHIBIT_HOME:0u)|(arm.phase!=2?NSE_INHIBIT_AUTH:0u);
+#endif
+    nse_health.enabled=local_arm.enabled;nse_health.gimbal_ready=gimbal_fetch_data.yaw_follow_ready;
+    nse_health.shooter_ready=link && !(peer.fault&BP_FAULT_SHOOTER);
+    nse_health.inhibit=(!rc_ok?NSE_INHIBIT_REMOTE:0u)|
+        ((!lower_bus_ok || !gimbal_fetch_data.yaw_follow_ready)?NSE_INHIBIT_GIMBAL:0u)|
+        (!local_arm.enabled?NSE_INHIBIT_AUTH:0u);
     if(nse_health.mode!=out.mode){nse_health.previous_mode=nse_health.mode;nse_health.transitions++;}
     nse_health.mode=out.mode;
     BoardLinkSendLower(&out);
