@@ -6,6 +6,10 @@
 #include "task.h"
 #include <string.h>
 
+/* 1Mbps下两方向同时发包时，上板0x312须等待优先级更高的8片0x311。
+ * 2ms是整包共享的有界邮箱入队预算，不是每个分片各等待2ms。 */
+#define BP_TX_BUDGET_US 2000u
+
 BoardLinkStatistics board_link_statistics;
 static CANInstance *link_can;
 static BoardRole board_role;
@@ -191,7 +195,7 @@ static void Send(const uint8_t *payload, uint8_t length)
     frame[length + 2] = BPCRC8(payload, length);
     frame[length + 3] = 0x65;
     start = DWT_GetTimeline_us();
-    /* 总等待预算1ms，而非每片等待1ms。失败后丢弃本次快照，不建立积压队列。
+    /* 总等待预算2ms，而非每片等待2ms。失败后丢弃本次快照，不建立积压队列。
      * CANTransmit只保证邮箱入队；应用执行结果要看对端echo和状态。 */
     for (unsigned offset = 0; offset < (unsigned)length + 4u; offset += 8)
     {
@@ -199,7 +203,13 @@ static void Send(const uint8_t *payload, uint8_t length)
         if (count > 8)
             count = 8;
         uint64_t elapsed=DWT_GetTimeline_us()-start;
+        /* 来源8ce5853：旧1ms总预算在两板同相发送时，上板可能只能入队4/6片。
+         * 停用原因：正常CAN仲裁已可耗尽预算；当前生效计算见#else。 */
+#if 0 /* NSE_BOARD_TX_BUDGET_1MS_8CE5853 */
         float budget=elapsed>=1000u?0.0f:(float)(1000u-elapsed)*0.001f;
+#else
+        float budget=elapsed>=BP_TX_BUDGET_US?0.0f:(float)(BP_TX_BUDGET_US-elapsed)*0.001f;
+#endif
         if (budget <= 0 || !bus_ready)
         {
             board_link_statistics.tx_failures++;

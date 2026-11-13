@@ -14,6 +14,7 @@
 #include "daemon.h"
 #include "board_link.h"
 #include "runtime_support.h"
+#include "nse_board_config.h"
 #include "HT04.h"
 #include "buzzer.h"
 
@@ -54,9 +55,19 @@ void OSTaskInit()
     robotTaskHandle = osThreadCreate(osThread(robottask), NULL);
     NSECheckTask(robotTaskHandle);
 
+    /* 来源8ce5853：UI创建已注释却检查默认NULL句柄，导致初始化必定kind=4停机。
+     * 原三行保留对照，当前UI保持关闭；创建与检查必须在同一条件区内。 */
+#if 0 /* NSE_UPPER_UI_NULL_CHECK_8CE5853 */
     // osThreadDef(uitask, StartUITASK, osPriorityNormal, 0, 512);
     // uiTaskHandle = osThreadCreate(osThread(uitask), NULL);
     NSECheckTask(uiTaskHandle);
+#endif
+
+#if NSE_UI_TASK_ENABLE
+    osThreadDef(uitask, StartUITASK, osPriorityNormal, 0, 512);
+    uiTaskHandle = osThreadCreate(osThread(uitask), NULL);
+    NSECheckTask(uiTaskHandle);
+#endif
 
     HTMotorControlInit(); // 没有注册HT电机则不会执行
 }

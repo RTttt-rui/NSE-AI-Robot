@@ -1,5 +1,7 @@
 #ifndef NSE_BOARD_CONFIG_H
 #define NSE_BOARD_CONFIG_H
+/* 当前实机没有UI；两板统一关闭UI任务，裁判接收/功率/热量不受此开关影响。 */
+#define NSE_UI_TASK_ENABLE 0
 /* 人工默认只控制大Yaw；改成1前必须确认操作方式，上下板共同引用，避免同杆驱动两轴。 */
 #define NSE_MANUAL_FOCUS_UPPER 0
 /* 当前裁判0x0201结构没有可信的弹速上限字段。必须按实机规则/枪型人工配置，

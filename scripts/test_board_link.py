@@ -25,7 +25,11 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # 41ca41e入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot"):
 # 027213d入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor"):
 # 942a506入口保留：for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return"):
-for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+# 来源8ce5853旧入口：缺少真实ShootInit/OSTaskInit启动回归，现停用，当前入口见下方。
+# for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+# 本轮启动回归接入后的旧入口（尚缺并发通信/Daemon故障注入），现入口见下方。
+# for name in ("referee", "shoot", "upper_startup", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+for name in ("referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。

@@ -38,7 +38,8 @@ void CANSetDLC(CANInstance *p, uint8_t n)
 }
 uint8_t CANTransmit(CANInstance *p, float budget)
 {
-    assert(budget > 0 && budget <= 1);
+    /* 来源8ce5853旧上界：budget <= 1；现整包预算改为2ms，时序回归另见test_transport_timing.py。 */
+    assert(budget > 0 && budget <= 2);
     tx_count++;
     if (tx_count == fail_at)
         return 0;

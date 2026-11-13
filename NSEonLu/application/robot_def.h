@@ -268,12 +268,20 @@ typedef struct
     uint8_t yaw_home_state; // 0等待，1归中，2完成；已取消超时故障
 } Gimbal_Upload_Data_s;
 
+/* 来源8ce5853：旧空结构sizeof为0，ShootInit注册shoot_feed会被消息中心拒绝。
+ * 当前1字节占位仅用于板内消息，不进入common/board_link线上协议。 */
+typedef struct
+{
+    uint8_t reserved; /* 静态反馈实例默认0，后续增加真实反馈字段时再替换。 */
+} Shoot_Upload_Data_s;
+
+#if 0 /* NSE_EMPTY_SHOOT_FEEDBACK_8CE5853 */
 typedef struct
 {
     // code to go here
     // ...
 } Shoot_Upload_Data_s;
-
+#endif
 #pragma pack() // 开启字节对齐,结束前面的#pragma pack(1)
 
 #endif // !ROBOT_DEF_H

@@ -15,6 +15,7 @@
 #include "daemon.h"
 #include "board_link.h"
 #include "runtime_support.h"
+#include "nse_board_config.h"
 #include "HT04.h"
 #include "buzzer.h"
 
@@ -55,7 +56,17 @@ void OSTaskInit()
     robotTaskHandle = osThreadCreate(osThread(robottask), NULL);
     NSECheckTask(robotTaskHandle);
 
+    /* 来源8ce5853：原下板默认创建UI。用户确认实机无UI，旧分支默认关闭保留，
+     * 当前创建与句柄检查由下方两板共用的NSE_UI_TASK_ENABLE一起控制。 */
+#if 0 /* NSE_LOWER_UI_DEFAULT_8CE5853 */
 #if !defined(NAVIGATION_USE_USART6)
+    osThreadDef(uitask, StartUITASK, osPriorityNormal, 0, 512);
+    uiTaskHandle = osThreadCreate(osThread(uitask), NULL);
+    NSECheckTask(uiTaskHandle);
+#endif
+#endif
+
+#if NSE_UI_TASK_ENABLE && !defined(NAVIGATION_USE_USART6)
     osThreadDef(uitask, StartUITASK, osPriorityNormal, 0, 512);
     uiTaskHandle = osThreadCreate(osThread(uitask), NULL);
     NSECheckTask(uiTaskHandle);
