@@ -29,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # for name in ("referee", "shoot", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
 # 本轮启动回归接入后的旧入口（尚缺并发通信/Daemon故障注入），现入口见下方。
 # for name in ("referee", "shoot", "upper_startup", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
-for name in ("referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+# 来源40b55f6旧入口缺少雷达假裁判回传回归，保留对照；当前入口见下方，补测宏开/关和UART帧。
+# for name in ("referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。

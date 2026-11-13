@@ -210,6 +210,12 @@ void RobotCMDTask(void)
     out.mode = out.switch_left == RC_SW_DOWN  ? BP_MODE_MANUAL
                : out.switch_left == RC_SW_MID ? BP_MODE_VISION
                                               : BP_MODE_STOP;
+    /* 雷达假裁判仅由有效遥控导航档触发，与导航速度串口是否在线无关。
+     * 右中且左下/左中为有效；右档退出、左上停止、非法左档或遥控失联立即结束。
+     * 每周期更新以捕获重新拨档，持续导航不重置计时；宏为0时接口为空操作。
+     * 此状态只选择USART1回传数据，不改变下方既有运动授权/停止恢复流程。 */
+    NavigationSetRefereeSimulationActive(rc_ok && out.switch_right == RC_SW_MID &&
+                                         (out.switch_left == RC_SW_DOWN || out.switch_left == RC_SW_MID), now);
     if (NSE_MANUAL_FOCUS_UPPER)
         out.flags |= BP_FOCUS_UPPER;
     RefereeGetBoardStatus(&ref);

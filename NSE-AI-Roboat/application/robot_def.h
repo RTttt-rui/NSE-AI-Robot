@@ -27,6 +27,17 @@
 #define NAVIGATION_USE_USART6  // 导航模式：USART1导航，USART6裁判系统
 #define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
 
+/* 雷达联调专用：1=导航档回传假裁判数据，0=完全沿用真实裁判回传。
+ * 默认开启；允许编译命令用-DNAVIGATION_FAKE_REFEREE_ENABLE=0覆盖，勿在历史快照内修改。
+ * 只覆盖USART1发给雷达的hp/is_recover/self_status，不修改内部裁判状态或运动授权。
+ * 有效导航档进入时从0秒计时，96秒起恢复真实数据；退出/停止/遥控失联后重新拨入重启。 */
+#ifndef NAVIGATION_FAKE_REFEREE_ENABLE
+#define NAVIGATION_FAKE_REFEREE_ENABLE 1
+#endif
+#if NAVIGATION_FAKE_REFEREE_ENABLE != 0 && NAVIGATION_FAKE_REFEREE_ENABLE != 1
+#error NAVIGATION_FAKE_REFEREE_ENABLE must be 0 or 1
+#endif
+
 // LK YAW 固定机械零位和随动上电保护。
 // 按厂家示例和V2.36的16 bit反馈处理；固定零位23200来自本车机械标定，
 // 不是LK协议规定的通用值。只有反馈连续稳定且从零位附近启动，才允许底盘随动。

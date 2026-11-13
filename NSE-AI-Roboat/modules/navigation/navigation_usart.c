@@ -6,6 +6,8 @@
 #include "string.h"
 #include "rm_referee.h"
 #include "cmsis_os.h"
+#include "robot_def.h" // 集中配置假裁判开关；不在模块内另设默认值。
+#include "task.h" // CMD与10Hz发送任务之间用临界区保护模拟状态快照。
 #include <float.h>
 
 _Static_assert(sizeof(float) == 4, "referee protocol requires float32");
@@ -21,6 +23,97 @@ static uint8_t navigation_parse_idx = 0;
 static uint32_t navigation_frame_count = 0;
 static uint32_t navigation_error_count = 0;
 
+#if NAVIGATION_FAKE_REFEREE_ENABLE
+/* 全部时间单位为ms：31秒开始掉血，40秒到50；61秒开始回血，95秒到370。
+ * 以整数秒段解释用户时序，40~41秒和95~96秒保持终值，96秒起回真实数据。 */
+#define NAVIGATION_FAKE_DAMAGE_BEGIN_MS 31000u
+#define NAVIGATION_FAKE_DAMAGE_END_MS 40000u
+#define NAVIGATION_FAKE_RECOVER_BEGIN_MS 61000u
+#define NAVIGATION_FAKE_RECOVER_END_MS 95000u
+#define NAVIGATION_FAKE_FINISH_MS 96000u
+
+/* 两个任务只在临界区内读写这些变量。完成标记锁存到退出，防止长时间停留后
+ * HAL毫秒计数再次回绕时误重启；起点为0也是合法值，不用时间戳兼作有效标志。 */
+static uint32_t navigation_fake_started_at;
+static uint8_t navigation_fake_active;
+static uint8_t navigation_fake_completed;
+#endif
+
+void NavigationSetRefereeSimulationActive(uint8_t active, uint32_t now_ms)
+{
+#if NAVIGATION_FAKE_REFEREE_ENABLE
+    taskENTER_CRITICAL();
+    if (!active)
+    {
+        /* 退出有效导航状态即清理本轮，下次进入重新从400HP开始。 */
+        navigation_fake_active = 0;
+        navigation_fake_completed = 0;
+        navigation_fake_started_at = 0;
+    }
+    else if (!navigation_fake_active)
+    {
+        navigation_fake_started_at = now_ms;
+        navigation_fake_active = 1;
+        navigation_fake_completed = 0;
+    }
+    else if (!navigation_fake_completed &&
+             (uint32_t)(now_ms - navigation_fake_started_at) >= NAVIGATION_FAKE_FINISH_MS)
+        navigation_fake_completed = 1; // 无符号差值允许本轮跨越一次HAL时钟回绕。
+    taskEXIT_CRITICAL();
+#else
+    /* 关闭宏后不维护任何模拟状态，CMD仍可调用同一接口。 */
+    (void)active;
+    (void)now_ms;
+#endif
+}
+
+uint8_t NavigationGetRefereeTxStatus(Navigation_Referee_Status_s *status)
+{
+    if (status == NULL)
+        return 0;
+#if NAVIGATION_FAKE_REFEREE_ENABLE
+    uint32_t elapsed_ms;
+    uint8_t simulate;
+
+    taskENTER_CRITICAL();
+    elapsed_ms = HAL_GetTick() - navigation_fake_started_at;
+    simulate = navigation_fake_active && !navigation_fake_completed;
+    if (simulate && elapsed_ms >= NAVIGATION_FAKE_FINISH_MS)
+    {
+        /* 即使发送任务先于下一次CMD更新到达96秒，也立即选真实数据并锁存完成。 */
+        navigation_fake_completed = 1;
+        simulate = 0;
+    }
+    taskEXIT_CRITICAL();
+
+    if (simulate)
+    {
+        /* 真实裁判读取失败时保持其余字段为0；只覆盖发送副本，不影响热量/功率。 */
+        memset(status, 0, sizeof(*status));
+        (void)RefereeGetNavigationStatus(status);
+        status->self_status = 1;
+        status->is_recover = elapsed_ms >= NAVIGATION_FAKE_RECOVER_BEGIN_MS;
+        if (elapsed_ms < NAVIGATION_FAKE_DAMAGE_BEGIN_MS)
+            status->hp = 400.0f;
+        else if (elapsed_ms < NAVIGATION_FAKE_DAMAGE_END_MS)
+            status->hp = 400.0f - 350.0f *
+                (float)(elapsed_ms - NAVIGATION_FAKE_DAMAGE_BEGIN_MS) /
+                (float)(NAVIGATION_FAKE_DAMAGE_END_MS - NAVIGATION_FAKE_DAMAGE_BEGIN_MS);
+        else if (elapsed_ms < NAVIGATION_FAKE_RECOVER_BEGIN_MS)
+            status->hp = 50.0f;
+        else if (elapsed_ms < NAVIGATION_FAKE_RECOVER_END_MS)
+            status->hp = 50.0f + 320.0f *
+                (float)(elapsed_ms - NAVIGATION_FAKE_RECOVER_BEGIN_MS) /
+                (float)(NAVIGATION_FAKE_RECOVER_END_MS - NAVIGATION_FAKE_RECOVER_BEGIN_MS);
+        else
+            status->hp = 370.0f; // 95秒到达终值，保持至96秒，不自动循环。
+        return 1;
+    }
+#endif
+    /* 宏关闭、未进入导航、提前退出或本轮完成时，保持原真实裁判有效性判定。 */
+    return RefereeGetNavigationStatus(status);
+}
+
 static void NavigationRefereeTxTask(void const *argument)
 {
     Navigation_Referee_Status_s status;
@@ -29,7 +122,13 @@ static void NavigationRefereeTxTask(void const *argument)
 
     for (;;)
     {
+        /* 来源40b55f6：旧出口只回传真实裁判；因增加可选模拟而停用，原判断保留。
+         * 当前生效入口见#else，编码/串口/发送频率继续沿用原实现。 */
+#if 0
         if (RefereeGetNavigationStatus(&status) && NavigationEncodeRefereeFrame(&status, frame))
+#else
+        if (NavigationGetRefereeTxStatus(&status) && NavigationEncodeRefereeFrame(&status, frame))
+#endif
             (void)HAL_UART_Transmit(navigation_usart_instance->usart_handle,
                                     frame, NAVIGATION_REFEREE_FRAME_SIZE, 10);
         osDelay(100); // 10 Hz; transmit from task context, never from the referee RX interrupt

@@ -98,6 +98,12 @@ static int RemoteControlSnapshot(RC_ctrl_t *out,uint16_t *seq,uint16_t *age) {
 static void RefereeGetBoardStatus(RefereeBoardStatus *out) { *out=referee; }
 static int NavigationUSARTIsOnline(void) { return nav_online; }
 static int NavigationUSARTGetStatus(void) { return nav_status; }
+/* 假裁判自身时序由test_navigation_referee覆盖；此处捕获真实CMD每周期传入的档位和时钟。 */
+static uint8_t fake_requested;
+static uint32_t fake_requested_at;
+static void NavigationSetRefereeSimulationActive(uint8_t active,uint32_t now_ms) {
+    fake_requested=active;fake_requested_at=now_ms;
+}
 static void SubGetMessage(void *sub,void *out) {
     (void)out;
     if(sub==gimbal_feed_sub) {
@@ -119,7 +125,16 @@ static void BoardLinkSendLower(BPLower *out) {
 '''
 
 tests = r'''
-static void step(void) { tick+=5; RobotCMDTask(); }
+/* 来源40b55f6旧驱动仅调用CMD，现停用；当前step在下方补充模拟触发接线断言。
+ * static void step(void) { tick+=5; RobotCMDTask(); }
+ */
+static void step(void) {
+    tick+=5; RobotCMDTask();
+    /* 现有全组合/停止/失联/导航断流用例每一步都检查新入口，不改变原运动断言。 */
+    assert(fake_requested==(rc_online && receiver.rc.switch_right==RC_SW_MID &&
+           (receiver.rc.switch_left==RC_SW_DOWN || receiver.rc.switch_left==RC_SW_MID)));
+    assert(fake_requested_at==tick);
+}
 static void run(unsigned ms) { for(unsigned i=0;i<ms;i+=5) step(); }
 static void near(float a,float b) { assert(fabsf(a-b)<0.001f); }
 static void centered(void) {

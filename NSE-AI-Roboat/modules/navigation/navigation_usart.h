@@ -63,6 +63,20 @@ typedef struct
     float hp;
 } Navigation_Referee_Status_s;
 
+/**
+ * @brief CMD任务每周期更新假裁判触发状态，now_ms为HAL毫秒时钟。
+ * @param active 遥控在线、右中且左下/左中时为1，退出/左上停止/失联时为0。
+ * @note 仅0->1记录起点；持续为1不重启，96秒后等待先退出再进入。宏为0时为空操作。
+ */
+void NavigationSetRefereeSimulationActive(uint8_t active, uint32_t now_ms);
+
+/**
+ * @brief 取得仅用于雷达发送的状态：有效模拟覆盖三个字段，否则读取真实裁判。
+ * @return 1=可以编码发送，0=空指针或真实数据无效且没有有效模拟。
+ * @note 不写入裁判解析缓存；模拟时其余字段沿用真实数据，无真实数据则为0。
+ */
+uint8_t NavigationGetRefereeTxStatus(Navigation_Referee_Status_s *status);
+
 /** Encode the fixed 26-byte ROS referee status frame. Returns 0 for invalid HP. */
 uint8_t NavigationEncodeRefereeFrame(const Navigation_Referee_Status_s *status,
                                      uint8_t frame[NAVIGATION_REFEREE_FRAME_SIZE]);
