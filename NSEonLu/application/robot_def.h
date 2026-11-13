@@ -89,9 +89,18 @@
 #define GIMBAL_PITCH_TORQUE_LIMIT 20000.0f // pitch 内环CAN驱动命令上限
 #define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环CAN驱动命令上限
 // 发射参数
-#define ONE_BULLET_DELTA_ANGLE 36    // 发射一发弹丸拨盘转动的距离,由机械设计图纸给出
+/* 来源acac6b4：原10槽/36度分度停用。用户确认当前拨盘每圈7发，
+ * 当前单发角由槽数浮点计算，避免360/7整数截断及两处参数不一致。
+ * 旧定义保留对照：
+ * #define ONE_BULLET_DELTA_ANGLE 36
+ * #define NUM_PER_CIRCLE 10
+ */
+#define NUM_PER_CIRCLE 7u
+#define ONE_BULLET_DELTA_ANGLE (360.0f / NUM_PER_CIRCLE) // 拨盘输出轴单发分度，deg
 #define REDUCTION_RATIO_LOADER 36.0f // 2006拨盘电机的减速比,英雄需要修改为3508的19.0f
-#define NUM_PER_CIRCLE 10            // 拨盘一圈的装载量
+/* 位置环输出为电机轴速度目标(deg/s)。七槽、8发/s的平均速度约14811deg/s；
+ * 20000解除原200的低速瓶颈。实际仍有位置环减速/到位时间，不代表实测射频。 */
+#define LOADER_POSITION_MAX_SPEED_APS 20000.0f
 // 机器人底盘修改的参数,单位为mm(毫米)
 #define WHEEL_BASE 350              // 纵向轴距(前进后退方向)
 #define TRACK_WIDTH 300             // 横向轮距(左右平移方向)

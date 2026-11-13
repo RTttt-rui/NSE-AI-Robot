@@ -86,7 +86,13 @@ void ShootInit()
                         .Kp = 10, // 10
                         .Ki = 0,
                         .Kd = 0,
+                        /* 来源acac6b4：原200deg/s在启用位置环后将拨盘严重限速。
+                         * 用户要求七槽拨盘放开速度，当前上限见#else及robot_def.h。 */
+#if 0 /* NSE_LOADER_SLOW_POSITION_LIMIT_ACAC6B4 */
                         .MaxOut = 200,
+#else
+                        .MaxOut = LOADER_POSITION_MAX_SPEED_APS,
+#endif
                     },
                 .speed_PID =
                     {

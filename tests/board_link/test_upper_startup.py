@@ -58,8 +58,10 @@ typedef int Enemy_Color_e;
 '''
 STUBS = r'''
 #include <assert.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "robot_def.h"
 #include "message_center.h"
@@ -86,12 +88,15 @@ typedef struct {
 typedef struct { unsigned hardware_id; } DJIMotorInstance;
 static int hcan1;
 static DJIMotorInstance motors[3], *friction_l, *friction_r, *loader;
+static Motor_Init_Config_s motor_configs[3];
 static unsigned motor_count, check_count;
 static Publisher_t *shoot_pub;
 static Subscriber_t *shoot_sub;
 static DJIMotorInstance *DJIMotorInit(Motor_Init_Config_s *config) {
     assert(config && config->can_init_config.can_handle == &hcan1);
     assert(motor_count < 3);
+    /* 来源acac6b4：原stub只保存硬件ID；当前同时保留真实ShootInit传入的参数供回归核对。 */
+    motor_configs[motor_count] = *config;
     motors[motor_count].hardware_id = config->can_init_config.tx_id;
     return &motors[motor_count++];
 }
@@ -141,9 +146,38 @@ static void TestTasks(void (*initialize)(void)) {
     for (unsigned i = 0; i < 4; i++) assert(!strcmp(task_defs[i].name, expected[i]));
 }
 int main(int argc, char **argv) {
+#if defined(_WIN32)
+    _set_error_mode(_OUT_TO_STDERR); /* 基线预期失败也必须直接退出，避免CRT弹窗阻塞。 */
+#endif
     if (!(argc > 1 && !strcmp(argv[1], "tasks"))) {
         ShootInit();
         assert(motor_count == 3 && friction_l && friction_r && loader);
+#if !defined(TEST_BASELINE)
+        assert(NUM_PER_CIRCLE == 7u);
+        assert(fabsf(ONE_BULLET_DELTA_ANGLE - 360.0f/7.0f) < 0.0001f);
+        const Motor_Init_Config_s *loader_config = &motor_configs[2];
+        assert(loader_config->can_init_config.tx_id == 3 && loader_config->motor_type == M2006);
+        assert(loader_config->controller_param_init_config.angle_PID.MaxOut == LOADER_POSITION_MAX_SPEED_APS);
+        assert(loader_config->controller_param_init_config.angle_PID.MaxOut == 20000.0f);
+        assert(loader_config->controller_param_init_config.angle_PID.MaxOut >
+               NSE_MAX_SHOOT_RATE * 360.0f * REDUCTION_RATIO_LOADER / 7.0f);
+        assert(loader_config->controller_param_init_config.angle_PID.Kp == 10);
+        assert(loader_config->controller_setting_init_config.motor_reverse_flag == MOTOR_DIRECTION_REVERSE);
+        assert(loader_config->controller_param_init_config.speed_PID.Kp == 10);
+        assert(loader_config->controller_param_init_config.speed_PID.Ki == 1);
+        assert(loader_config->controller_param_init_config.speed_PID.Kd == 0);
+        assert(loader_config->controller_param_init_config.speed_PID.Improve == PID_Integral_Limit);
+        assert(loader_config->controller_param_init_config.speed_PID.IntegralLimit == 5000);
+        assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 5000);
+        assert(loader_config->controller_param_init_config.current_PID.Kp == 0.7f);
+        assert(loader_config->controller_param_init_config.current_PID.Ki == 0.1f);
+        assert(loader_config->controller_param_init_config.current_PID.Kd == 0);
+        assert(loader_config->controller_param_init_config.current_PID.Improve == PID_Integral_Limit);
+        assert(loader_config->controller_param_init_config.current_PID.IntegralLimit == 5000);
+        assert(loader_config->controller_param_init_config.current_PID.MaxOut == 5000);
+        assert(loader_config->controller_setting_init_config.close_loop_type ==
+               (ANGLE_LOOP|SPEED_LOOP|CURRENT_LOOP));
+#endif
         assert(shoot_pub && shoot_sub && sizeof(Shoot_Upload_Data_s) > 0);
         assert(shoot_pub->data_len == sizeof(Shoot_Upload_Data_s));
         Subscriber_t *feedback = SubRegister("shoot_feed", sizeof(Shoot_Upload_Data_s));
@@ -180,6 +214,7 @@ with tempfile.TemporaryDirectory(prefix="nse_upper_startup_") as directory:
     executable = directory / "startup.exe"
     subprocess.run([
         "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        *(["-DTEST_BASELINE"] if BASELINE else []),
         "-I" + str(directory), "-I" + str(UPPER / "application"),
         "-I" + str(UPPER / "modules/message_center"), "-I" + str(COMMON),
         str(source), str(UPPER / "modules/message_center/message_center.c"),
