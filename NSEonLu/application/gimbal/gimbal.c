@@ -34,7 +34,7 @@ static const GimbalYawHomeConfig yaw_home_config = {
     .settle_ms = GIMBAL_YAW_HOME_SETTLE_MS,
 };
 
-static float yaw_speed_feedforward = 0.0f; // yaw 速度前馈,视觉模式下由小电脑 v_yaw 回传注入
+static float yaw_speed_feedforward = 0.0f; // rad/s，视觉yaw_vel经方向/增益/限幅后注入
 static float pitch_gravity_comp = 0.0f; // pitch 重力补偿前馈量,每周期由 GimbalPitchGravityComp 更新
 static float pitch_angle_feed = 0.0f;   // pitch 角度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
 static float pitch_speed_feed = 0.0f;   // pitch 角速度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
@@ -207,7 +207,12 @@ void GimbalInit()
             .speed_PID = {
                 // JScope yaw 跟踪显示反馈约滞后 50 ms 且幅值放大约 19%，
                 // 先提高速度环比例项增加阻尼；Ki 保持不变，便于单变量复测。
+                /* 来源0cd590d旧Kp=50；按用户要求一并移植外部eabc876的Kp=60。 */
+#if 0 /* NSE_YAW_SPEED_KP_50_0CD590D */
                 .Kp = 50.0f,
+#else
+                .Kp = 60.0f,
+#endif
                 .Ki = 0, // 200
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement|PID_DerivativeFilter,

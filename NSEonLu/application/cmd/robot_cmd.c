@@ -114,13 +114,17 @@ static void VisionAutoAimSet()
     static uint8_t had_control = 0u;
     static uint8_t frame_seen = 0u;
     static uint32_t last_frame_id;
-    static float last_frame_ms;
+    /* 来源0cd590d旧值：static float last_frame_ms;
+     * 原按CMD首次观察时间续期；现按eabc876使用接收层同帧HAL时间戳。 */
     Vision_Recv_Data_s vision_frame = {0};
     uint32_t frame_id = 0u;
-    uint8_t snapshot_ok = VisionGetSnapshot(&vision_frame, &frame_id);
+    uint32_t rx_tick_ms = 0u;
+    /* 旧调用：VisionGetSnapshot(&vision_frame, &frame_id)；兼容接口仍保留。 */
+    uint8_t snapshot_ok = VisionGetTimedSnapshot(&vision_frame, &frame_id, &rx_tick_ms);
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
-    float now_ms = DWT_GetTimeline_ms();
+    /* 旧值：float now_ms = DWT_GetTimeline_ms(); 现与接收时间戳使用同一HAL时基。 */
+    uint32_t now_ms = HAL_GetTick();
     uint8_t entering = gimbal_cmd_send.gimbal_mode != GIMBAL_VISION_MODE;
 
     // 快照成功仅表示复制完整，不能证明帧刚收到。帧号不变时不刷新超时。
@@ -133,12 +137,13 @@ static void VisionAutoAimSet()
     else if (snapshot_ok && frame_id != last_frame_id)
     {
         last_frame_id = frame_id;
-        last_frame_ms = now_ms;
+        /* 来源0cd590d旧实现：last_frame_ms = now_ms; 观察旧帧不能延长其有效期。 */
         frame_seen = 1u;
     }
     uint8_t control_active =
         snapshot_ok && frame_seen && VisionIsOnline() &&
-        now_ms - last_frame_ms <= VISION_CONTROL_TIMEOUT_MS &&
+        /* 原条件：now_ms - last_frame_ms <= VISION_CONTROL_TIMEOUT_MS */
+        now_ms - rx_tick_ms <= VISION_CONTROL_TIMEOUT_MS &&
         (vision_frame.mode == VISION_RX_MODE_CONTROL || vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE);
 
     if (entering || (had_control && !control_active))
@@ -172,6 +177,15 @@ static void VisionAutoAimSet()
         // 转换后的视觉世界系保留 INS yaw 零位，按最短角差映射到多圈反馈。
         gimbal_cmd_send.yaw = current_yaw + yaw_error;
         gimbal_cmd_send.pitch = vision_frame.pitch * VISION_PITCH_DIR;
+        /* 来源外部eabc876：yaw_vel接收时已由rad/s转成deg/s。
+         * 直接使用视觉目标速度；合法0保持0，不回退到位置差分。
+         * 当前IMU速度内环使用rad/s，因此方向/增益/限幅后再换算。 */
+        if (isfinite(vision_frame.yaw_vel))
+        {
+            float ff_deg_s = LimitFloat(vision_frame.yaw_vel * VISION_YAW_FF_DIR * VISION_YAW_FF_K,
+                                        -VISION_YAW_FF_MAX, VISION_YAW_FF_MAX);
+            gimbal_cmd_send.yaw_speed_feedforward = ff_deg_s * 0.01745329252f;
+        }
         scan_pitch = current_pitch;
 
         shoot_cmd_send.shoot_mode = SHOOT_ON;

@@ -1,4 +1,4 @@
-"""Compare real PID/CAN code against the working-home bb44372 baseline.
+"""Compare real PID/CAN polarity against bb44372 with explicitly matched gains.
 
 Run: python AI/tests/test_yaw_mount.py
 Only CAN I/O and the 1 ms clock are mocked. The plant sign follows the outward-force diagnosis (+CAN => +IMU);
@@ -116,10 +116,21 @@ tests = r'''
     near(yaw_home_config.encoder_to_imu_dir, 1);
     assert(current.controller_setting_init_config.motor_reverse_flag == MOTOR_DIRECTION_NORMAL);
 
-    // Restored output/mapping preserves stationary home CAN bytes from bb44372.
+    /* 来源0cd590d：原测试比较两版原增益下的CAN字节完全相同。
+     * 用户明确移植eabc876的速度Kp=60后，幅值允许变化；当前先独立核对
+     * 新增益，再只对基线匹配该Kp，继续严格验证坐标/方向及其余控制路径。 */
+    near(current.controller_param_init_config.speed_PID.Kp,60.0f);
+    near(current.controller_param_init_config.speed_PID.Ki,0.0f);
+    near(current.controller_param_init_config.speed_PID.Kd,0.0f);
+    Motor_Init_Config_s matched_baseline = baseline;
+    matched_baseline.controller_param_init_config.speed_PID.Kp =
+        current.controller_param_init_config.speed_PID.Kp;
+
+    // With equal gains, output/mapping preserve stationary home CAN bytes from bb44372.
     const uint16_t positions[] = {2200, 2576, 2600, 2624, 3000, 3904, 0, 8191};
     for (size_t i = 0; i < sizeof(positions)/sizeof(positions[0]); ++i) {
-        int previous = home_command(&baseline, baseline_home, positions[i]);
+        // 旧调用：home_command(&baseline, baseline_home, positions[i]);
+        int previous = home_command(&matched_baseline, baseline_home, positions[i]);
         int revised = home_command(&current, yaw_home_config, positions[i]);
         assert(previous == revised);
         int error = GimbalYawEncoderDelta(positions[i], GIMBAL_YAW_CENTER_ECD);
@@ -183,7 +194,8 @@ tests = r'''
     test_dt=1;assert(PIDCalculate(&pid,0,1)==0);test_dt=.001f;
     assert(isfinite(PIDCalculate(&pid,0,1)));
 
-    printf("PASS: real PID/CAN preserves bb44372 home output from both sides/wrap; restores damping, IMU targets/FF and stop; rejected reversal amplifies velocity\n");
+    // 来源0cd590d旧输出：preserves bb44372 home output from both sides/wrap。
+    printf("PASS: real PID/CAN validates Kp60, gain-matched home polarity through wrap, damping, IMU targets/FF and stop\n");
     return 0;
 }
 '''

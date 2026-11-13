@@ -46,6 +46,7 @@ static uint8_t vision_usb_tx_buffer[VISION_USB_TX_BUF_SIZE];
  */
 static volatile uint32_t vision_data_seq;
 static volatile uint32_t vision_frame_id;
+static volatile uint32_t vision_rx_tick_ms; /* eabc876：有效帧实际接收时的HAL tick。 */
 
 volatile uint32_t vision_debug_rx_callback_cnt;
 volatile uint32_t vision_debug_header_fail_cnt;
@@ -153,6 +154,7 @@ static void VisionCommitFrame(const uint8_t *data)
         return;
     }
 
+    uint32_t rx_tick_ms = HAL_GetTick();
     vision_data_seq++;
     __DMB();
     vision_recv_data.mode = parsed.mode;
@@ -165,6 +167,7 @@ static void VisionCommitFrame(const uint8_t *data)
 
     vision_debug_parse_ok_cnt++;
     vision_frame_id++;
+    vision_rx_tick_ms = rx_tick_ms;
     vision_debug_last_mode = parsed.mode;
     vision_debug_last_x = vision_recv_data.yaw;
     vision_debug_last_y = vision_recv_data.pitch;
@@ -493,9 +496,16 @@ uint8_t VisionIsOnline(void)
 
 uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id)
 {
+    return VisionGetTimedSnapshot(snapshot, frame_id, NULL);
+}
+
+uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
+                             uint32_t *rx_tick_ms)
+{
     uint32_t seq_begin;
     uint32_t seq_end;
     uint32_t snapshot_frame_id;
+    uint32_t snapshot_tick_ms;
 
     if (snapshot == NULL)
         return 0;
@@ -515,6 +525,7 @@ uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id)
         __DMB();
         memcpy(snapshot, &vision_recv_data, sizeof(*snapshot));
         snapshot_frame_id = vision_frame_id;
+        snapshot_tick_ms = vision_rx_tick_ms;
         __DMB();
         seq_end = vision_data_seq;
         if (seq_begin == seq_end && !(seq_end & 1u))
@@ -523,5 +534,36 @@ uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id)
 
     if (frame_id != NULL)
         *frame_id = snapshot_frame_id;
+    if (rx_tick_ms != NULL)
+        *rx_tick_ms = snapshot_tick_ms;
     return 1;
 }
+
+/* 来源0cd590d：旧快照只复制数据和帧号，不提供接收年龄，CMD首次观察旧帧
+ * 可能刷新控制超时。停用并保留对照；当前原接口包装与同帧时间戳实现见上方。 */
+#if 0 /* NSE_VISION_SNAPSHOT_WITHOUT_TIME_0CD590D */
+uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id)
+{
+    uint32_t seq_begin;
+    uint32_t seq_end;
+    uint32_t snapshot_frame_id;
+    if (snapshot == NULL)
+        return 0;
+    for (;;)
+    {
+        seq_begin = vision_data_seq;
+        if (seq_begin & 1u)
+            continue;
+        __DMB();
+        memcpy(snapshot, &vision_recv_data, sizeof(*snapshot));
+        snapshot_frame_id = vision_frame_id;
+        __DMB();
+        seq_end = vision_data_seq;
+        if (seq_begin == seq_end && !(seq_end & 1u))
+            break;
+    }
+    if (frame_id != NULL)
+        *frame_id = snapshot_frame_id;
+    return 1;
+}
+#endif

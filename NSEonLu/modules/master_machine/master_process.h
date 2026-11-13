@@ -144,5 +144,9 @@ uint8_t VisionIsOnline(void);
  * @return 1=复制成功，0=传入的snapshot为空
  */
 uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id);
+/* 来源eabc876：与帧数据/序号一致复制的本机HAL接收时间(ms)，可传NULL。
+ * 不是曝光时间；原快照接口与29字节接收线协议保持兼容。 */
+uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
+                             uint32_t *rx_tick_ms);
 
 #endif

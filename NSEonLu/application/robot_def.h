@@ -72,9 +72,15 @@
 #define VISION_CONTROL_TIMEOUT_MS 50.0f // 控制帧超时保持/禁火；兼容50/70Hz台架输入
 #define VISION_YAW_ERR_MAX 90.0f  // 视觉 yaw 单帧误差限幅(度),防坏帧导致剧烈转动
 #define VISION_YAW_DEADBAND 0.05f  // 视觉 yaw 误差死区(度),抑制小幅来回抖动
-#define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉 v_yaw 速度前馈方向,一般与 yaw 误差方向一致
-#define VISION_YAW_FF_K 0.0f       // 视觉 yaw 速度前馈增益,趋势对但峰值小则加大
-#define VISION_YAW_FF_MAX 1000.0f  // 视觉 yaw 速度前馈限幅(deg/s),防坏帧直接打满内环
+/* 移植外部NSEonLu提交eabc8764031879fb6e3bc460eff32f0049b78e6b的直接速度前馈。
+ * 来源0cd590d旧配置（当时前馈关闭）保留：
+ * #define VISION_YAW_FF_DIR VISION_YAW_DIR
+ * #define VISION_YAW_FF_K 0.0f
+ * #define VISION_YAW_FF_MAX 1000.0f
+ */
+#define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉yaw_vel方向与yaw目标映射一致
+#define VISION_YAW_FF_K 0.8f       // 无量纲，按外部提交实际源码；0关闭，1注入完整目标速度
+#define VISION_YAW_FF_MAX 180.0f   // 增益之后的限幅(deg/s)，进入速度环前换算rad/s
 #define VISION_YAW_LEAD_TIME 0.0f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
 #define VISION_YAW_LEAD_MAX 20.0f  // 视觉 yaw 前瞻补偿限幅(度),防速度坏帧推远目标
 
@@ -221,7 +227,7 @@ typedef struct
 { // 云台角度控制
     float yaw;
     float pitch;
-    float yaw_speed_feedforward;
+    float yaw_speed_feedforward; // rad/s，叠加到yaw位置环输出后进入速度PID
     float chassis_rotate_wz;
 
     gimbal_mode_e gimbal_mode;
