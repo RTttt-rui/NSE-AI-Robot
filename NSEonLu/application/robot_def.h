@@ -79,8 +79,22 @@
  * #define VISION_YAW_FF_MAX 1000.0f
  */
 #define VISION_YAW_FF_DIR VISION_YAW_DIR // 视觉yaw_vel方向与yaw目标映射一致
-#define VISION_YAW_FF_K 0.8f       // 无量纲，按外部提交实际源码；0关闭，1注入完整目标速度
-#define VISION_YAW_FF_MAX 180.0f   // 增益之后的限幅(deg/s)，进入速度环前换算rad/s
+/* 来源ef61d93原值0.8f；按用户要求完整采用目标速度，位置环只修正误差。 */
+#define VISION_YAW_FF_K 1.0f       // 无量纲，0关闭，1注入完整目标速度
+/* 来源ef61d93：旧前馈会独立钳在±180deg/s。按用户要求默认取消该钳位，
+ * 仍保留可选限速及最终±5000驱动命令限制；速度不能直接与力矩/命令码比较。 */
+#ifndef VISION_YAW_FF_LIMIT_ENABLE
+#define VISION_YAW_FF_LIMIT_ENABLE 0
+#endif
+#define VISION_YAW_FF_MAX 180.0f   // 仅限速开关为1时生效，deg/s
+/* motor_666的1/2/3/5/8/10Hz联合辨识：Kv=1685.7035、Ka=146.5160。
+ * 名义换算系数有单位，倍率无量纲；仅适用本次同轴/同负载首轮复测。 */
+#define VISION_YAW_SPEED_FF_CODE_PER_RAD_S 1700.0f
+#define VISION_YAW_ACC_FF_CODE_PER_RAD_S2 150.0f
+#define VISION_YAW_VOLTAGE_FF_K 0.9915903f
+/* 本轮中间初值ACC_FF_K=1（code/(rad/s^2)）停用；当前为150×无量纲倍率，
+ * 依据ai_md/云台前馈辨识_motor666_2026-11-14.md确定，不要按旧单位重复乘150。 */
+#define VISION_YAW_ACC_FF_K 0.9767734f
 #define VISION_YAW_LEAD_TIME 0.0f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
 #define VISION_YAW_LEAD_MAX 20.0f  // 视觉 yaw 前瞻补偿限幅(度),防速度坏帧推远目标
 
@@ -228,6 +242,10 @@ typedef struct
     float yaw;
     float pitch;
     float yaw_speed_feedforward; // rad/s，叠加到yaw位置环输出后进入速度PID
+    /* 仅本板发布订阅的诊断/前馈数据，不改变29字节视觉线协议或CAN2协议。 */
+    float yaw_target_acceleration, pitch_target_acceleration; // rad/s^2，方向已映射
+    uint32_t vision_rx_tick_ms;
+    uint8_t vision_control_valid;
     float chassis_rotate_wz;
 
     gimbal_mode_e gimbal_mode;

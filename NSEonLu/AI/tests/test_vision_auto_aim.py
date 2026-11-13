@@ -22,6 +22,7 @@ names = [
     "VISION_SCAN_PITCH_MIN", "VISION_SCAN_PITCH_MAX",
     "GIMBAL_PITCH_ABS_MIN_ANGLE", "GIMBAL_PITCH_ABS_MAX_ANGLE",
     "VISION_YAW_FF_DIR", "VISION_YAW_FF_K", "VISION_YAW_FF_MAX",
+    "VISION_YAW_FF_LIMIT_ENABLE",
 ]
 constants = "\n".join(
     re.search(r"^#define " + name + r"\s+.*$", defines, re.MULTILINE).group(0)
@@ -42,7 +43,10 @@ stubs = r'''
 #define LOAD_STOP 0
 typedef struct { uint8_t mode; float yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc; } Vision_Recv_Data_s;
 static struct { struct { float Yaw, YawTotalAngle, Roll; } gimbal_imu_data; } gimbal_fetch_data;
-static struct { int gimbal_mode; float yaw_speed_feedforward, yaw, pitch; } gimbal_cmd_send;
+/* 来源ef61d93旧stub只有角度/速度；现携带同帧加速度与接收时间。 */
+static struct { int gimbal_mode; float yaw_speed_feedforward, yaw, pitch;
+    float yaw_target_acceleration, pitch_target_acceleration;
+    uint32_t vision_rx_tick_ms; uint8_t vision_control_valid; } gimbal_cmd_send;
 static struct { int shoot_mode, friction_mode, load_mode; float shoot_rate; } shoot_cmd_send;
 static Vision_Recv_Data_s input;
 static uint32_t id;
@@ -134,9 +138,11 @@ int main(void) {
     close_to(gimbal_cmd_send.yaw_speed_feedforward,
              -60*VISION_YAW_FF_DIR*VISION_YAW_FF_K*0.01745329252f);
     id++; now+=5; input.yaw_vel=10000; VisionAutoAimSet();
-    close_to(gimbal_cmd_send.yaw_speed_feedforward,VISION_YAW_FF_MAX*0.01745329252f);
+    /* 来源ef61d93原测试要求限在180deg/s，现默认取消独立限速；同时回归可选旧模式。 */
+    float large_ff = VISION_YAW_FF_LIMIT_ENABLE ? VISION_YAW_FF_MAX : 10000*VISION_YAW_FF_K;
+    close_to(gimbal_cmd_send.yaw_speed_feedforward,large_ff*0.01745329252f);
     id++; now+=5; input.yaw_vel=-10000; VisionAutoAimSet();
-    close_to(gimbal_cmd_send.yaw_speed_feedforward,-VISION_YAW_FF_MAX*0.01745329252f);
+    close_to(gimbal_cmd_send.yaw_speed_feedforward,-large_ff*0.01745329252f);
     id++; now+=5; input.yaw_vel=NAN; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw_speed_feedforward,0);
     id++; now+=5; input.yaw_vel=INFINITY; VisionAutoAimSet();
@@ -175,16 +181,28 @@ int main(void) {
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
     now=42u; rx_tick=now; id++; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw_speed_feedforward,expected);
+    input.yaw_acc=720; input.pitch_acc=360; rx_tick=now; id++; VisionAutoAimSet();
+    assert(gimbal_cmd_send.vision_control_valid && gimbal_cmd_send.vision_rx_tick_ms==rx_tick);
+    close_to(gimbal_cmd_send.yaw_target_acceleration,720*VISION_YAW_DIR*0.01745329252f);
+    close_to(gimbal_cmd_send.pitch_target_acceleration,360*VISION_PITCH_DIR*0.01745329252f);
+    now+=51; VisionAutoAimSet();
+    assert(!gimbal_cmd_send.vision_control_valid);
+    close_to(gimbal_cmd_send.yaw_target_acceleration,0);
+    close_to(gimbal_cmd_send.pitch_target_acceleration,0);
     puts("VisionAutoAimSet: direct yaw_vel, valid zero, units, limits, receive age, tick wrap and transitions passed");
 }
 '''
 with tempfile.TemporaryDirectory(prefix="vision_auto_aim_") as directory:
     cfile = Path(directory) / "test.c"
     executable = Path(directory) / "test.exe"
-    cfile.write_text(constants + "\n" + stubs + function + cases, encoding="utf-8")
-    subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                    str(cfile), "-lm", "-o", str(executable)], check=True)
-    subprocess.run([str(executable)], check=True)
+    # 来源ef61d93：原只编译默认配置；现在同时验证独立限速的开/关两种模式。
+    for limit_enabled in (0, 1):
+        config = re.sub(r"#define VISION_YAW_FF_LIMIT_ENABLE[^\n]*",
+                        f"#define VISION_YAW_FF_LIMIT_ENABLE {limit_enabled}", constants)
+        cfile.write_text(config + "\n" + stubs + function + cases, encoding="utf-8")
+        subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(cfile), "-lm", "-o", str(executable)], check=True)
+        subprocess.run([str(executable)], check=True)
 
 # 来源0cd590d：合入eabc876前的完整有效测试；停用原因是接收时间戳与视觉速度前馈接入，当前测试见上方。
 # 0cd590d旧版 | """Compile and exercise the actual VisionAutoAimSet body with host-side I/O stubs.

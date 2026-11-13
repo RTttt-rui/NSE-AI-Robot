@@ -53,6 +53,11 @@ standard = r'''
 #include <math.h>
 static float test_dt=.001f;
 static float DWT_GetDeltaT(uint32_t *counter) { *counter += 1000; return test_dt; }
+static uint32_t test_us=10000, test_ms=10;
+static uint64_t DWT_GetTimeline_us(void) { return test_us; }
+static uint32_t HAL_GetTick(void) { return test_ms; }
+#define taskENTER_CRITICAL() ((void)0)
+#define taskEXIT_CRITICAL() ((void)0)
 typedef struct { void *can_handle; uint32_t tx_id; } CAN_Init_Config_s;
 typedef struct { uint8_t tx_buff[8]; } CANInstance;
 typedef struct { int unused; } DaemonInstance;
@@ -61,6 +66,7 @@ static int hcan1;
 io = r'''
 static struct { float YawTotalAngle, Gyro[3]; } imu, *gimba_IMU_data = &imu;
 static float yaw_speed_feedforward;
+static float yaw_acceleration_feedforward, yaw_model_feedforward;
 static DJIMotorInstance motor, *dji_motor_instance[] = {&motor};
 static const size_t idx = 1;
 static CANInstance sender_assignment[6];
@@ -82,7 +88,9 @@ static void configure(const Motor_Init_Config_s *config, float max_speed) {
     c->other_angle_feedback_ptr = config->controller_param_init_config.other_angle_feedback_ptr;
     c->other_speed_feedback_ptr = config->controller_param_init_config.other_speed_feedback_ptr;
     c->speed_feedforward_ptr = &yaw_speed_feedforward;
+    c->current_feedforward_ptr = &yaw_acceleration_feedforward;
     yaw_speed_feedforward = 0;
+    yaw_acceleration_feedforward = 0;
     motor.stop_flag = MOTOR_ENALBED;
 }
 
@@ -122,6 +130,7 @@ tests = r'''
     near(current.controller_param_init_config.speed_PID.Kp,60.0f);
     near(current.controller_param_init_config.speed_PID.Ki,0.0f);
     near(current.controller_param_init_config.speed_PID.Kd,0.0f);
+    near(current.controller_param_init_config.angle_PID.Kd,0.0f);
     Motor_Init_Config_s matched_baseline = baseline;
     matched_baseline.controller_param_init_config.speed_PID.Kp =
         current.controller_param_init_config.speed_PID.Kp;
@@ -181,6 +190,28 @@ tests = r'''
     motor.stop_flag = MOTOR_STOP;
     DJIMotorControl();
     assert(command() == 0);
+    assert(isnan(motor.trace.signal[0]) && isnan(motor.trace.signal[3]));
+    assert(motor.trace.signal[9]==0 && motor.trace.signal[10]==-1);
+
+    // Actual acceleration contribution is added after speed PID, then limited to 5000.
+    configure(&current,1000); motor.motor_type=GM6020;
+    motor.motor_controller.pid_ref=imu.YawTotalAngle;
+    motor.trace_context=(DJIMotorTraceContext){.angle_zero_deg=30,.target_acceleration=12,
+        .vision_rx_tick_ms=5,.vision_valid=1};
+    yaw_speed_feedforward=4; yaw_acceleration_feedforward=1000.75f;
+    DJIMotorControl();
+    near(motor.trace.signal[0],7); near(motor.trace.signal[1],7);
+    near(motor.trace.signal[2],4); near(motor.trace.signal[3],0);
+    near(motor.trace.signal[4],4); near(motor.trace.signal[5],12);
+    near(motor.trace.signal[6],1000.75f); near(motor.trace.signal[7],240);
+    near(motor.trace.signal[8],1240.75f); near(motor.trace.signal[9],1240);
+    near(motor.trace.signal[10],5); assert(motor.trace.timestamp_us==test_us);
+    yaw_acceleration_feedforward=100000;DJIMotorControl();assert(command()==5000);
+    yaw_acceleration_feedforward=-100000;DJIMotorControl();assert(command()==-5000);
+    motor.motor_settings.feedback_reverse_flag=FEEDBACK_DIRECTION_REVERSE;
+    DJIMotorControl();assert(command()==5000 && motor.trace.signal[9]==command());
+    motor.trace_context.vision_rx_tick_ms=UINT32_MAX-4;test_ms=3;
+    DJIMotorControl();near(motor.trace.signal[10],8);
 
     configure(&current,1000);motor.motor_type=GM6020;
     float feed=1e9f;motor.motor_settings.feedforward_flag|=CURRENT_FEEDFORWARD;
@@ -205,7 +236,7 @@ parts = [standard, without_includes(read("modules/algorithm/controller.h")),
          f'#include "{(ROOT / "application/gimbal/gimbal.h").as_posix()}"',
          constants, home_config, without_includes(read("modules/algorithm/controller.c")),
          io,
-         function(driver, "DJIMotorStop"), function(driver, "DJIMotorControl"),
+         function(driver, "DJIMotorStop"), function(driver, "DJIMotorTraceStopped"), function(driver, "DJIMotorControl"),
          "int main(void) {",
          "Motor_Init_Config_s baseline = " + yaw_config(baseline_gimbal) + ";",
          "Motor_Init_Config_s current = " + yaw_config(gimbal) + ";", tests]

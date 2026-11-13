@@ -43,10 +43,9 @@ void MotorControlTask()
          *   signal3：速度环实际反馈值，yaw 对应 IMU Gyro[2]。
          * 调试其他 DJI 电机时无需修改这里，只需更换注册的电机实例。
          */
-        JScopeSend4(jscope_motor->motor_controller.angle_PID.Ref,
-                    jscope_motor->motor_controller.angle_PID.Measure,
-                    jscope_motor->motor_controller.speed_PID.Ref,
-                    jscope_motor->motor_controller.speed_PID.Measure);
+        /* 来源ef61d93旧四路逐字段读取已改为驱动本周期锁存，防停机时显示旧PID。
+         * 旧调用：JScopeSend4(angle_PID.Ref,angle_PID.Measure,speed_PID.Ref,speed_PID.Measure); */
+        JScopeSendSample(jscope_motor->trace.timestamp_us, jscope_motor->trace.signal);
     }
 
     //PowerControl();

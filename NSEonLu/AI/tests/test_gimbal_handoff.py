@@ -29,6 +29,13 @@ enums = "\n".join(
     re.search(r"typedef enum\s*\{[^}]*\}\s*" + name + r";", definitions).group(0)
     for name in ("gimbal_mode_e", "chassis_mode_e", "loader_mode_e", "friction_mode_e", "shoot_mode_e", "Robot_Status_e")
 )
+# 名义模型系数由真实配置提取；不是在stub里写另一份控制参数。
+constants += "\n" + "\n".join(
+    re.search(r"^#define " + name + r"\s+.*$", definitions, re.M).group(0)
+    for name in ("VISION_YAW_SPEED_FF_CODE_PER_RAD_S", "VISION_YAW_ACC_FF_CODE_PER_RAD_S2",
+                 "VISION_YAW_VOLTAGE_FF_K", "VISION_YAW_ACC_FF_K")
+)
+
 home_config = re.search(
     r"static const GimbalYawHomeConfig yaw_home_config = \{.*?\};", gimbal, re.S
 ).group(0)
@@ -56,13 +63,24 @@ stubs = r'''
 #define GIMBAL_YAW_ABS_RANGE 60.0f
 typedef struct { float Gyro[3], Roll, Pitch, Yaw, YawTotalAngle; } Attitude;
 typedef struct { float MaxOut, Output; } PID;
+typedef struct { float angle_zero_deg,target_acceleration; uint32_t vision_rx_tick_ms; uint8_t vision_valid; } DJIMotorTraceContext;
 typedef struct {
     struct { unsigned int ecd; float speed_aps, angle_single_round; } measure;
     struct { PID angle_PID, speed_PID; float pid_ref; } motor_controller;
     unsigned int feed_cnt;
     int daemon, stop_flag, angle_source, speed_source;
+    DJIMotorTraceContext trace_context;
 } DJIMotorInstance;
-typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_mode; } Cmd;
+/* 来源ef61d93旧Cmd只有角度/速度/模式；新增本板同帧诊断字段。 */
+typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_mode;
+    float yaw_target_acceleration,pitch_target_acceleration;
+    uint32_t vision_rx_tick_ms; uint8_t vision_control_valid; } Cmd;
+#define taskENTER_CRITICAL() ((void)0)
+#define taskEXIT_CRITICAL() ((void)0)
+volatile float gimbal_yaw_acc_ff_k=1;
+volatile float gimbal_yaw_voltage_ff_k=1;
+static float yaw_velocity_voltage_feedforward,yaw_model_feedforward;
+static float yaw_acceleration_feedforward;
 typedef struct {
     Attitude gimbal_imu_data;
     float yaw_motor_single_round_angle, yaw_vel, pitch_vel, yaw_imu_zero;
@@ -286,7 +304,26 @@ int main(void) {
     now+=5;RobotCMDTask();assert(shoot_cmd_send.fire_authorized&&shoot_cmd_send.fire_count==1);
     now+=5;RobotCMDTask();assert(shoot_cmd_send.fire_count==0&&heat_budget.estimated==10);
     test_ref_valid=BP_REF_STATE;now+=5;RobotCMDTask();assert(!shoot_cmd_send.fire_authorized&&shoot_cmd_send.shoot_mode==SHOOT_OFF);
-    puts("PASS: full RobotCMDTask preserves manual yaw through homing, remote mode recovery, no timeout, immediate home handoff, three modes, frozen IMU reference, stop/recovery, CAN source-age gate and referee/fallback policy");
+    // Actual application helper commits both feedforwards with the consumed frame.
+    yaw_home.state=YAW_HOME_READY;gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;
+    gimbal_cmd_recv.vision_control_valid=1;gimbal_cmd_recv.vision_rx_tick_ms=123;
+    gimbal_cmd_recv.yaw_speed_feedforward=12;gimbal_cmd_recv.yaw_target_acceleration=100;
+    GimbalSetYawRelativeRef(4);
+    near(yaw_speed_feedforward,12);near(yaw_acceleration_feedforward,100*VISION_YAW_ACC_FF_CODE_PER_RAD_S2);
+    near(yaw_velocity_voltage_feedforward,12*VISION_YAW_SPEED_FF_CODE_PER_RAD_S);
+    near(yaw_model_feedforward,12*VISION_YAW_SPEED_FF_CODE_PER_RAD_S+100*VISION_YAW_ACC_FF_CODE_PER_RAD_S2);
+    gimbal_yaw_voltage_ff_k=VISION_YAW_VOLTAGE_FF_K;gimbal_yaw_acc_ff_k=VISION_YAW_ACC_FF_K;
+    gimbal_cmd_recv.yaw_speed_feedforward=1;gimbal_cmd_recv.yaw_target_acceleration=20;
+    GimbalSetYawRelativeRef(4);
+    assert(fabsf(yaw_model_feedforward-4616.0238f)<0.01f); // Code-domain float rounding, Kv+20*Ka.
+    assert(yaw_motor->trace_context.vision_valid && yaw_motor->trace_context.vision_rx_tick_ms==123);
+    gimbal_yaw_acc_ff_k=NAN;GimbalSetYawRelativeRef(4);near(yaw_acceleration_feedforward,0);
+    gimbal_yaw_acc_ff_k=1;gimbal_cmd_recv.vision_control_valid=0;
+    GimbalSetYawRelativeRef(4);near(yaw_speed_feedforward,0);near(yaw_acceleration_feedforward,0);
+    gimbal_cmd_recv.vision_control_valid=1;gimbal_cmd_recv.gimbal_mode=GIMBAL_FREE_MODE;
+    GimbalSetYawRelativeRef(4);near(yaw_speed_feedforward,0);near(yaw_acceleration_feedforward,0);
+    near(yaw_model_feedforward,0);
+    puts("PASS: full RobotCMDTask preserves manual yaw through homing, remote mode recovery, no timeout, immediate home handoff, three modes, frozen IMU reference, stop/recovery, CAN source-age gate, referee/fallback policy and same-frame feedforwards");
     return 0;
 }
 '''

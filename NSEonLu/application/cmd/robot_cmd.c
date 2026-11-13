@@ -62,6 +62,10 @@ static void GimbalLimitCommand(void)
     if ((gimbal_cmd_send.yaw >= GIMBAL_YAW_ABS_MAX_ANGLE && gimbal_cmd_send.yaw_speed_feedforward > 0.0f) ||
         (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE && gimbal_cmd_send.yaw_speed_feedforward < 0.0f))
         gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    /* 新增角加速度前馈同样不能在软件目标边界继续向外推动。 */
+    if ((gimbal_cmd_send.yaw >= GIMBAL_YAW_ABS_MAX_ANGLE && gimbal_cmd_send.yaw_target_acceleration > 0.0f) ||
+        (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE && gimbal_cmd_send.yaw_target_acceleration < 0.0f))
+        gimbal_cmd_send.yaw_target_acceleration = 0.0f;
 }
 
 /**
@@ -160,6 +164,9 @@ static void VisionAutoAimSet()
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    gimbal_cmd_send.vision_control_valid = 0u;
+    gimbal_cmd_send.yaw_target_acceleration = 0.0f;
+    gimbal_cmd_send.pitch_target_acceleration = 0.0f;
 
     if (control_active)
     {
@@ -182,10 +189,26 @@ static void VisionAutoAimSet()
          * 当前IMU速度内环使用rad/s，因此方向/增益/限幅后再换算。 */
         if (isfinite(vision_frame.yaw_vel))
         {
+            /* 来源ef61d93旧式独立限幅保留对照；当前仅在显式开关开启时限速。 */
+#if 0 /* NSE_YAW_FF_LIMIT_180_EF61D93 */
             float ff_deg_s = LimitFloat(vision_frame.yaw_vel * VISION_YAW_FF_DIR * VISION_YAW_FF_K,
-                                        -VISION_YAW_FF_MAX, VISION_YAW_FF_MAX);
-            gimbal_cmd_send.yaw_speed_feedforward = ff_deg_s * 0.01745329252f;
+                                       -VISION_YAW_FF_MAX, VISION_YAW_FF_MAX);
+#else
+            float ff_deg_s = vision_frame.yaw_vel * VISION_YAW_FF_DIR * VISION_YAW_FF_K;
+#if VISION_YAW_FF_LIMIT_ENABLE
+            ff_deg_s = LimitFloat(ff_deg_s, -VISION_YAW_FF_MAX, VISION_YAW_FF_MAX);
+#endif
+#endif
+            float ff_rad_s = ff_deg_s * 0.01745329252f;
+            if (isfinite(ff_rad_s))
+                gimbal_cmd_send.yaw_speed_feedforward = ff_rad_s;
         }
+        gimbal_cmd_send.yaw_target_acceleration = isfinite(vision_frame.yaw_acc) ?
+            vision_frame.yaw_acc * VISION_YAW_DIR * 0.01745329252f : 0.0f;
+        gimbal_cmd_send.pitch_target_acceleration = isfinite(vision_frame.pitch_acc) ?
+            vision_frame.pitch_acc * VISION_PITCH_DIR * 0.01745329252f : 0.0f;
+        gimbal_cmd_send.vision_rx_tick_ms = rx_tick_ms;
+        gimbal_cmd_send.vision_control_valid = 1u;
         scan_pitch = current_pitch;
 
         shoot_cmd_send.shoot_mode = SHOOT_ON;
@@ -334,6 +357,8 @@ void RobotCMDTask(void)
 
     /* 每周期先撤销发射意图，防止切模式后遗留上一帧的LOAD_BURSTFIRE/摩擦轮请求。 */
     memset(&shoot_cmd_send, 0, sizeof(shoot_cmd_send));
+    /* 诊断有效位每周期重置，只有同周期有效视觉分支能置位。 */
+    gimbal_cmd_send.vision_control_valid = 0u;
     shoot_cmd_send.shoot_mode = SHOOT_OFF;
     shoot_cmd_send.load_mode = LOAD_STOP;
     shoot_cmd_send.friction_mode = FRICTION_OFF;

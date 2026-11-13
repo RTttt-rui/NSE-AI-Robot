@@ -30,7 +30,8 @@ stubs = r'''
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
-static struct { float yaw, pitch, yaw_speed_feedforward; } gimbal_cmd_send;
+/* 来源ef61d93旧stub无加速度；现验证两种前馈的边界方向。 */
+static struct { float yaw, pitch, yaw_speed_feedforward, yaw_target_acceleration; } gimbal_cmd_send;
 static float LimitFloat(float x, float lo, float hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }
@@ -58,6 +59,12 @@ int main(void) {
     check(lo - 720, pl - 100, -12, lo, pl, 0);
     check(hi + 1, pm, -12, hi, pm, -12);
     check(lo - 1, pm, 12, lo, pm, 12);
+    gimbal_cmd_send.yaw=hi; gimbal_cmd_send.yaw_target_acceleration=100;
+    GimbalLimitCommand(); assert(gimbal_cmd_send.yaw_target_acceleration==0);
+    gimbal_cmd_send.yaw=lo; gimbal_cmd_send.yaw_target_acceleration=-100;
+    GimbalLimitCommand(); assert(gimbal_cmd_send.yaw_target_acceleration==0);
+    gimbal_cmd_send.yaw=hi; gimbal_cmd_send.yaw_target_acceleration=-100;
+    GimbalLimitCommand(); assert(gimbal_cmd_send.yaw_target_acceleration==-100);
     for (int i = 0; i < 1000; ++i) {
         // Repeated cumulative input cannot push the published target past its limit.
         gimbal_cmd_send.yaw += 1;

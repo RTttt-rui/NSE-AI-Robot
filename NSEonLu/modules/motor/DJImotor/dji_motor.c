@@ -2,6 +2,8 @@
 #include "general_def.h"
 #include "bsp_dwt.h"
 #include "bsp_log.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 static DJIMotorInstance motor_pool[DJI_MOTOR_CNT];
 static uint8_t idx = 0; // register idx,是该文件的全局电机索引,在注册时使用
@@ -250,6 +252,15 @@ void DJIMotorSetRef(DJIMotorInstance *motor, float ref)
     motor->motor_controller.pid_ref = ref;
 }
 
+/* 停机时PID Ref/Measure可能保持旧值：显式留空，禁止画成正在闭环跟踪。 */
+static void DJIMotorTraceStopped(DJIMotorInstance *motor)
+{
+    motor->trace.timestamp_us = (uint32_t)DWT_GetTimeline_us();
+    for (unsigned i = 0; i < 11; ++i)
+        motor->trace.signal[i] = i < 4 ? NAN : 0.0f;
+    motor->trace.signal[10] = -1.0f;
+}
+
 // 为所有电机实例计算三环PID,发送控制报文
 void DJIMotorControl()
 {
@@ -271,9 +282,35 @@ void DJIMotorControl()
         measure = &motor->measure;
         if(motor->stop_flag==MOTOR_STOP){
             memset(sender_assignment[motor->sender_group].tx_buff+2*motor->message_num,0,2);
-            motor->output_command=motor->output_command_unlimited=0;continue;
+            motor->output_command=motor->output_command_unlimited=0;
+            DJIMotorTraceStopped(motor);continue;
         }
-        pid_ref = motor_controller->pid_ref; // 保存设定值,防止motor_controller->pid_ref在计算过程中被修改
+        /* 来源ef61d93原来只锁存pid_ref，前馈稍后再读。
+         * 现把参考、前馈、诊断上下文及反馈在同一短临界区内取样，避免混入下一帧。
+         * 原逐环读取代码保留在文件末NSE_DJI_TRACE_LEGACY_EF61D93。 */
+        taskENTER_CRITICAL();
+        uint32_t sample_us = (uint32_t)DWT_GetTimeline_us();
+        pid_ref = motor_controller->pid_ref;
+        DJIMotorTraceContext context = motor->trace_context;
+        float speed_ff = (motor_setting->feedforward_flag & SPEED_FEEDFORWARD) ?
+            *motor_controller->speed_feedforward_ptr : 0.0f;
+        float output_ff = (motor_setting->feedforward_flag & CURRENT_FEEDFORWARD) ?
+            *motor_controller->current_feedforward_ptr : 0.0f;
+        float angle_measure = (motor_setting->close_loop_type & ANGLE_LOOP) &&
+            motor_setting->outer_loop_type == ANGLE_LOOP && motor_setting->angle_feedback_source == OTHER_FEED ?
+            *motor_controller->other_angle_feedback_ptr : measure->total_angle;
+        float speed_measure = (motor_setting->close_loop_type & SPEED_LOOP) &&
+            (motor_setting->outer_loop_type & (ANGLE_LOOP | SPEED_LOOP)) && motor_setting->speed_feedback_source == OTHER_FEED ?
+            *motor_controller->other_speed_feedback_ptr : measure->speed_aps;
+        uint32_t sample_ms = HAL_GetTick();
+        taskEXIT_CRITICAL();
+        motor->trace.timestamp_us = sample_us;
+        for (unsigned j = 0; j < 11; ++j) motor->trace.signal[j] = NAN;
+        motor->trace.signal[4] = 0.0f;
+        motor->trace.signal[5] = context.vision_valid ? context.target_acceleration : 0.0f;
+        motor->trace.signal[6] = output_ff;
+        motor->trace.signal[10] = context.vision_valid ?
+            (float)(uint32_t)(sample_ms - context.vision_rx_tick_ms) : -1.0f;
         if (motor_setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
             pid_ref *= -1; // 反转进入PID的目标值，不是反转电机安装后的最终转矩方向
 
@@ -281,31 +318,31 @@ void DJIMotorControl()
         // 计算位置环,只有启用位置环且外层闭环为位置时会计算速度环输出
         if ((motor_setting->close_loop_type & ANGLE_LOOP) && motor_setting->outer_loop_type == ANGLE_LOOP)
         {
-            if (motor_setting->angle_feedback_source == OTHER_FEED)
-                pid_measure = *motor_controller->other_angle_feedback_ptr;
-            else
-                pid_measure = measure->total_angle; // MOTOR_FEED,对total angle闭环,防止在边界处出现突跃
+            pid_measure = angle_measure;
             // 更新pid_ref进入下一个环
             pid_ref = PIDCalculate(&motor_controller->angle_PID, pid_measure, pid_ref);
+            motor->trace.signal[0] = motor_controller->angle_PID.Ref - context.angle_zero_deg;
+            motor->trace.signal[1] = motor_controller->angle_PID.Measure - context.angle_zero_deg;
         }
 
         // 计算速度环,(外层闭环为速度或位置)且(启用速度环)时会计算速度环
         if ((motor_setting->close_loop_type & SPEED_LOOP) && (motor_setting->outer_loop_type & (ANGLE_LOOP | SPEED_LOOP)))
         {
             if (motor_setting->feedforward_flag & SPEED_FEEDFORWARD)
-                pid_ref += *motor_controller->speed_feedforward_ptr;
+                pid_ref += speed_ff;
 
-            if (motor_setting->speed_feedback_source == OTHER_FEED)
-                pid_measure = *motor_controller->other_speed_feedback_ptr;
-            else // MOTOR_FEED
-                pid_measure = measure->speed_aps;
+            motor->trace.signal[4] = speed_ff;
+            pid_measure = speed_measure;
             // 更新pid_ref进入下一个环
             pid_ref = PIDCalculate(&motor_controller->speed_PID, pid_measure, pid_ref);
+            motor->trace.signal[2] = motor_controller->speed_PID.Ref;
+            motor->trace.signal[3] = motor_controller->speed_PID.Measure;
+            motor->trace.signal[7] = motor_controller->speed_PID.Output;
         }
 
         // 计算电流环,目前只要启用了电流环就计算,不管外层闭环是什么,并且电流只有电机自身传感器的反馈
         if (motor_setting->feedforward_flag & CURRENT_FEEDFORWARD)
-            pid_ref += *motor_controller->current_feedforward_ptr;
+            pid_ref += output_ff;
         if (motor_setting->close_loop_type & CURRENT_LOOP)
         {
             pid_ref = PIDCalculate(&motor_controller->current_PID, measure->real_current, pid_ref);
@@ -323,6 +360,8 @@ void DJIMotorControl()
         pid_ref=isfinite(pid_ref)?fmaxf(-limit,fminf(limit,pid_ref)):0;
         motor->output_command=pid_ref;
         set = (int16_t)pid_ref;
+        motor->trace.signal[8] = motor->output_command_unlimited;
+        motor->trace.signal[9] = (float)set;
 
         // 分组填入发送数据
         group = motor->sender_group;
@@ -332,7 +371,11 @@ void DJIMotorControl()
 
         // 若该电机处于停止状态,直接将buff置零
         if (motor->stop_flag == MOTOR_STOP)
+        {
             memset(sender_assignment[group].tx_buff + 2 * num, 0, sizeof(uint16_t));
+            motor->output_command = motor->output_command_unlimited = 0;
+            DJIMotorTraceStopped(motor);
+        }
     }
 
     // 遍历flag,检查是否要发送这一帧报文
@@ -642,6 +685,103 @@ void DJIMotorControl()
             pid_ref *= -1; // 历史字段名：实际反转最终驱动命令，不修改IMU/编码器反馈
 
         // 获取最终输出
+        set = (int16_t)pid_ref;
+
+        // 分组填入发送数据
+        group = motor->sender_group;
+        num = motor->message_num;
+        sender_assignment[group].tx_buff[2 * num] = (uint8_t)(set >> 8);         // 高八位，符合GM6020手册
+        sender_assignment[group].tx_buff[2 * num + 1] = (uint8_t)(set & 0x00ff); // 低八位
+
+        // 若该电机处于停止状态,直接将buff置零
+        if (motor->stop_flag == MOTOR_STOP)
+            memset(sender_assignment[group].tx_buff + 2 * num, 0, sizeof(uint16_t));
+    }
+
+    // 遍历flag,检查是否要发送这一帧报文
+    for (size_t i = 0; i < 6; ++i)
+    {
+        if (sender_enable_flag[i])
+        {
+            CANTransmit(&sender_assignment[i], 1);
+        }
+    }
+}
+#endif
+
+/* 来源ef61d93：旧逐环取样控制实现保留对照。停用原因：前馈/参考和诊断缺少同周期锁存；当前生效实现见文件上方。 */
+#if 0 /* NSE_DJI_TRACE_LEGACY_EF61D93 */
+void DJIMotorControl()
+{
+    // 直接保存一次指针引用从而减小访存的开销,同样可以提高可读性
+    uint8_t group, num; // 电机组号和组内编号
+    int16_t set;        // 电机控制CAN发送设定值
+    DJIMotorInstance *motor;
+    Motor_Control_Setting_s *motor_setting; // 电机控制参数
+    Motor_Controller_s *motor_controller;   // 电机控制器
+    DJI_Motor_Measure_s *measure;           // 电机测量值
+    float pid_measure, pid_ref;             // 电机PID测量值和设定值
+
+    // 遍历所有电机实例,进行串级PID的计算并设置发送报文的值
+    for (size_t i = 0; i < idx; ++i)
+    { // 减小访存开销,先保存指针引用
+        motor = dji_motor_instance[i];
+        motor_setting = &motor->motor_settings;
+        motor_controller = &motor->motor_controller;
+        measure = &motor->measure;
+        if(motor->stop_flag==MOTOR_STOP){
+            memset(sender_assignment[motor->sender_group].tx_buff+2*motor->message_num,0,2);
+            motor->output_command=motor->output_command_unlimited=0;continue;
+        }
+        pid_ref = motor_controller->pid_ref; // 保存设定值,防止motor_controller->pid_ref在计算过程中被修改
+        if (motor_setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
+            pid_ref *= -1; // 反转进入PID的目标值，不是反转电机安装后的最终转矩方向
+
+        // pid_ref会顺次通过被启用的闭环充当数据的载体
+        // 计算位置环,只有启用位置环且外层闭环为位置时会计算速度环输出
+        if ((motor_setting->close_loop_type & ANGLE_LOOP) && motor_setting->outer_loop_type == ANGLE_LOOP)
+        {
+            if (motor_setting->angle_feedback_source == OTHER_FEED)
+                pid_measure = *motor_controller->other_angle_feedback_ptr;
+            else
+                pid_measure = measure->total_angle; // MOTOR_FEED,对total angle闭环,防止在边界处出现突跃
+            // 更新pid_ref进入下一个环
+            pid_ref = PIDCalculate(&motor_controller->angle_PID, pid_measure, pid_ref);
+        }
+
+        // 计算速度环,(外层闭环为速度或位置)且(启用速度环)时会计算速度环
+        if ((motor_setting->close_loop_type & SPEED_LOOP) && (motor_setting->outer_loop_type & (ANGLE_LOOP | SPEED_LOOP)))
+        {
+            if (motor_setting->feedforward_flag & SPEED_FEEDFORWARD)
+                pid_ref += *motor_controller->speed_feedforward_ptr;
+
+            if (motor_setting->speed_feedback_source == OTHER_FEED)
+                pid_measure = *motor_controller->other_speed_feedback_ptr;
+            else // MOTOR_FEED
+                pid_measure = measure->speed_aps;
+            // 更新pid_ref进入下一个环
+            pid_ref = PIDCalculate(&motor_controller->speed_PID, pid_measure, pid_ref);
+        }
+
+        // 计算电流环,目前只要启用了电流环就计算,不管外层闭环是什么,并且电流只有电机自身传感器的反馈
+        if (motor_setting->feedforward_flag & CURRENT_FEEDFORWARD)
+            pid_ref += *motor_controller->current_feedforward_ptr;
+        if (motor_setting->close_loop_type & CURRENT_LOOP)
+        {
+            pid_ref = PIDCalculate(&motor_controller->current_PID, measure->real_current, pid_ref);
+        }
+
+        if (motor_setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE)
+            pid_ref *= -1; // 历史字段名：实际反转最终驱动命令，不修改IMU/编码器反馈
+
+        /* 前馈和输出反向之后再统一钳位，禁止NaN/Inf或超协议范围直接转int16。 */
+        float limit=motor->motor_type==GM6020?motor_controller->speed_PID.MaxOut:
+            ((motor_setting->close_loop_type&CURRENT_LOOP)?motor_controller->current_PID.MaxOut:motor_controller->speed_PID.MaxOut);
+        if(!isfinite(limit)||limit<=0)limit=0;
+        if(limit>30000.0f)limit=30000.0f;
+        motor->output_command_unlimited=isfinite(pid_ref)?pid_ref:0;
+        pid_ref=isfinite(pid_ref)?fmaxf(-limit,fminf(limit,pid_ref)):0;
+        motor->output_command=pid_ref;
         set = (int16_t)pid_ref;
 
         // 分组填入发送数据

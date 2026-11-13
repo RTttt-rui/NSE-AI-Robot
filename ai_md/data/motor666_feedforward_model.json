@@ -1,0 +1,60 @@
+{
+  "zero_delay": {
+    "kv_code_per_rad_s": 1685.70352764026,
+    "ka_code_per_rad_s2": 146.51601351320153,
+    "equivalent_model_delay_ms": 0.0,
+    "relative_inverse_rms": 0.15823970415862074
+  },
+  "with_equivalent_delay": {
+    "kv_code_per_rad_s": 1727.593739608605,
+    "ka_code_per_rad_s2": 144.83928432424165,
+    "equivalent_model_delay_ms": 1.05,
+    "relative_inverse_rms": 0.15494911065299155
+  },
+  "fit_frequencies_hz": [
+    10.0,
+    1.0,
+    2.0,
+    3.0,
+    5.0,
+    8.0
+  ],
+  "source_files": [
+    {
+      "path": "0.5Hz_steady.csv",
+      "sha256": "9106b69ec8b2fb3e8a2e320fa0af5564f2a103f88717c9dd020b1b9a33beca72"
+    },
+    {
+      "path": "10Hz_steady.csv",
+      "sha256": "eb5083e4e7e7b12223fb6bbc4ae985d4d5c01f9d15306796f4b317e2444622bd"
+    },
+    {
+      "path": "1Hz_steady.csv",
+      "sha256": "e97993884bf0b7ba9cce21e11d4aee912577077b714016f7dbeeae4f97e3d977"
+    },
+    {
+      "path": "2Hz_steady.csv",
+      "sha256": "b4fb2fb97b42e15ee0d97b6385763856d8b6973cee79d4f1a6f4bc6a6d7a137b"
+    },
+    {
+      "path": "3Hz_steady.csv",
+      "sha256": "3d5c12cd2fde570b59db279ccbd64f78364ad8365cc0a726b00d7282b573b90c"
+    },
+    {
+      "path": "5Hz_steady.csv",
+      "sha256": "1b6c50083c865b6cb153048ab9b96664354b29f8abe684bde082dc14fc1eea69"
+    },
+    {
+      "path": "8Hz_steady.csv",
+      "sha256": "d000a14b58537a94b6de1c36b424c9edddce26bf8ba63374bab6f47e6394a878"
+    }
+  ],
+  "units": {
+    "kv": "code/(rad/s)",
+    "ka": "code/(rad/s^2)"
+  },
+  "assumptions": "input is final actuator command; same axis/load; linear local approximation; no measured volts inferred",
+  "pretrimmed": true,
+  "warning": "Equivalent delay is model-dependent. Do not implement its inverse as an exact time advance.",
+  "source_dataset": "motor_666/by_frequency; user-confirmed same Yaw hardware/load"
+}

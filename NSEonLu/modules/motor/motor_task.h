@@ -26,7 +26,8 @@ void MotorControlTask();
 /**
  * @brief 选择一个 DJI 电机，由 1kHz 电机任务发送其串级 PID 波形。
  *
- * J-Scope 四通道依次为：角度目标、角度反馈、速度目标、速度反馈。
+ * J-Scope 当前为驱动本周期锁存11路，前四路依次为角度目标/反馈、速度目标/反馈。
+ * JSCOPE_SIGNAL_COUNT=4可编译为原四路，完整布局见云台前馈与SP视觉联调说明。
  * 传入 NULL 可关闭发送。
  */
 void MotorTaskSetJScopeMotor(DJIMotorInstance *motor);

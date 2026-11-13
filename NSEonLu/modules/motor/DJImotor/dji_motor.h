@@ -42,6 +42,23 @@ typedef struct
     int32_t total_round; // 总圈数,注意方向
 } DJI_Motor_Measure_s;
 
+/* 应用在短临界区内随参考值一起发布，电机周期开始时锁存。
+ * 这里只携带采集上下文，不参与PID或输出限幅计算。 */
+typedef struct
+{
+    float angle_zero_deg, target_acceleration;
+    uint32_t vision_rx_tick_ms;
+    uint8_t vision_valid;
+} DJIMotorTraceContext;
+
+typedef struct
+{
+    uint32_t timestamp_us;
+    /* angle ref/fb, speed ref/fb, speed FF, target acc, output FF,
+     * speed PID output, unlimited command, CAN command, vision age ms. */
+    float signal[11];
+} DJIMotorTrace;
+
 /**
  * @brief DJI intelligent motor typedef
  *
@@ -64,6 +81,8 @@ typedef struct
     uint32_t feed_dwt_cnt,last_feedback_ms;
     uint32_t feed_cnt;
     float output_command,output_command_unlimited; // 最终GM电压/电调驱动命令，不是N·m
+    DJIMotorTraceContext trace_context;
+    DJIMotorTrace trace;
     float dt;
 } DJIMotorInstance;
 

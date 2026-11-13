@@ -1,0 +1,4 @@
+interface:
+  display_name: "云台前馈与双环调参"
+  short_description: "依据RTT实测辨识速度和角加速度前馈，调整双环残差控制并验证多频点跟踪表现"
+  default_prompt: "使用 $gimbal-feedforward-tuning 分析本次云台RTT数据，先辨识再给出前馈和PID试调参数。"

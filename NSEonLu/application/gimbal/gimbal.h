@@ -135,14 +135,21 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
     q[3] = c * z - s * w;
 }
 
-/* JScope只有一组四通道：一次选择一个轴，不可同时调用两个发送函数。
+/* 来源ef61d93原为一组四路；现默认11路，前四路定义保持一致。
+ * 一次选择一个轴，不可同时调用两个发送函数。
  * 0=关闭电机PID波形(恢复CMD原视觉波形)，1=pitch，2=yaw。
  * 修改后重新编译；两个轴均输出：位置目标deg、位置反馈deg、
- * 速度目标rad/s、速度反馈rad/s。当前选择yaw。 */
+ * 速度目标rad/s、速度反馈rad/s；扩展列见JScope_RTT_使用说明.md。当前选择yaw。 */
 #define GIMBAL_JSCOPE_OFF   0
 #define GIMBAL_JSCOPE_PITCH 1
 #define GIMBAL_JSCOPE_YAW   2
 #define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_YAW
+
+/* Yaw角加速度前馈：速度PID输出之后相加，最终仍服从原驱动命令上限。
+ * 当前倍率无量纲，名义换算系数见robot_def.h，调试器可写。
+ * 速度目标的1倍直通与电压域的Kv换算是不同的注入位置。 */
+extern volatile float gimbal_yaw_acc_ff_k;
+extern volatile float gimbal_yaw_voltage_ff_k;
 
 #if GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_OFF && \
     GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_PITCH && \
