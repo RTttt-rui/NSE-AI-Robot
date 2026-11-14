@@ -73,12 +73,21 @@ def run(args):
     active = np.all(np.isfinite(x[:, :4]), axis=1)
     vision = active & (x[:, 10] >= 0)
     spans = segments(t, vision)
+    # 密集观测小段供局部积分；用户已明确短缺口不切运行段，>2秒才作停机/变速分界。
+    indices = np.flatnonzero(vision)
+    cuts = np.flatnonzero(np.r_[True, np.diff(t[indices]) > args.operation_gap_s, True]) if len(indices) else []
+    groups = [indices[a:b] for a,b in zip(cuts[:-1], cuts[1:])]
     gap = dt > .003
     summary = dict(source=str(args.csv.resolve()), sha256=hashlib.sha256(source).hexdigest(),
         rows=len(t), duration_s=float(t[-1]), median_sample_interval_us=float(np.median(dt)*1e6),
         gaps_over_3ms=int(sum(gap)), gap_interval_total_s=float(sum(dt[gap])),
         max_gap_s=float(max(dt)), statistics="recorded samples, not wall-time weighted through gaps",
-        gap_interpretation="control task stopped (user-confirmed)" if args.gaps_are_stops else "unclassified gaps",
+        # 来源ec85fd7原字段将所有>3ms间隔标成停机：
+        # gap_interpretation="control task stopped (user-confirmed)" if args.gaps_are_stops else "unclassified gaps",
+        # 已按用户后续口径停用；3ms只是密集观测的计算阈值，不能证明电机任务停止。
+        gap_interpretation="valid-observation intervals > operation_gap_s split stop/speed-change groups; shorter gaps stay in the same operation group",
+        operation_gap_s=args.operation_gap_s,
+        operation_groups=[dict(start_s=float(t[g[0]]),end_s=float(t[g[-1]]),samples=len(g)) for g in groups],
         distance_m=args.distance, output_limit_code=args.output_limit,
         vision=metrics(x, vision, args.distance, args.output_limit), windows={}, plant_checks=[])
     for specification in args.window:
@@ -156,7 +165,9 @@ if __name__ == "__main__":
     parser.add_argument("--output-limit", type=float, required=True, help="actual flashed output limit, not the next candidate")
     parser.add_argument("--window", action="append", default=[])
     parser.add_argument("--plot", action="store_true")
-    parser.add_argument("--gaps-are-stops", action="store_true", help="user confirmed task stops; no inference across them")
+    # 历史命令行兼容；现以operation-gap-s决定运行分组，不再将>3ms缺口统称停机。
+    parser.add_argument("--gaps-are-stops", action="store_true", help="legacy compatibility flag; operation-gap-s determines stop/speed-change grouping")
+    parser.add_argument("--operation-gap-s", type=float, default=2, help="user-defined operation-group split threshold (seconds)")
     options = parser.parse_args()
     try:
         run(options)

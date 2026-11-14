@@ -1,0 +1,179 @@
+{
+  "source": "自瞄电机第二次实测.csv",
+  "sha256": "6ca6851d02f13ea248d18cdb7acdb81c73d97c4b4fc3778b7d6ac11a4a367618",
+  "rows": 131010,
+  "duration_s": 436.55791,
+  "median_sample_interval_us": 1002.9999999687789,
+  "gaps_over_3ms": 1089,
+  "gap_interval_total_s": 306.66578200000015,
+  "max_gap_s": 134.932987,
+  "statistics": "recorded samples, not wall-time weighted through gaps",
+  "gap_interpretation": "valid-observation intervals > operation_gap_s split stop/speed-change groups; shorter gaps stay in the same operation group",
+  "operation_gap_s": 2.0,
+  "operation_groups": [
+    {
+      "start_s": 142.06509599999998,
+      "end_s": 157.41791,
+      "samples": 7996
+    },
+    {
+      "start_s": 175.073919,
+      "end_s": 175.502929,
+      "samples": 236
+    },
+    {
+      "start_s": 180.126873,
+      "end_s": 427.140899,
+      "samples": 104173
+    }
+  ],
+  "distance_m": 0.5,
+  "output_limit_code": 10000.0,
+  "vision": {
+    "samples": 112405,
+    "error_rms_deg": 5.38569997696876,
+    "abs_error_p50_p95_max_deg": [
+      0.5062260000000052,
+      13.141404399999976,
+      30.548688999999996
+    ],
+    "miss_rms_mm": 48.507086818855925,
+    "abs_miss_p50_p95_max_mm": [
+      4.417770184570963,
+      116.73459702444907,
+      295.0951130303209
+    ],
+    "output_limit_fraction": 0.06287086873359726,
+    "median_command_code": -502.0,
+    "max_abs_command_code": 10000.0
+  },
+  "windows": {
+    "340:343": {
+      "samples": 1191,
+      "error_rms_deg": 0.07669928695105473,
+      "abs_error_p50_p95_max_deg": [
+        0.07752299999999934,
+        0.09380600000000072,
+        0.11039000000000243
+      ],
+      "miss_rms_mm": 0.6693279899805104,
+      "abs_miss_p50_p95_max_mm": [
+        0.6765162108433287,
+        0.8186125104971735,
+        0.9633356726230361
+      ],
+      "output_limit_fraction": 0.0,
+      "median_command_code": -544.0,
+      "max_abs_command_code": 782.0
+    },
+    "419:421": {
+      "samples": 807,
+      "error_rms_deg": 0.09646467774489799,
+      "abs_error_p50_p95_max_deg": [
+        0.1049199999999999,
+        0.12403449999999694,
+        0.12926499999999663
+      ],
+      "miss_rms_mm": 0.8418141504396721,
+      "abs_miss_p50_p95_max_mm": [
+        0.9156007490218349,
+        1.0824068963983486,
+        1.128051842718764
+      ],
+      "output_limit_fraction": 0.0,
+      "median_command_code": -427.0,
+      "max_abs_command_code": 799.0
+    },
+    "410.5:413.2": {
+      "samples": 1092,
+      "error_rms_deg": 3.2872128971367096,
+      "abs_error_p50_p95_max_deg": [
+        0.713573499999999,
+        6.0723621500000045,
+        14.617604
+      ],
+      "miss_rms_mm": 28.95994208268309,
+      "abs_miss_p50_p95_max_mm": [
+        6.227425559627344,
+        53.190657593327145,
+        130.4043050676306
+      ],
+      "output_limit_fraction": 0.037545787545787544,
+      "median_command_code": -119.0,
+      "max_abs_command_code": 10000.0
+    }
+  },
+  "plant_checks": [
+    {
+      "interval_samples": 5,
+      "windows": 11486,
+      "ka_kv_ks_bias": [
+        174.75722467781932,
+        993.3938517024948,
+        333.6091357888255,
+        -10.52098839352766
+      ],
+      "rms_code": 1541.6847488349729,
+      "holdout_old_rms_code": 1918.1316692069133,
+      "holdout_new_rms_code": 1562.222399171418
+    },
+    {
+      "interval_samples": 10,
+      "windows": 5539,
+      "ka_kv_ks_bias": [
+        183.71548416793468,
+        971.7773073567283,
+        336.44083312756186,
+        -12.09842756341061
+      ],
+      "rms_code": 1061.1219396449549,
+      "holdout_old_rms_code": 1660.7720560371472,
+      "holdout_new_rms_code": 1073.636602609081
+    },
+    {
+      "interval_samples": 20,
+      "windows": 2626,
+      "ka_kv_ks_bias": [
+        188.3069851101707,
+        953.3384971381744,
+        344.06893519073833,
+        -21.507472661609313
+      ],
+      "rms_code": 690.8547523188196,
+      "holdout_old_rms_code": 1493.3441551525439,
+      "holdout_new_rms_code": 673.4222208738255
+    },
+    {
+      "interval_samples": 40,
+      "windows": 1167,
+      "ka_kv_ks_bias": [
+        189.078030229616,
+        948.9422532524517,
+        364.5195796559951,
+        -12.67966911632493
+      ],
+      "rms_code": 553.595243237078,
+      "holdout_old_rms_code": 1402.7578904624347,
+      "holdout_new_rms_code": 537.6281742372
+    }
+  ],
+  "inferred_angle_kp": 0.40000000000000013,
+  "speed_output_error_ratio_median": 3011.4474043110185,
+  "speed_ratio_interpretation": "Equals Kp only for confirmed pure-P speed control; not Kp when I/D contribute",
+  "inferred_old_kv_ka": [
+    1059.783142571377,
+    170.36291070215395
+  ],
+  "target_jumps_over_2deg": 610,
+  "largest_short_interval_target_jump_deg": 26.048313,
+  "max_feedback_deg": 71.752632,
+  "unlimited_command_min_max": [
+    -23384.132812,
+    32435.855469
+  ],
+  "algebraic_only": {
+    "old_demand_over_10000": 0.062853075930786,
+    "candidate_ff_plus_recorded_old_pid_over_10000": 0.062853075930786
+  },
+  "inferred_old_kv_ka_interpretation": "Legacy two-term regression omits friction; do not treat as actual Kv/Ka. Correct four-term reconstruction is in autoaim_second_comparison.json."
+}

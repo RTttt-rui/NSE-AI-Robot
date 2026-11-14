@@ -1,0 +1,110 @@
+[
+  {
+    "run": "第一次",
+    "window_s": 2,
+    "pair": "position",
+    "windows": 136,
+    "phase_deg": -128.64916400045308,
+    "gain": 0.18352972407226567,
+    "coherence": 0.06292846906465764
+  },
+  {
+    "run": "第一次",
+    "window_s": 2,
+    "pair": "speed_loop",
+    "windows": 143,
+    "phase_deg": -65.86424470763386,
+    "gain": 0.015834273547131305,
+    "coherence": 0.5407522486890306
+  },
+  {
+    "run": "第一次",
+    "window_s": 3,
+    "pair": "position",
+    "windows": 91,
+    "phase_deg": -114.12950273578033,
+    "gain": 0.16345996758457426,
+    "coherence": 0.0637160745867129
+  },
+  {
+    "run": "第一次",
+    "window_s": 3,
+    "pair": "speed_loop",
+    "windows": 95,
+    "phase_deg": -67.75618034963588,
+    "gain": 0.014267634109974642,
+    "coherence": 0.47777685022697924
+  },
+  {
+    "run": "第一次",
+    "window_s": 4,
+    "pair": "position",
+    "windows": 68,
+    "phase_deg": -107.19487015470733,
+    "gain": 0.1994655343741082,
+    "coherence": 0.08727591710946436
+  },
+  {
+    "run": "第一次",
+    "window_s": 4,
+    "pair": "speed_loop",
+    "windows": 71,
+    "phase_deg": -67.56333695053874,
+    "gain": 0.017379496486504116,
+    "coherence": 0.5755323448315351
+  },
+  {
+    "run": "第二次",
+    "window_s": 2,
+    "pair": "position",
+    "windows": 124,
+    "phase_deg": -75.85084094810348,
+    "gain": 0.35261627385067296,
+    "coherence": 0.16647146787269895
+  },
+  {
+    "run": "第二次",
+    "window_s": 2,
+    "pair": "speed_loop",
+    "windows": 130,
+    "phase_deg": -48.33100290128521,
+    "gain": 0.3435641559065451,
+    "coherence": 0.7049308919481431
+  },
+  {
+    "run": "第二次",
+    "window_s": 3,
+    "pair": "position",
+    "windows": 84,
+    "phase_deg": -68.04119967875008,
+    "gain": 0.42147579022320936,
+    "coherence": 0.23486505943804564
+  },
+  {
+    "run": "第二次",
+    "window_s": 3,
+    "pair": "speed_loop",
+    "windows": 87,
+    "phase_deg": -48.976704831111235,
+    "gain": 0.34107108217050114,
+    "coherence": 0.6617046360917779
+  },
+  {
+    "run": "第二次",
+    "window_s": 4,
+    "pair": "position",
+    "windows": 62,
+    "phase_deg": -55.500668054473984,
+    "gain": 0.4399870266274708,
+    "coherence": 0.21631600718282143
+  },
+  {
+    "run": "第二次",
+    "window_s": 4,
+    "pair": "speed_loop",
+    "windows": 64,
+    "phase_deg": -49.17425761620884,
+    "gain": 0.3328272221938732,
+    "coherence": 0.6794524799680349
+  }
+]
