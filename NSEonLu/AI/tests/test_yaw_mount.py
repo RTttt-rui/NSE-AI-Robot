@@ -33,7 +33,7 @@ def yaw_config(source):
 
 gimbal = read("application/gimbal/gimbal.c")
 driver = read("modules/motor/DJImotor/dji_motor.c")
-definitions = read("application/robot_def.h")
+definitions = read("application/robot_def.h").split("/* 稳定性改造前完整实现")[0]
 baseline_gimbal = subprocess.run(
     ["git", "show", BASELINE + ":application/gimbal/gimbal.c"],
     cwd=ROOT, check=True, capture_output=True, encoding="utf-8",
@@ -127,13 +127,18 @@ tests = r'''
     /* 来源0cd590d：原测试比较两版原增益下的CAN字节完全相同。
      * 用户明确移植eabc876的速度Kp=60后，幅值允许变化；当前先独立核对
      * 新增益，再只对基线匹配该Kp，继续严格验证坐标/方向及其余控制路径。 */
-    near(current.controller_param_init_config.speed_PID.Kp,60.0f);
-    near(current.controller_param_init_config.speed_PID.Ki,0.0f);
+    /* 11f349a旧断言为Kp60/Ki0；第二轮按真实数据调为3000/6000。 */
+    near(current.controller_param_init_config.speed_PID.Kp,3000.0f);
+    near(current.controller_param_init_config.speed_PID.Ki,6000.0f);
     near(current.controller_param_init_config.speed_PID.Kd,0.0f);
     near(current.controller_param_init_config.angle_PID.Kd,0.0f);
     Motor_Init_Config_s matched_baseline = baseline;
     matched_baseline.controller_param_init_config.speed_PID.Kp =
         current.controller_param_init_config.speed_PID.Kp;
+    matched_baseline.controller_param_init_config.speed_PID.Ki =
+        current.controller_param_init_config.speed_PID.Ki;
+    matched_baseline.controller_param_init_config.angle_PID.Kp =
+        current.controller_param_init_config.angle_PID.Kp;
 
     // With equal gains, output/mapping preserve stationary home CAN bytes from bb44372.
     const uint16_t positions[] = {2200, 2576, 2600, 2624, 3000, 3904, 0, 8191};
@@ -195,6 +200,7 @@ tests = r'''
 
     // Actual acceleration contribution is added after speed PID, then limited to 5000.
     configure(&current,1000); motor.motor_type=GM6020;
+    motor.motor_controller.speed_PID.Kp=60;motor.motor_controller.speed_PID.Ki=0; // Isolate trace arithmetic.
     motor.motor_controller.pid_ref=imu.YawTotalAngle;
     motor.trace_context=(DJIMotorTraceContext){.angle_zero_deg=30,.target_acceleration=12,
         .vision_rx_tick_ms=5,.vision_valid=1};
@@ -206,10 +212,10 @@ tests = r'''
     near(motor.trace.signal[6],1000.75f); near(motor.trace.signal[7],240);
     near(motor.trace.signal[8],1240.75f); near(motor.trace.signal[9],1240);
     near(motor.trace.signal[10],5); assert(motor.trace.timestamp_us==test_us);
-    yaw_acceleration_feedforward=100000;DJIMotorControl();assert(command()==5000);
-    yaw_acceleration_feedforward=-100000;DJIMotorControl();assert(command()==-5000);
+    yaw_acceleration_feedforward=100000;DJIMotorControl();assert(command()==GIMBAL_YAW_TORQUE_LIMIT);
+    yaw_acceleration_feedforward=-100000;DJIMotorControl();assert(command()==-GIMBAL_YAW_TORQUE_LIMIT);
     motor.motor_settings.feedback_reverse_flag=FEEDBACK_DIRECTION_REVERSE;
-    DJIMotorControl();assert(command()==5000 && motor.trace.signal[9]==command());
+    DJIMotorControl();assert(command()==GIMBAL_YAW_TORQUE_LIMIT && motor.trace.signal[9]==command());
     motor.trace_context.vision_rx_tick_ms=UINT32_MAX-4;test_ms=3;
     DJIMotorControl();near(motor.trace.signal[10],8);
 
@@ -218,6 +224,20 @@ tests = r'''
     motor.motor_controller.current_feedforward_ptr=&feed;
     DJIMotorControl();assert(abs(command())<=GIMBAL_YAW_TORQUE_LIMIT);
     feed=NAN;DJIMotorControl();assert(command()==0);
+    // Integrator cannot wind further into total FF+PID clipping; opposite increments can unwind.
+    configure(&current,1000);motor.motor_type=GM6020;
+    motor.motor_controller.angle_PID.Kp=0;
+    motor.motor_controller.speed_PID.Kp=1;motor.motor_controller.speed_PID.Ki=100;
+    imu.Gyro[2]=0;yaw_speed_feedforward=1;yaw_acceleration_feedforward=20000;
+    DJIMotorControl();near(motor.motor_controller.speed_PID.Iout,0);assert(command()==10000);
+    motor.motor_controller.speed_PID.Iout=10;
+    yaw_speed_feedforward=-1;DJIMotorControl();DJIMotorControl(); // First trapezoidal reversal increment is zero.
+    assert(motor.motor_controller.speed_PID.Iout<10); // Unwind while FF still saturates positively.
+    motor.motor_settings.feedback_reverse_flag=FEEDBACK_DIRECTION_REVERSE;
+    motor.motor_controller.speed_PID.Iout=0;yaw_speed_feedforward=1;
+    DJIMotorControl();near(motor.motor_controller.speed_PID.Iout,0);assert(command()==-10000);
+    motor.motor_controller.speed_PID.Iout=50;test_dt=1;DJIMotorControl();
+    near(motor.motor_controller.speed_PID.Iout,0);test_dt=.001f; // Stop-gap dt guard must not resurrect old I.
     motor.motor_controller.speed_PID.Iout=123;DJIMotorStop(&motor);DJIMotorControl();
     assert(command()==0&&motor.motor_controller.speed_PID.Iout==0);
     PIDInstance pid;PID_Init_Config_s cfg={.Kp=1,.Ki=1,.Kd=1,.MaxOut=100};PIDInit(&pid,&cfg);
@@ -226,7 +246,7 @@ tests = r'''
     assert(isfinite(PIDCalculate(&pid,0,1)));
 
     // 来源0cd590d旧输出：preserves bb44372 home output from both sides/wrap。
-    printf("PASS: real PID/CAN validates Kp60, gain-matched home polarity through wrap, damping, IMU targets/FF and stop\n");
+    printf("PASS: real PID/CAN validates round-2 PI, matched polarity, trace, total-output anti-windup and 10000 limit\n");
     return 0;
 }
 '''

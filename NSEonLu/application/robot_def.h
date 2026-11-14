@@ -88,13 +88,20 @@
 #endif
 #define VISION_YAW_FF_MAX 180.0f   // 仅限速开关为1时生效，deg/s
 /* motor_666的1/2/3/5/8/10Hz联合辨识：Kv=1685.7035、Ka=146.5160。
- * 名义换算系数有单位，倍率无量纲；仅适用本次同轴/同负载首轮复测。 */
+ * 名义换算系数有单位，倍率无量纲；第一轮结果保留对照，第二轮有效系数见下方倍率。 */
 #define VISION_YAW_SPEED_FF_CODE_PER_RAD_S 1700.0f
 #define VISION_YAW_ACC_FF_CODE_PER_RAD_S2 150.0f
-#define VISION_YAW_VOLTAGE_FF_K 0.9915903f
+/* 来源11f349a：旧倍率0.9915903，有效Kv=1685.7；小幅正弦下吸收了摩擦影响。
+ * 第二轮真实跟踪数据联合摩擦拟合支持Kv约836~873，当前取850。 */
+#define VISION_YAW_VOLTAGE_FF_K 0.5f
 /* 本轮中间初值ACC_FF_K=1（code/(rad/s^2)）停用；当前为150×无量纲倍率，
  * 依据ai_md/云台前馈辨识_motor666_2026-11-14.md确定，不要按旧单位重复乘150。 */
-#define VISION_YAW_ACC_FF_K 0.9767734f
+/* 来源11f349a旧倍率0.9767734，有效Ka=146.5；连续20/40样本积分核对约170。 */
+#define VISION_YAW_ACC_FF_K 1.1333333f
+#define VISION_YAW_FRICTION_POS_CODE 330.0f // 正方向运动摩擦的首轮估计，不是精确静摩擦阈值
+#define VISION_YAW_FRICTION_NEG_CODE 270.0f // 反方向运动摩擦幅值，命令方向由目标速度决定
+#define VISION_YAW_FRICTION_TRANSITION_RAD_S 0.02f // tanh平滑过零，不是转速限幅
+#define VISION_YAW_FRICTION_FF_K 1.0f
 #define VISION_YAW_LEAD_TIME 0.0f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
 #define VISION_YAW_LEAD_MAX 20.0f  // 视觉 yaw 前瞻补偿限幅(度),防速度坏帧推远目标
 
@@ -105,9 +112,16 @@
 #define GIMBAL_OFFSET_ANGLE 0.0f        // pitch 水平零位偏置角 rad
 
 /* 历史宏名保留。当前GM6020发送0x1FF/0x2FF，按官方手册属于电压控制，
- * speed_PID.MaxOut限制的是CAN驱动命令，不是安培或牛米；本次不改协议或限幅数值。 */
+ * speed_PID.MaxOut限制的是CAN驱动命令，不是安培或牛米；正常Yaw限幅按下方配置。 */
 #define GIMBAL_PITCH_TORQUE_LIMIT 20000.0f // pitch 内环CAN驱动命令上限
-#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f   // yaw 内环CAN驱动命令上限
+/* 来源11f349a旧值：#define GIMBAL_YAW_TORQUE_LIMIT 5000.0f
+ * 用户明确提高正常运行上限；电压码范围不代表实际电流/温升已经验证。 */
+#define GIMBAL_YAW_TORQUE_LIMIT 10000.0f
+#define GIMBAL_YAW_HOME_DRIVE_LIMIT 5000.0f // 上电归中沿用上一轮保守输出，正常运行允许10000
+#define GIMBAL_YAW_POSITION_KP 0.4f
+#define GIMBAL_YAW_SPEED_KP 3000.0f
+#define GIMBAL_YAW_SPEED_KI 6000.0f
+#define GIMBAL_YAW_SPEED_INTEGRAL_LIMIT 1500.0f
 // 发射参数
 /* 来源acac6b4：原10槽/36度分度停用。用户确认当前拨盘每圈7发，
  * 当前单发角由槽数浮点计算，避免360/7整数截断及两处参数不一致。

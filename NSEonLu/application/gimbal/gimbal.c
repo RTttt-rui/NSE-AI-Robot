@@ -26,6 +26,7 @@ static DJIMotorInstance *yaw_motor, *pitch_motor;
 static GimbalYawHome yaw_home;
 static float yaw_angle_feed;
 static float yaw_normal_max_out;
+static PID_Init_Config_s yaw_normal_angle_config, yaw_normal_speed_config;
 static const GimbalYawHomeConfig yaw_home_config = {
     .center_ecd = GIMBAL_YAW_CENTER_ECD,
     .encoder_to_imu_dir = GIMBAL_YAW_ENCODER_TO_IMU_DIR,
@@ -35,11 +36,13 @@ static const GimbalYawHomeConfig yaw_home_config = {
 };
 
 static float yaw_speed_feedforward = 0.0f; // rad/s，视觉yaw_vel经方向/增益/限幅后注入
-static float yaw_acceleration_feedforward = 0.0f; // 速度PID后的驱动命令码，最终仍限±5000
+static float yaw_acceleration_feedforward = 0.0f; // 速度PID后的驱动命令码，正常最终限±10000
 static float yaw_velocity_voltage_feedforward = 0.0f;
-static float yaw_model_feedforward = 0.0f; // Kv*目标速度+Ka*目标加速度
+static float yaw_model_feedforward = 0.0f; // Kv*目标速度+Ka*目标加速度+平滑运动摩擦
+static float yaw_friction_feedforward = 0.0f;
 volatile float gimbal_yaw_acc_ff_k = VISION_YAW_ACC_FF_K; // 无量纲，乘150 code/(rad/s^2)
 volatile float gimbal_yaw_voltage_ff_k = VISION_YAW_VOLTAGE_FF_K; // 无量纲，乘1700 code/(rad/s)
+volatile float gimbal_yaw_friction_ff_k = VISION_YAW_FRICTION_FF_K;
 static float pitch_gravity_comp = 0.0f; // pitch 重力补偿前馈量,每周期由 GimbalPitchGravityComp 更新
 static float pitch_angle_feed = 0.0f;   // pitch 角度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
 static float pitch_speed_feed = 0.0f;   // pitch 角速度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
@@ -207,7 +210,9 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                .Kp = 5, // 输入deg、输出按现有内环rad/s解释；增益单位(rad/s)/deg
+                /* 来源11f349a原Kp=5；速度环由60提高至3000后重配位置增益。
+                 * 当前两环位置恢复强度0.4*3000=1200 code/deg，原为5*60=300。 */
+                .Kp = GIMBAL_YAW_POSITION_KP, // 单位(rad/s)/deg
                 .Ki = 0,
                 /* 来源ef61d93旧D对测量求导，会在运动时抵消速度前馈。
                  * 按用户“前馈走轨迹、PID修位置误差”意图，当前外环先用纯P。 */
@@ -230,13 +235,16 @@ void GimbalInit()
 #if 0 /* NSE_YAW_SPEED_KP_50_0CD590D */
                 .Kp = 50.0f,
 #else
-                .Kp = 60.0f,
+                /* 来源11f349a旧值.Kp=60；当前提高内环阻尼和残差修正。 */
+                .Kp = GIMBAL_YAW_SPEED_KP,
 #endif
-                .Ki = 0, // 200
+                /* 来源11f349a旧值.Ki=0；恢复有限积分消除末端摩擦静差。 */
+                .Ki = GIMBAL_YAW_SPEED_KI,
                 .Kd = 0,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement|PID_DerivativeFilter,
-                .IntegralLimit = 3000.0f,
-                .MaxOut = GIMBAL_YAW_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
+                /* 来源11f349a旧值3000；当前限制为1500并在最终饱和时抑制积分累积。 */
+                .IntegralLimit = GIMBAL_YAW_SPEED_INTEGRAL_LIMIT,
+                .MaxOut = GIMBAL_YAW_TORQUE_LIMIT, // 正常电压命令码10000；归中临时恢复5000
             },
             .other_angle_feedback_ptr = &gimba_IMU_data->YawTotalAngle,
             // 保留已调内环的 rad/s 尺度，不能直接换成 deg/s 后沿用原 PID 参数。
@@ -308,6 +316,8 @@ void GimbalInit()
     pitch_motor = DJIMotorInit(&pitch_config);
     NSECheckTask(pitch_motor);
     yaw_normal_max_out = yaw_motor->motor_controller.angle_PID.MaxOut;
+    yaw_normal_angle_config = yaw_config.controller_param_init_config.angle_PID;
+    yaw_normal_speed_config = yaw_config.controller_param_init_config.speed_PID;
     DJIMotorStop(yaw_motor);
     DJIMotorStop(pitch_motor);
 
@@ -348,7 +358,19 @@ static void GimbalResetYawPID(float max_out, uint8_t home_completed)
 {
     // MotorControlTask同时使用这些PID，临界区防止读取到一半重置的状态。
     taskENTER_CRITICAL();
-    yaw_motor->motor_controller.angle_PID.MaxOut = max_out;
+    /* 来源11f349a仅改MaxOut并清历史；新参数只用于正常运行，归中保留原5/60纯P及5000输出。
+     * 原语句：yaw_motor->motor_controller.angle_PID.MaxOut = max_out;
+     * 完成归中后从初始化快照恢复新参数，避免激进跟踪参数提高上电归中驱动力。 */
+    PID_Init_Config_s angle = yaw_normal_angle_config, speed = yaw_normal_speed_config;
+    angle.MaxOut = max_out;
+    if (yaw_home.state == YAW_HOME_SEEK)
+    {
+        angle.Kp = 5.0f; angle.Ki = angle.Kd = 0.0f;
+        speed.Kp = 60.0f; speed.Ki = speed.Kd = 0.0f;
+        speed.MaxOut = GIMBAL_YAW_HOME_DRIVE_LIMIT;
+    }
+    PIDInit(&yaw_motor->motor_controller.angle_PID, &angle);
+    PIDInit(&yaw_motor->motor_controller.speed_PID, &speed);
     GimbalResetPIDHistory(&yaw_motor->motor_controller.angle_PID, gimba_IMU_data->YawTotalAngle);
     GimbalResetPIDHistory(&yaw_motor->motor_controller.speed_PID, gimba_IMU_data->Gyro[2]);
     if (home_completed)
@@ -378,11 +400,19 @@ static void GimbalSetYawRelativeRef(float relative_deg)
     float acceleration_ff = gimbal_yaw_acc_ff_k * VISION_YAW_ACC_FF_CODE_PER_RAD_S2 * acceleration;
     if (!valid || !isfinite(velocity_ff)) velocity_ff = 0.0f;
     if (!valid || !isfinite(acceleration_ff)) acceleration_ff = 0.0f;
+    /* 摩擦项按目标速度平滑取方向；零目标速度不加恒定推力，静态残差由PI处理。
+     * 这是运动摩擦估计，不能声称已经测得静止起动门槛。 */
+    float friction_magnitude = speed_ff >= 0.0f ? VISION_YAW_FRICTION_POS_CODE : VISION_YAW_FRICTION_NEG_CODE;
+    float friction_ff = gimbal_yaw_friction_ff_k * friction_magnitude *
+        tanhf(speed_ff / VISION_YAW_FRICTION_TRANSITION_RAD_S);
+    if (!valid || !isfinite(friction_ff)) friction_ff = 0.0f;
     taskENTER_CRITICAL();
     yaw_speed_feedforward = speed_ff;
     yaw_velocity_voltage_feedforward = velocity_ff;
     yaw_acceleration_feedforward = acceleration_ff;
-    yaw_model_feedforward = velocity_ff + acceleration_ff;
+    yaw_friction_feedforward = friction_ff;
+    /* 来源11f349a原式velocity_ff+acceleration_ff；本轮增加平滑的非对称运动摩擦项。 */
+    yaw_model_feedforward = velocity_ff + acceleration_ff + friction_ff;
     yaw_motor->trace_context = (DJIMotorTraceContext){
         .angle_zero_deg = yaw_home.imu_zero_deg,
         .target_acceleration = acceleration,

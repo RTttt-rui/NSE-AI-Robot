@@ -296,6 +296,7 @@ void DJIMotorControl()
             *motor_controller->speed_feedforward_ptr : 0.0f;
         float output_ff = (motor_setting->feedforward_flag & CURRENT_FEEDFORWARD) ?
             *motor_controller->current_feedforward_ptr : 0.0f;
+        float speed_i_before = motor_controller->speed_PID.Iout;
         float angle_measure = (motor_setting->close_loop_type & ANGLE_LOOP) &&
             motor_setting->outer_loop_type == ANGLE_LOOP && motor_setting->angle_feedback_source == OTHER_FEED ?
             *motor_controller->other_angle_feedback_ptr : measure->total_angle;
@@ -356,6 +357,29 @@ void DJIMotorControl()
             ((motor_setting->close_loop_type&CURRENT_LOOP)?motor_controller->current_PID.MaxOut:motor_controller->speed_PID.MaxOut);
         if(!isfinite(limit)||limit<=0)limit=0;
         if(limit>30000.0f)limit=30000.0f;
+        /* 来源11f349a：原来仅在PID内部按自身输出限幅判断积分饱和，未计入输出前馈。
+         * GM电压模式的PI若继续沿最终饱和方向积分，撤销本周期这部分增量；
+         * 允许反向释放积分。带软件电流环或输出滤波的其他配置保持原处理。
+         * 原路径保留为下方不满足条件时直接执行的统一钳位。 */
+        PIDInstance *speed_pid = &motor_controller->speed_PID;
+        float output_dir = motor_setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE ? -1.0f : 1.0f;
+        float delta_i = speed_pid->Iout - speed_i_before;
+        if (motor->motor_type == GM6020 && !(motor_setting->close_loop_type & CURRENT_LOOP) &&
+            (motor_setting->close_loop_type & SPEED_LOOP) && !(speed_pid->Improve & PID_OutputFilter) &&
+            speed_pid->Ki > 0.0f && speed_pid->dt > 0.0f && speed_pid->dt <= 0.05f &&
+            isfinite(speed_pid->Err) && speed_pid->Err != 0.0f &&
+            isfinite(pid_ref) && fabsf(pid_ref) > limit &&
+            pid_ref * output_dir * delta_i > 0.0f)
+        {
+            float previous_output = speed_pid->Output;
+            speed_pid->Iout = speed_i_before;
+            speed_pid->ITerm = speed_pid->Last_ITerm = 0.0f;
+            speed_pid->Output = fmaxf(-speed_pid->MaxOut, fminf(speed_pid->MaxOut,
+                speed_pid->Pout + speed_pid->Iout + speed_pid->Dout));
+            speed_pid->Last_Output = speed_pid->Output;
+            pid_ref += output_dir * (speed_pid->Output - previous_output);
+            motor->trace.signal[7] = speed_pid->Output;
+        }
         motor->output_command_unlimited=isfinite(pid_ref)?pid_ref:0;
         pid_ref=isfinite(pid_ref)?fmaxf(-limit,fminf(limit,pid_ref)):0;
         motor->output_command=pid_ref;

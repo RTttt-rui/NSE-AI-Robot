@@ -150,6 +150,7 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
  * 速度目标的1倍直通与电压域的Kv换算是不同的注入位置。 */
 extern volatile float gimbal_yaw_acc_ff_k;
 extern volatile float gimbal_yaw_voltage_ff_k;
+extern volatile float gimbal_yaw_friction_ff_k;
 
 #if GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_OFF && \
     GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_PITCH && \

@@ -56,3 +56,25 @@ with tempfile.TemporaryDirectory(prefix="nse_ff_identification_") as directory:
         duration = float(block[-1]["timestamp_s"])-float(block[0]["timestamp_s"])
         assert 6.9 < duration*float(block[0]["frequency_hz"]) < 7.01
 print("PASS: known Kv/Ka and delay recovered; harmonic rejection, 7-cycle crop and original data preserved")
+
+# Second-round 11-channel integral checks use known motion and a real stop gap.
+closed_path = ROOT / "skills/gimbal-feedforward-tuning/scripts/analyze_closed_loop.py"
+closed_spec = importlib.util.spec_from_file_location("closed_loop", closed_path)
+closed = importlib.util.module_from_spec(closed_spec)
+closed_spec.loader.exec_module(closed)
+t = np.arange(0, 4, .001)
+x = np.zeros((len(t), 11))
+w = 2*np.pi*1.5
+velocity, acceleration = np.sin(w*t), w*np.cos(w*t)
+x[:, 3] = velocity
+x[:, 9] = 170*acceleration+850*velocity+300*np.sign(velocity)+35
+t[2000:] += 1
+spans = closed.segments(t, np.ones(len(t), dtype=bool))
+assert spans == [(0, 2000), (2000, 4000)]
+windows = closed.integral_windows(t, x, spans, 20)
+coefficients = closed.robust_fit(windows[:, 1:5], windows[:, 5])
+assert abs(coefficients[0]-170) < 10 and abs(coefficients[1]-850) < 60 and abs(coefficients[2]-300) < 30
+x[:, 0] = 1
+result = closed.metrics(x, np.ones(len(t), dtype=bool), .5)
+assert abs(result["miss_rms_mm"]-8.72753246) < 1e-6
+print("PASS: closed-loop Ka/Kv/friction fit, control-stop segmentation and 0.5m angular-error conversion")

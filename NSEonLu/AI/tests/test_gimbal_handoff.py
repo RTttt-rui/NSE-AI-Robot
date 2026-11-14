@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 gimbal = (ROOT / "application/gimbal/gimbal.c").read_text(encoding="utf-8")
 cmd = (ROOT / "application/cmd/robot_cmd.c").read_text(encoding="utf-8")
-definitions = (ROOT / "application/robot_def.h").read_text(encoding="utf-8")
+definitions = (ROOT / "application/robot_def.h").read_text(encoding="utf-8").split("/* 稳定性改造前完整实现")[0]
 
 
 def function(source, name):
@@ -33,7 +33,9 @@ enums = "\n".join(
 constants += "\n" + "\n".join(
     re.search(r"^#define " + name + r"\s+.*$", definitions, re.M).group(0)
     for name in ("VISION_YAW_SPEED_FF_CODE_PER_RAD_S", "VISION_YAW_ACC_FF_CODE_PER_RAD_S2",
-                 "VISION_YAW_VOLTAGE_FF_K", "VISION_YAW_ACC_FF_K")
+                 "VISION_YAW_VOLTAGE_FF_K", "VISION_YAW_ACC_FF_K",
+                 "VISION_YAW_FRICTION_POS_CODE", "VISION_YAW_FRICTION_NEG_CODE",
+                 "VISION_YAW_FRICTION_TRANSITION_RAD_S")
 )
 
 home_config = re.search(
@@ -79,6 +81,8 @@ typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_m
 #define taskEXIT_CRITICAL() ((void)0)
 volatile float gimbal_yaw_acc_ff_k=1;
 volatile float gimbal_yaw_voltage_ff_k=1;
+volatile float gimbal_yaw_friction_ff_k=1;
+static float yaw_friction_feedforward;
 static float yaw_velocity_voltage_feedforward,yaw_model_feedforward;
 static float yaw_acceleration_feedforward;
 typedef struct {
@@ -311,11 +315,15 @@ int main(void) {
     GimbalSetYawRelativeRef(4);
     near(yaw_speed_feedforward,12);near(yaw_acceleration_feedforward,100*VISION_YAW_ACC_FF_CODE_PER_RAD_S2);
     near(yaw_velocity_voltage_feedforward,12*VISION_YAW_SPEED_FF_CODE_PER_RAD_S);
-    near(yaw_model_feedforward,12*VISION_YAW_SPEED_FF_CODE_PER_RAD_S+100*VISION_YAW_ACC_FF_CODE_PER_RAD_S2);
+    near(yaw_model_feedforward,12*VISION_YAW_SPEED_FF_CODE_PER_RAD_S+100*VISION_YAW_ACC_FF_CODE_PER_RAD_S2+VISION_YAW_FRICTION_POS_CODE);
     gimbal_yaw_voltage_ff_k=VISION_YAW_VOLTAGE_FF_K;gimbal_yaw_acc_ff_k=VISION_YAW_ACC_FF_K;
     gimbal_cmd_recv.yaw_speed_feedforward=1;gimbal_cmd_recv.yaw_target_acceleration=20;
     GimbalSetYawRelativeRef(4);
-    assert(fabsf(yaw_model_feedforward-4616.0238f)<0.01f); // Code-domain float rounding, Kv+20*Ka.
+    assert(fabsf(yaw_model_feedforward-4580.0f)<0.01f); // Round 2: Kv+20*Ka+positive moving friction.
+    gimbal_cmd_recv.yaw_speed_feedforward=0;gimbal_cmd_recv.yaw_target_acceleration=0;
+    GimbalSetYawRelativeRef(4);near(yaw_friction_feedforward,0);near(yaw_model_feedforward,0);
+    gimbal_cmd_recv.yaw_speed_feedforward=-1;
+    GimbalSetYawRelativeRef(4);near(yaw_friction_feedforward,-270);
     assert(yaw_motor->trace_context.vision_valid && yaw_motor->trace_context.vision_rx_tick_ms==123);
     gimbal_yaw_acc_ff_k=NAN;GimbalSetYawRelativeRef(4);near(yaw_acceleration_feedforward,0);
     gimbal_yaw_acc_ff_k=1;gimbal_cmd_recv.vision_control_valid=0;
