@@ -2,11 +2,13 @@
 #define NSE_BOARD_PROTOCOL_H
 #include <stdint.h>
 #include <stddef.h>
+#include "rezero_control.h"
 
 /* 线上协议只有显式的小端整数；这里的自然对齐结构是应用快照，严禁直接 memcpy 上 CAN。
- * V1 下行60B、上行40B，外层保留 s/length/payload/CRC8/e，共64B/44B。
+ * V2 下行60B、上行40B，外层保留 s/length/payload/CRC8/e，共64B/44B。
  * ID表示方向：0x311下板→上板；0x312上板→下板。物理CAN2每帧最多8B。 */
-#define BP_VERSION 1u
+/* V1来源3c0948f：#define BP_VERSION 1u。V2明确将原键鼠保留区用于复位事务，两板须同时更新。 */
+#define BP_VERSION 2u
 #define BP_LOWER_SIZE 60u
 #define BP_UPPER_SIZE 40u
 #define BP_MAX_PAYLOAD 60u
@@ -45,13 +47,15 @@
 
 typedef struct
 {
+    uint32_t reset_id;
+    uint8_t reset_phase;
     uint8_t flags;
     uint16_t seq;
     uint32_t boot;
     uint16_t remote_seq, remote_age;
     int16_t channel[5]; /* 左横、左纵、右横、右纵、拨轮；对应原RC字段，不交换通道。 */
     uint8_t switch_left, switch_right;
-    /* 24..30为兼容草案保留字段，本版必须全0，不实现键鼠模式。 */
+    /* V2线帧24..27 reset_id，28 reset_phase，29..30保留0；以下旧键鼠字段仅留源码兼容，禁止发送。 */
     int16_t mouse_x, mouse_y;
     uint16_t keys;
     uint8_t buttons, mode, ref_valid, robot_id;
@@ -67,6 +71,8 @@ typedef struct
 
 typedef struct
 {
+    uint32_t reset_id;
+    uint8_t reset_phase;
     uint8_t status;
     uint16_t seq;
     uint32_t boot;

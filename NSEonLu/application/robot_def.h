@@ -203,6 +203,7 @@ typedef enum
     GIMBAL_FREE_MODE,      // 云台与底盘分离，归中完成后与其他模式共用IMU反馈和2600零位
     GIMBAL_GYRO_MODE,      // 云台陀螺仪反馈模式,反馈值为陀螺仪pitch,total_yaw_angle,底盘可以为小陀螺和跟随模式
     GIMBAL_VISION_MODE,    // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算
+    GIMBAL_REZERO_MODE = 4, // 仅人工复位事务使用；正常工作授权仍保持关闭
 } gimbal_mode_e;
 
 // 发射模式设置
@@ -269,6 +270,8 @@ typedef struct
     uint32_t vision_rx_tick_ms;
     uint8_t vision_control_valid;
     float chassis_rotate_wz;
+    uint32_t reset_id; // 下板协调的幂等复位事务号
+    uint8_t reset_phase; // NSERezeroPhase；本地使用，不在线上传输
 
     gimbal_mode_e gimbal_mode;
 } Gimbal_Ctrl_Cmd_s;
@@ -321,6 +324,8 @@ typedef struct
     float yaw_imu_zero; // 编码器2600归中时的原始IMU多圈yaw，供视觉四元数对齐
     uint8_t yaw_homed; // 归中完成且反馈在线时为1，CMD据此放行控制
     uint8_t yaw_home_state; // 0等待，1归中，2完成；已取消超时故障
+    uint32_t rezero_home_id; // 仅该复位事务实际回到编码器中心后发布
+    uint8_t rezero_fault; // 本次复位异常，CMD取消事务后可重新触发
 } Gimbal_Upload_Data_s;
 
 /* 来源8ce5853：旧空结构sizeof为0，ShootInit注册shoot_feed会被消息中心拒绝。

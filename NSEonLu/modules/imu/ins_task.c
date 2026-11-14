@@ -12,6 +12,7 @@
  ******************************************************************************
  */
 #include "ins_task.h"
+#include "rezero_control.h"
 #include "stability_control.h"
 #include "controller.h"
 #include "QuaternionEKF.h"
@@ -36,6 +37,11 @@ const float zb[3] = {0, 0, 1};
 static uint32_t INS_DWT_Count = 0;
 static float dt = 0, t = 0;
 static float RefTemp = 40; // 恒温设定温度
+static volatile uint32_t rezero_id;
+static volatile uint32_t rezero_failed_id;
+static volatile uint8_t rezero_state, rezero_commit;
+static NSEGyroWindow rezero_window;
+static float rezero_candidate[3];
 
 static void IMU_Param_Correction(IMU_Param_t *param, float gyro[3], float accel[3]);
 
@@ -111,6 +117,170 @@ attitude_t *INS_Init(void)
     return (attitude_t *)&INS.Gyro; // @todo: 这里偷懒了,不要这样做! 修改INT_t结构体可能会导致异常,待修复.
 }
 
+static uint32_t INSRezeroLock(void)
+{
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    return mask;
+}
+
+static void INSRezeroUnlock(uint32_t mask)
+{
+    __set_PRIMASK(mask);
+}
+
+void INSRezeroRequest(uint32_t reset_id)
+{
+    if (!reset_id)
+        return;
+    uint32_t mask = INSRezeroLock();
+    if (rezero_id != reset_id)
+    {
+        rezero_id = reset_id;
+        rezero_commit = 0;
+        memset(&rezero_window, 0, sizeof(rezero_window));
+        memset(rezero_candidate, 0, sizeof(rezero_candidate));
+        rezero_state = INS_REZERO_SAMPLING;
+    }
+    INSRezeroUnlock(mask);
+}
+
+void INSRezeroCommit(uint32_t reset_id)
+{
+    uint32_t mask = INSRezeroLock();
+    if (reset_id && rezero_id == reset_id && rezero_state == INS_REZERO_PREPARED)
+        rezero_commit = 1;
+    INSRezeroUnlock(mask);
+}
+
+INSRezeroState INSRezeroGetState(uint32_t reset_id)
+{
+    uint32_t mask = INSRezeroLock();
+    INSRezeroState state = reset_id && rezero_id == reset_id ?
+        (INSRezeroState)rezero_state : INS_REZERO_IDLE;
+    INSRezeroUnlock(mask);
+    return state;
+}
+
+int INSRezeroTakeFailure(uint32_t reset_id)
+{
+    uint32_t mask = INSRezeroLock();
+    int failed = reset_id && rezero_failed_id == reset_id;
+    if (failed)
+        rezero_failed_id = 0;
+    INSRezeroUnlock(mask);
+    return failed;
+}
+
+void INSRezeroCancel(uint32_t reset_id)
+{
+    uint32_t mask = INSRezeroLock();
+    if (!reset_id || rezero_id == reset_id)
+    {
+        rezero_id = 0;
+        rezero_commit = 0;
+        rezero_state = INS_REZERO_IDLE;
+        memset(&rezero_window, 0, sizeof(rezero_window));
+        memset(rezero_candidate, 0, sizeof(rezero_candidate));
+    }
+    if (!reset_id || rezero_failed_id == reset_id)
+        rezero_failed_id = 0;
+    INSRezeroUnlock(mask);
+}
+
+static void INSRezeroClearLocked(void)
+{
+    rezero_id = 0;
+    rezero_commit = 0;
+    rezero_state = INS_REZERO_IDLE;
+    memset(&rezero_window, 0, sizeof(rezero_window));
+    memset(rezero_candidate, 0, sizeof(rezero_candidate));
+}
+
+static void INSRezeroFailLocked(void)
+{
+    if (rezero_state != INS_REZERO_SAMPLING && rezero_state != INS_REZERO_PREPARED)
+        return;
+
+#if 0 /* 来源2026-11-14首版复位实现；失败状态会保持到CMD取消，现停用以支持失败后直接重试。 */
+    rezero_state = INS_REZERO_FAILED;
+    rezero_commit = 0;
+#endif
+    rezero_failed_id = rezero_id;
+    INSRezeroClearLocked();
+}
+
+static void INSRezeroFail(void)
+{
+    uint32_t mask = INSRezeroLock();
+    INSRezeroFailLocked();
+    INSRezeroUnlock(mask);
+}
+
+static void INSRezeroCollect(uint32_t now)
+{
+    uint32_t mask = INSRezeroLock();
+    if (rezero_state == INS_REZERO_SAMPLING)
+    {
+        int result = NSEGyroWindowPush(&rezero_window, now, BMI088.Gyro,
+                                       BMI088.GyroOffset, BMI088.Accel,
+                                       BMI088.Temperature, RefTemp);
+        if (result < 0)
+        {
+            INSRezeroFailLocked();
+        }
+        else if (result > 0)
+        {
+            memcpy(rezero_candidate, rezero_window.mean, sizeof(rezero_candidate));
+            rezero_state = INS_REZERO_PREPARED;
+        }
+    }
+    INSRezeroUnlock(mask);
+}
+
+static void INSRezeroApplyCommit(void)
+{
+    float q[4], previous_offset[3], raw_gyro[3];
+    uint32_t mask = INSRezeroLock();
+    if (rezero_state != INS_REZERO_PREPARED || !rezero_commit)
+    {
+        INSRezeroUnlock(mask);
+        return;
+    }
+    if (!NSEInitialQuaternion(BMI088.Accel, q))
+    {
+        INSRezeroFailLocked();
+        INSRezeroUnlock(mask);
+        return;
+    }
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        previous_offset[i] = BMI088.GyroOffset[i];
+        raw_gyro[i] = BMI088.Gyro[i] + previous_offset[i];
+    }
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        BMI088.GyroOffset[i] = rezero_candidate[i];
+        BMI088.Gyro[i] = raw_gyro[i] - rezero_candidate[i];
+    }
+    if (!IMU_QuaternionEKF_Reset(q))
+    {
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            BMI088.GyroOffset[i] = previous_offset[i];
+            BMI088.Gyro[i] = raw_gyro[i] - previous_offset[i];
+        }
+        INSRezeroFailLocked();
+        INSRezeroUnlock(mask);
+        return;
+    }
+    memset(INS.MotionAccel_b, 0, sizeof(INS.MotionAccel_b));
+    memset(INS.MotionAccel_n, 0, sizeof(INS.MotionAccel_n));
+    rezero_state = INS_REZERO_DONE;
+    rezero_commit = 0;
+    INSRezeroUnlock(mask);
+}
+
 /* 注意以1kHz的频率运行此任务 */
 void INS_Task(void)
 {
@@ -128,8 +298,12 @@ void INS_Task(void)
         for(unsigned i=0;i<3;i++)acc_norm2+=BMI088.Accel[i]*BMI088.Accel[i];
         if(!isfinite(dt)||dt<=0||dt>0.05f||!isfinite(acc_norm2)||acc_norm2<1e-6f||
            !isfinite(BMI088.Gyro[0])||!isfinite(BMI088.Gyro[1])||!isfinite(BMI088.Gyro[2])){
+            INSRezeroFail();
             ins_attitude_valid=0;return;
         }
+
+        INSRezeroCollect(HAL_GetTick());
+        INSRezeroApplyCommit();
 
 
         /* 同一顺序号保护 q 和 gyro；CMD 只能读到同一次 INS 更新的数据。 */

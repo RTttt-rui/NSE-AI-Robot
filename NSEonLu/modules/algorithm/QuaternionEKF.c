@@ -33,6 +33,14 @@ float IMU_QuaternionEKF_P[36] = {100000, 0.1, 0.1, 0.1, 0.1, 0.1,
 float IMU_QuaternionEKF_K[18];
 float IMU_QuaternionEKF_H[18];
 
+static const float IMU_QuaternionEKF_P_RESET[36] = {
+    100000, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f,
+    0.1f, 100000, 0.1f, 0.1f, 0.1f, 0.1f,
+    0.1f, 0.1f, 100000, 0.1f, 0.1f, 0.1f,
+    0.1f, 0.1f, 0.1f, 100000, 0.1f, 0.1f,
+    0.1f, 0.1f, 0.1f, 0.1f, 100, 0.1f,
+    0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 100};
+
 static float invSqrt(float x);
 static void IMU_QuaternionEKF_Observe(KalmanFilter_t *kf);
 static void IMU_QuaternionEKF_F_Linearization_P_Fading(KalmanFilter_t *kf);
@@ -86,6 +94,72 @@ void IMU_QuaternionEKF_Init(float* init_quaternion,float process_noise1, float p
 
     memcpy(QEKF_INS.IMU_QuaternionEKF.F_data, IMU_QuaternionEKF_F, sizeof(IMU_QuaternionEKF_F));
     memcpy(QEKF_INS.IMU_QuaternionEKF.P_data, IMU_QuaternionEKF_P, sizeof(IMU_QuaternionEKF_P));
+}
+
+/* Sources ec85fd7's allocating Init remains startup-only; runtime reset preserves all pointers. */
+int IMU_QuaternionEKF_Reset(const float init_quaternion[4])
+{
+    if (!init_quaternion || !QEKF_INS.Initialized)
+        return 0;
+
+    KalmanFilter_t *kf = &QEKF_INS.IMU_QuaternionEKF;
+    for (unsigned i = 0; i < 4; ++i)
+        if (!isfinite(init_quaternion[i])) return 0;
+    float norm2 = 0.0f;
+    for (unsigned i = 0; i < 4; ++i) norm2 += init_quaternion[i] * init_quaternion[i];
+    if (!isfinite(norm2) || norm2 < 0.5f || norm2 > 1.5f) return 0;
+
+    const size_t n = kf->xhatSize;
+    const size_t z = kf->zSize;
+    memset(kf->FilteredValue, 0, sizeof(float) * n);
+    memset(kf->MeasuredVector, 0, sizeof(float) * z);
+    if (kf->uSize && kf->ControlVector)
+        memset(kf->ControlVector, 0, sizeof(float) * kf->uSize);
+    memset(kf->MeasurementMap, 0, sizeof(uint8_t) * z);
+    memset(kf->MeasurementDegree, 0, sizeof(float) * z);
+    memset(kf->MatR_DiagonalElements, 0, sizeof(float) * z);
+    memset(kf->StateMinVariance, 0, sizeof(float) * n);
+    memset(kf->temp, 0, sizeof(uint8_t) * z);
+    memset(kf->xhat_data, 0, sizeof(float) * n);
+    memset(kf->xhatminus_data, 0, sizeof(float) * n);
+    memset(kf->z_data, 0, sizeof(float) * z);
+    memset(kf->Pminus_data, 0, sizeof(float) * n * n);
+    memset(kf->FT_data, 0, sizeof(float) * n * n);
+    memset(kf->H_data, 0, sizeof(float) * z * n);
+    memset(kf->HT_data, 0, sizeof(float) * n * z);
+    memset(kf->Q_data, 0, sizeof(float) * n * n);
+    memset(kf->R_data, 0, sizeof(float) * z * z);
+    memset(kf->K_data, 0, sizeof(float) * n * z);
+    memset(kf->S_data, 0, sizeof(float) * n * n);
+    memset(kf->temp_matrix_data, 0, sizeof(float) * n * n);
+    memset(kf->temp_matrix_data1, 0, sizeof(float) * n * n);
+    memset(kf->temp_vector_data, 0, sizeof(float) * n);
+    memset(kf->temp_vector_data1, 0, sizeof(float) * n);
+    memcpy(kf->P_data, IMU_QuaternionEKF_P_RESET, sizeof(IMU_QuaternionEKF_P_RESET));
+    memcpy(kf->F_data, IMU_QuaternionEKF_F, sizeof(IMU_QuaternionEKF_F));
+    memcpy(kf->Pminus_data, IMU_QuaternionEKF_P_RESET, sizeof(IMU_QuaternionEKF_P_RESET));
+    memcpy(kf->xhat_data, init_quaternion, sizeof(float) * 4u);
+    memcpy(kf->xhatminus_data, init_quaternion, sizeof(float) * 4u);
+    memcpy(kf->FilteredValue, init_quaternion, sizeof(float) * 4u);
+    kf->MeasurementValidNum = 0;
+    kf->UseAutoAdjustment = 0;
+
+    memset(QEKF_INS.GyroBias, 0, sizeof(QEKF_INS.GyroBias));
+    memset(QEKF_INS.Gyro, 0, sizeof(QEKF_INS.Gyro));
+    memset(QEKF_INS.Accel, 0, sizeof(QEKF_INS.Accel));
+    memset(QEKF_INS.OrientationCosine, 0, sizeof(QEKF_INS.OrientationCosine));
+    memset(QEKF_INS.ChiSquare_Data, 0, sizeof(QEKF_INS.ChiSquare_Data));
+    memcpy(QEKF_INS.q, init_quaternion, sizeof(QEKF_INS.q));
+    QEKF_INS.ConvergeFlag = QEKF_INS.StableFlag = 0;
+    QEKF_INS.ErrorCount = QEKF_INS.UpdateCount = 0;
+    QEKF_INS.YawRoundCount = 0;
+    QEKF_INS.YawAngleLast = QEKF_INS.YawTotalAngle = 0.0f;
+    QEKF_INS.Yaw = 0.0f;
+    QEKF_INS.Pitch = QEKF_INS.Roll = 0.0f;
+    QEKF_INS.dt = 0.0f;
+    QEKF_INS.gyro_norm = QEKF_INS.accl_norm = 0.0f;
+    QEKF_INS.AdaptiveGainScale = 0.0f;
+    return 1;
 }
 
 /**

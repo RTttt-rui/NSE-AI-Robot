@@ -13,6 +13,7 @@
 #include "board_link.h"
 #include "nse_board_config.h"
 #include "stability_control.h"
+#include "ins_task.h"
 NSEHealthSnapshot nse_health;
 #include <string.h>
 #include <math.h>
@@ -29,6 +30,7 @@ RC_ctrl_t *rc_data = rc_snapshot;
 static Navigation_Ctrl_s *navigation_data;
 static BPLowerArm arm; /* 仅上板握手，phase不再决定下板运动。 */
 static BPLocalArm local_arm; /* 本地遥控/CAN1/停止恢复授权。 */
+static NSERezeroLower rezero;
 void RobotCMDInit(void)
 {
     NSECheckTask(RemoteControlInit(&huart3));
@@ -252,6 +254,30 @@ void RobotCMDTask(void)
 
     SubGetMessage(chassis_feed_sub, &chassis_fetch_data);
     SubGetMessage(gimbal_feed_sub, &gimbal_fetch_data);
+    NSERezeroAxes rezero_axes = {
+        .valid = (uint8_t)(lower_bus_ok && INS_IsValid() && gimbal_fetch_data.yaw_feedback_online),
+        .home = (uint8_t)(rezero.id && gimbal_fetch_data.rezero_home_id == rezero.id),
+        .still = (uint8_t)(isfinite(gimbal_fetch_data.yaw_speed_rad_s) &&
+                           fabsf(gimbal_fetch_data.yaw_speed_rad_s) < RZ_AXIS_SPEED_RAD_S &&
+                           isfinite(gimbal_fetch_data.gimbal_imu_data.Gyro[2]) &&
+                           fabsf(gimbal_fetch_data.gimbal_imu_data.Gyro[2]) < RZ_AXIS_SPEED_RAD_S),
+        .fault = (uint8_t)(gimbal_fetch_data.rezero_fault || !lower_bus_ok || !INS_IsValid() ||
+                           !gimbal_fetch_data.yaw_feedback_online),
+    };
+    uint32_t previous_rezero_id = rezero.id;
+    uint8_t ins_rezero_failed = previous_rezero_id && INSRezeroTakeFailure(previous_rezero_id);
+    INSRezeroState ins_rezero = previous_rezero_id ? INSRezeroGetState(previous_rezero_id) : INS_REZERO_IDLE;
+    NSERezeroLowerStep(&rezero, now, rc_ok,
+                       rc_ok && out.switch_left == RC_SW_UP,
+                       BPRemoteNeutral(&out), link, peer.boot,
+                       peer.reset_id, peer.reset_phase, rezero_axes,
+                       ins_rezero_failed ? RZ_INS_FAILED : (uint8_t)ins_rezero);
+    if (rezero.id && rezero.phase >= RZ_SAMPLE && rezero.phase <= RZ_RELEASE)
+        INSRezeroRequest(rezero.id);
+    if (rezero.id && rezero.phase == RZ_RELEASE)
+        INSRezeroCommit(rezero.id);
+    if (previous_rezero_id && rezero.id != previous_rezero_id)
+        INSRezeroCancel(previous_rezero_id);
     CalcOffsetAngle();
     gimbal_cmd_send.chassis_follow_active = 0;
     chassis_cmd_send.follow_wz_feedforward = 0;
@@ -303,6 +329,19 @@ void RobotCMDTask(void)
     }
     else if (!gimbal_fetch_data.yaw_follow_ready)
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
+
+    if (NSERezeroActive(rezero.phase))
+    {
+        gimbal_cmd_send.gimbal_mode = GIMBAL_REZERO_MODE;
+        gimbal_cmd_send.reset_id = rezero.id;
+        gimbal_cmd_send.reset_phase = rezero.phase;
+        gimbal_cmd_send.yaw_speed_cmd = 0.0f;
+    }
+    else
+    {
+        gimbal_cmd_send.reset_id = 0;
+        gimbal_cmd_send.reset_phase = RZ_IDLE;
+    }
 
     PubPushMessage(chassis_cmd_pub, &chassis_cmd_send);
     PubPushMessage(gimbal_cmd_pub, &gimbal_cmd_send);
@@ -1064,6 +1103,8 @@ void RobotCMDTask(void)
     if (arm.phase)
         out.flags |= BP_ENABLE;
     out.arm_epoch = arm.epoch;
+    out.reset_id = rezero.id;
+    out.reset_phase = rezero.phase;
 
     SubGetMessage(chassis_feed_sub, &chassis_fetch_data);
     SubGetMessage(gimbal_feed_sub, &gimbal_fetch_data);

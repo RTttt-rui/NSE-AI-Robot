@@ -25,6 +25,15 @@
 
 #define INS_TASK_PERIOD 1
 
+typedef enum
+{
+    INS_REZERO_IDLE = 0,
+    INS_REZERO_SAMPLING,
+    INS_REZERO_PREPARED,
+    INS_REZERO_DONE,
+    INS_REZERO_FAILED, /* 历史兼容值；当前失败由INSRezeroTakeFailure按事务号单次读取。 */
+} INSRezeroState;
+
 typedef struct
 {
     float Gyro[3];  // 角速度
@@ -91,6 +100,12 @@ attitude_t *INS_Init(void);
  */
 void INS_Task(void);
 int INS_IsValid(void);
+void INSRezeroRequest(uint32_t reset_id);
+void INSRezeroCommit(uint32_t reset_id);
+INSRezeroState INSRezeroGetState(uint32_t reset_id);
+/* Calibration errors are one-shot events. Reading one clears the event and never latches INS state. */
+int INSRezeroTakeFailure(uint32_t reset_id);
+void INSRezeroCancel(uint32_t reset_id);
 
 /**
  * @brief 四元数更新函数,即实现dq/dt=0.5Ωq

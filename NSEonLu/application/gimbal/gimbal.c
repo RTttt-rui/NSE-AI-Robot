@@ -1,6 +1,7 @@
 #include "runtime_support.h"
 #include "gimbal.h"
 #include "stability_control.h"
+#include "rezero_control.h"
 extern NSEHealthSnapshot nse_health;
 NSEPositionTrajectory pitch_trajectory;
 NSEHomeTiming yaw_home_timing;
@@ -27,6 +28,10 @@ static GimbalYawHome yaw_home;
 static float yaw_angle_feed;
 static float yaw_normal_max_out;
 static PID_Init_Config_s yaw_normal_angle_config, yaw_normal_speed_config;
+static uint32_t rezero_seen_id, rezero_home_id;
+static float rezero_yaw_hold_ref, rezero_yaw_hold_raw, rezero_pitch_hold_ref;
+static GimbalYawHome rezero_prior_yaw_home;
+static uint8_t rezero_small_home_started, rezero_yaw_hold_raw_mode, rezero_ins_rebased;
 static const GimbalYawHomeConfig yaw_home_config = {
     .center_ecd = GIMBAL_YAW_CENTER_ECD,
     .encoder_to_imu_dir = GIMBAL_YAW_ENCODER_TO_IMU_DIR,
@@ -461,7 +466,9 @@ static uint8_t GimbalUpdateYawHome(void)
         isfinite(gimba_IMU_data->YawTotalAngle) && isfinite(gimba_IMU_data->Gyro[2]);
     uint8_t active = gimbal_cmd_recv.gimbal_mode == GIMBAL_GYRO_MODE ||
         gimbal_cmd_recv.gimbal_mode == GIMBAL_FREE_MODE ||
-        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE;
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE ||
+        (gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
+         gimbal_cmd_recv.reset_phase >= RZ_SMALL);
     GimbalYawHomeState previous = yaw_home.state;
     GimbalYawHomeUpdate(&yaw_home, &yaw_home_config, HAL_GetTick(), active, valid,
                         yaw_motor->measure.ecd, gimba_IMU_data->YawTotalAngle,
@@ -490,7 +497,16 @@ static uint8_t GimbalUpdateYawHome(void)
         return 0u; // 同周期交还正常IMU闭环，不再覆盖遥控目标。
 
     yaw_speed_feedforward = 0.0f;
-    DJIMotorStop(pitch_motor);
+    if (gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
+        gimbal_cmd_recv.reset_phase >= RZ_SMALL)
+    {
+        DJIMotorEnable(pitch_motor);
+        DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
+        DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
+        GimbalSetPitchReference(rezero_pitch_hold_ref);
+    }
+    else
+        DJIMotorStop(pitch_motor);
     if (active && valid && yaw_home.state == YAW_HOME_SEEK)
     {
         DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
@@ -521,7 +537,74 @@ void GimbalTask()
     pitch_angle_feed = gimba_IMU_data->Roll * GYRO2GIMBAL_DIR_PITCH;
     pitch_speed_feed = gimba_IMU_data->Gyro[1] * GYRO2GIMBAL_DIR_PITCH;
 
-    uint8_t home_controls_motors = GimbalUpdateYawHome();
+    uint8_t rezero_mode = gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
+        gimbal_cmd_recv.reset_id != 0U;
+    if (rezero_mode)
+    {
+        if (gimbal_cmd_recv.reset_id != rezero_seen_id)
+        {
+            rezero_seen_id = gimbal_cmd_recv.reset_id;
+            rezero_home_id = 0U;
+            rezero_prior_yaw_home = yaw_home;
+            rezero_small_home_started = 0U;
+            rezero_yaw_hold_raw_mode = yaw_home.state != YAW_HOME_READY;
+            rezero_yaw_hold_raw = gimba_IMU_data->YawTotalAngle;
+            rezero_yaw_hold_ref = rezero_yaw_hold_raw_mode ? rezero_yaw_hold_raw :
+                rezero_yaw_hold_raw - yaw_home.imu_zero_deg;
+            rezero_pitch_hold_ref = pitch_angle_feed;
+            rezero_ins_rebased = 0U;
+            pitch_trajectory = (NSEPositionTrajectory){
+                .position = pitch_angle_feed,
+                .velocity = 0.0f,
+                .last_ms = HAL_GetTick(),
+                .active = 1U,
+            };
+        }
+        if (gimbal_cmd_recv.reset_phase >= RZ_SMALL && !rezero_small_home_started)
+        {
+            rezero_small_home_started = 1U;
+            yaw_home.state = YAW_HOME_WAIT;
+            yaw_home.waiting = yaw_home.settling = 0U;
+        }
+        if (rezero_small_home_started &&
+            INSRezeroGetState(gimbal_cmd_recv.reset_id) == INS_REZERO_DONE && !rezero_ins_rebased)
+        {
+            yaw_home.imu_zero_deg = gimba_IMU_data->YawTotalAngle;
+            yaw_home.feedback_deg = 0.0f;
+            yaw_angle_feed = 0.0f;
+            rezero_ins_rebased = 1U;
+            GimbalResetYawPID(yaw_normal_max_out, 1U);
+        }
+    }
+    else
+    {
+        if (rezero_seen_id && !rezero_home_id)
+        {
+            /* 复位未完成就取消时恢复原IMU零位和Yaw归中状态。 */
+            yaw_home = rezero_prior_yaw_home;
+        }
+        rezero_seen_id = rezero_home_id = 0U;
+        rezero_small_home_started = rezero_yaw_hold_raw_mode = rezero_ins_rebased = 0U;
+    }
+
+    uint8_t home_controls_motors;
+    if (rezero_mode && gimbal_cmd_recv.reset_phase < RZ_SMALL)
+    {
+        uint8_t valid = GimbalFeedbackOnline() && isfinite(gimba_IMU_data->YawTotalAngle);
+        if (yaw_home.state == YAW_HOME_READY)
+            yaw_angle_feed = gimba_IMU_data->YawTotalAngle - yaw_home.imu_zero_deg;
+        else
+            yaw_angle_feed = gimba_IMU_data->YawTotalAngle;
+        gimbal_feedback_data.yaw_homed = yaw_home.state == YAW_HOME_READY && valid;
+        gimbal_feedback_data.yaw_home_state = (uint8_t)yaw_home.state;
+        gimbal_feedback_data.yaw_imu_zero = yaw_home.imu_zero_deg;
+        home_controls_motors = 0U;
+    }
+    else
+        home_controls_motors = GimbalUpdateYawHome();
+
+    if (rezero_mode && rezero_small_home_started && yaw_home.state == YAW_HOME_READY)
+        rezero_home_id = gimbal_cmd_recv.reset_id;
     if(home_controls_motors||gimbal_cmd_recv.gimbal_mode==GIMBAL_ZERO_FORCE){
         (void)NSEPositionStep(&pitch_trajectory,0,pitch_angle_feed,HAL_GetTick(),0,60,180);
         nse_health.pitch_applied=pitch_angle_feed;
@@ -573,6 +656,30 @@ void GimbalTask()
             GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
             GimbalSetPitchReference(gimbal_cmd_recv.pitch); // pitch 重力补偿由电流前馈通道注入
             break;
+        case GIMBAL_REZERO_MODE:
+            if (!GimbalFeedbackOnline())
+            {
+                DJIMotorStop(yaw_motor);
+                DJIMotorStop(pitch_motor);
+                break;
+            }
+            DJIMotorEnable(yaw_motor);
+            DJIMotorEnable(pitch_motor);
+            DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+            DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+            DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
+            DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
+            if (gimbal_cmd_recv.reset_phase < RZ_SMALL)
+            {
+                if (rezero_yaw_hold_raw_mode)
+                    DJIMotorSetRef(yaw_motor, rezero_yaw_hold_ref);
+                else
+                    GimbalSetYawRelativeRef(rezero_yaw_hold_ref);
+            }
+            else if (yaw_home.state == YAW_HOME_READY)
+                GimbalSetYawRelativeRef(0.0f);
+            GimbalSetPitchReference(rezero_pitch_hold_ref);
+            break;
         default:
             break;
         }
@@ -586,6 +693,8 @@ void GimbalTask()
     gimbal_feedback_data.yaw_motor_single_round_angle = yaw_motor->measure.angle_single_round;
     gimbal_feedback_data.yaw_vel = yaw_motor->measure.speed_aps;
     gimbal_feedback_data.pitch_vel = pitch_motor->measure.speed_aps;
+    gimbal_feedback_data.rezero_home_id = rezero_home_id;
+    gimbal_feedback_data.rezero_fault = 0U;
 
 #if GIMBAL_CONTROL_DEBUG_LOG
     GimbalDebugLogControl();

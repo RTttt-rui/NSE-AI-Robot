@@ -76,7 +76,7 @@ typedef struct {
 /* 来源ef61d93旧Cmd只有角度/速度/模式；新增本板同帧诊断字段。 */
 typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_mode;
     float yaw_target_acceleration,pitch_target_acceleration;
-    uint32_t vision_rx_tick_ms; uint8_t vision_control_valid; } Cmd;
+    uint32_t vision_rx_tick_ms, reset_id; uint8_t vision_control_valid, reset_phase; } Cmd;
 #define taskENTER_CRITICAL() ((void)0)
 #define taskEXIT_CRITICAL() ((void)0)
 volatile float gimbal_yaw_acc_ff_k=1;
@@ -89,6 +89,8 @@ typedef struct {
     Attitude gimbal_imu_data;
     float yaw_motor_single_round_angle, yaw_vel, pitch_vel, yaw_imu_zero;
     unsigned int yaw_homed, yaw_home_state;
+    uint32_t rezero_home_id;
+    uint8_t rezero_fault;
 } Feedback;
 static Feedback gimbal_feedback_data, gimbal_fetch_data;
 static struct { struct { int switch_left, switch_right, rocker_l_, rocker_l1, rocker_r_, rocker_r1, dial; } rc; struct { int x,y; } mouse; } remote_copy[2], *rc_data=remote_copy;
@@ -97,6 +99,10 @@ static struct { friction_mode_e friction_mode; loader_mode_e load_mode; shoot_mo
 static Attitude imu, *gimba_IMU_data=&imu;
 static DJIMotorInstance yaw_storage, pitch_storage, *yaw_motor=&yaw_storage, *pitch_motor=&pitch_storage;
 static GimbalYawHome yaw_home;
+static GimbalYawHome rezero_prior_yaw_home;
+static uint32_t rezero_seen_id,rezero_home_id;
+static float rezero_yaw_hold_ref,rezero_yaw_hold_raw,rezero_pitch_hold_ref;
+static uint8_t rezero_small_home_started,rezero_yaw_hold_raw_mode,rezero_ins_rebased;
 static Cmd gimbal_cmd_recv, gimbal_cmd_send;
 static NSEPositionTrajectory pitch_trajectory;
 static NSEHomeTiming yaw_home_timing;
@@ -136,6 +142,7 @@ static void near(float a, float b) { assert(fabsf(a-b)<0.0002f); }
 '''
 stubs += r"""
 static BPUpperArm arm={.lower_boot=1,.safe_seen=1};
+static NSERezeroUpper rezero;
 static BPThermal heat_budget;
 static uint16_t remote_seq,seen_event,action_id;
 static uint32_t remote_boot,last_burst_ms;
@@ -157,6 +164,13 @@ static int BoardLinkLower(BPLower *in,uint32_t *age) {
 }
 static void BoardLinkSendUpper(BPUpper *s) { (void)s; }
 uint8_t GimbalFeedbackOnline(void) { return (uint8_t)online; }
+typedef enum { INS_REZERO_IDLE=0, INS_REZERO_SAMPLING, INS_REZERO_PREPARED, INS_REZERO_DONE, INS_REZERO_FAILED } INSRezeroState;
+static int INS_IsValid(void) { return online; }
+static int INSRezeroTakeFailure(uint32_t id) { (void)id; return 0; }
+static INSRezeroState INSRezeroGetState(uint32_t id) { (void)id; return INS_REZERO_IDLE; }
+static void INSRezeroRequest(uint32_t id) { (void)id; }
+static void INSRezeroCommit(uint32_t id) { (void)id; }
+static void INSRezeroCancel(uint32_t id) { (void)id; }
 static int test_shooter_online=1;
 static int ShootFeedbackOnline(void) { return test_shooter_online; }
 static uint16_t ShootFault(void) { return 0; }
@@ -334,6 +348,16 @@ int main(void) {
     gimbal_cmd_recv.vision_control_valid=1;gimbal_cmd_recv.gimbal_mode=GIMBAL_FREE_MODE;
     GimbalSetYawRelativeRef(4);near(yaw_speed_feedforward,0);near(yaw_acceleration_feedforward,0);
     near(yaw_model_feedforward,0);
+    // A cancelled mechanical reset restores the pre-reset home state and IMU reference.
+    yaw_home=(GimbalYawHome){.state=YAW_HOME_READY,.imu_zero_deg=17.0f,.feedback_deg=3.0f};
+    rezero_prior_yaw_home=yaw_home;
+    rezero_seen_id=9;rezero_home_id=0;
+    yaw_home.state=YAW_HOME_WAIT;yaw_home.imu_zero_deg=99.0f;
+    gimbal_cmd_send.gimbal_mode=GIMBAL_FREE_MODE;
+    now+=5;GimbalTask();
+    assert(yaw_home.state==YAW_HOME_READY);
+    near(yaw_home.imu_zero_deg,17.0f);
+    assert(rezero_seen_id==0 && rezero_home_id==0);
     puts("PASS: full RobotCMDTask preserves manual yaw through homing, remote mode recovery, no timeout, immediate home handoff, three modes, frozen IMU reference, stop/recovery, CAN source-age gate, referee/fallback policy and same-frame feedforwards");
     return 0;
 }

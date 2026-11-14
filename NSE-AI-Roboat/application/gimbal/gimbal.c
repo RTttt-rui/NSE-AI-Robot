@@ -1,5 +1,6 @@
 #include "runtime_support.h"
 #include "stability_control.h"
+#include "rezero_control.h"
 NSEHomeTiming yaw_home_timing;
 /* 世界角速度(rad/s)、相对速度(rad/s)、世界角误差(deg)及最终限幅观察量。 */
 float yaw_world_speed_rad_s,yaw_relative_speed_rad_s,yaw_world_error_deg;
@@ -78,6 +79,11 @@ static uint32_t yaw_home_start_time_ms;
 static uint16_t yaw_home_last_ecd;
 static int32_t yaw_home_travel_counts;
 static uint8_t yaw_last_encoder_follow_mode;
+static uint32_t rezero_seen_id, rezero_home_id;
+static float rezero_encoder_hold_ref;
+static YawHomeState_e rezero_prior_home_state;
+static float rezero_prior_home_target_angle;
+static uint8_t rezero_home_started, rezero_fault;
 
 /*
  * 普通GYRO模式直接使用IMU YawTotalAngle，不建立“上电IMU=0°”的软件零位；
@@ -164,6 +170,9 @@ static void GimbalResetFeedbackGate(uint32_t now_ms)
     yaw_feedback_stable_since_ms = now_ms;
     yaw_home_travel_counts = 0;
     yaw_home_travel_debug = 0;
+    rezero_seen_id = rezero_home_id = 0;
+    rezero_encoder_hold_ref = 0.0f;
+    rezero_home_started = rezero_fault = 0U;
     if (yaw_home_state != YAW_HOME_FAULT)
         yaw_home_state = YAW_HOME_PENDING;
     yaw_home_state_debug = (uint8_t)yaw_home_state;
@@ -456,6 +465,41 @@ void GimbalTask()
 
     }
 
+    uint8_t rezero_mode = gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
+        gimbal_cmd_recv.reset_id != 0U;
+    if (rezero_mode)
+    {
+        if (gimbal_cmd_recv.reset_id != rezero_seen_id)
+        {
+            rezero_seen_id = gimbal_cmd_recv.reset_id;
+            rezero_home_id = 0U;
+            rezero_fault = 0U;
+            rezero_home_started = 0U;
+            rezero_prior_home_state = yaw_home_state;
+            rezero_prior_home_target_angle = yaw_home_target_angle;
+            rezero_encoder_hold_ref = yaw_motor->measure.total_angle;
+            yaw_home_state = YAW_HOME_PENDING;
+        }
+        if (gimbal_cmd_recv.reset_phase >= RZ_LARGE && !rezero_home_started)
+        {
+            rezero_home_started = 1U;
+            yaw_home_state = YAW_HOME_PENDING;
+            yaw_home_travel_counts = 0;
+            yaw_home_travel_debug = 0;
+        }
+    }
+    else
+    {
+        if (rezero_seen_id && !rezero_home_id)
+        {
+            /* 复位未回中就取消时恢复进入事务前的归中状态，避免落入启动归中失败路径。 */
+            yaw_home_state = rezero_prior_home_state;
+            yaw_home_target_angle = rezero_prior_home_target_angle;
+        }
+        rezero_seen_id = rezero_home_id = 0U;
+        rezero_home_started = rezero_fault = 0U;
+    }
+
     uint8_t yaw_control_ready = yaw_online && yaw_feedback_stable && INS_IsValid();
     if (!yaw_control_ready)
     {
@@ -480,7 +524,9 @@ void GimbalTask()
         yaw_home_travel_debug = 0;
     }
 
-    if (yaw_control_ready && gimbal_cmd_recv.gimbal_mode != GIMBAL_ZERO_FORCE)
+    uint8_t rezero_hold_only = rezero_mode && gimbal_cmd_recv.reset_phase < RZ_LARGE;
+    if (yaw_control_ready && gimbal_cmd_recv.gimbal_mode != GIMBAL_ZERO_FORCE &&
+        !rezero_hold_only && !rezero_fault)
     {
         if (!YAW_STARTUP_HOME_ENABLE && yaw_home_state == YAW_HOME_PENDING)
             yaw_home_state = YAW_HOME_DONE;
@@ -506,14 +552,22 @@ void GimbalTask()
             {
                 yaw_home_state = YAW_HOME_DONE;
                 yaw_encoder_hold_ref = yaw_home_target_angle;
+                if (rezero_mode && rezero_home_started)
+                    rezero_home_id = gimbal_cmd_recv.reset_id;
                 LKMotorStop(yaw_motor);
                 yaw_was_online = 0U;
             }
             else if (now_ms - yaw_home_start_time_ms > YAW_STARTUP_HOME_TIMEOUT_MS ||
                      yaw_home_travel_counts > YAW_STARTUP_HOME_MAX_TRAVEL_COUNTS)
             {
-                /* 方向错误、机械卡死或反馈异常时锁止到下次重新上电。 */
-                yaw_home_state = YAW_HOME_FAULT;
+                /* 普通上电归中保留原故障状态；人工复位只报告并取消本次事务。 */
+                if (rezero_mode)
+                {
+                    rezero_fault = 1U;
+                    yaw_home_state = YAW_HOME_PENDING;
+                }
+                else
+                    yaw_home_state = YAW_HOME_FAULT;
                 LKMotorStop(yaw_motor);
             }
             else
@@ -541,6 +595,23 @@ void GimbalTask()
         yaw_remote_speed_ref = 0.0f;
         yaw_remote_speed_active = 0U;
         yaw_was_online = 0U;
+        break;
+
+    case GIMBAL_REZERO_MODE:
+        yaw_mode_return_active = 0U;
+        yaw_remote_input = 0.0f;
+        yaw_remote_speed_ref = 0.0f;
+        yaw_remote_speed_active = 0U;
+        if (!yaw_control_ready || rezero_fault)
+            LKMotorStop(yaw_motor);
+        else if (rezero_hold_only)
+            GimbalSetEncoderAngleReference(rezero_encoder_hold_ref,
+                                           YAW_ENCODER_HOLD_MAX_SPEED_RAD_S);
+        else if (yaw_home_state == YAW_HOME_DONE)
+            GimbalSetEncoderAngleReference(yaw_home_target_angle,
+                                           YAW_ENCODER_HOLD_MAX_SPEED_RAD_S);
+        else if (yaw_home_state != YAW_HOME_ACTIVE)
+            LKMotorStop(yaw_motor);
         break;
 
     case GIMBAL_GYRO_MODE:
@@ -752,6 +823,10 @@ void GimbalTask()
     gimbal_feedback_data.yaw_encoder_error_count = yaw_encoder_error_count;
     gimbal_feedback_data.yaw_encoder_ecd = yaw_encoder_ecd;
     gimbal_feedback_data.yaw_follow_ready = yaw_follow_ready;
+    gimbal_feedback_data.yaw_speed_rad_s = yaw_motor->measure.speed_rads;
+    gimbal_feedback_data.yaw_feedback_online = yaw_online;
+    gimbal_feedback_data.rezero_home_id = rezero_home_id;
+    gimbal_feedback_data.rezero_fault = rezero_fault;
 
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);

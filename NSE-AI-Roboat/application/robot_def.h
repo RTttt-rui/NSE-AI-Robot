@@ -206,6 +206,7 @@ typedef enum
     GIMBAL_ZERO_FORCE = 0,  // 云台零力/急停
     GIMBAL_FREE_MODE,  // 随动档按电机编码器闭环，机械对齐目标为YAW_CHASSIS_ALIGN_ECD
     GIMBAL_GYRO_MODE,  // 云台按 IMU 姿态闭环，常用于正常射击/导航
+    GIMBAL_REZERO_MODE = 4, // 仅人工复位事务可申请的大小Yaw机械回中与保持
 } gimbal_mode_e;
 
 typedef enum
@@ -259,6 +260,8 @@ typedef struct
     float pitch;  // pitch 目标角或增量，具体含义由云台模式决定
     float chassis_rotate_wz;  // 底盘旋转角速度前馈/协同控制量，预留给云台使用
     uint8_t chassis_follow_active;  // 为1时FREE模式锁定编码器YAW_CHASSIS_ALIGN_ECD，不启用IMU自稳
+    uint32_t reset_id; // 本地CMD到云台任务的幂等复位事务号
+    uint8_t reset_phase; // NSERezeroPhase；复位权限与普通工作授权分离
     gimbal_mode_e gimbal_mode;  // 云台控制模式
 } Gimbal_Ctrl_Cmd_s;
 
@@ -292,6 +295,10 @@ typedef struct
     int32_t yaw_encoder_error_count;  // 当前编码器值减YAW_CHASSIS_ALIGN_ECD后的16bit环绕计数差
     uint16_t yaw_encoder_ecd;  // LK回复帧DATA[6:7]的原始编码器值
     uint8_t yaw_follow_ready;  // LK反馈稳定且上电回零完成后为1
+    float yaw_speed_rad_s; // LK反馈角速度，复位事务用于静止确认
+    uint8_t yaw_feedback_online; // LK和反馈daemon在线，允许进入人工复位流程
+    uint32_t rezero_home_id; // 仅该复位事务实际回到编码器中心后发布
+    uint8_t rezero_fault; // 本次人工回中故障脉冲，CMD接收后取消事务
 } Gimbal_Upload_Data_s;
 
 typedef struct

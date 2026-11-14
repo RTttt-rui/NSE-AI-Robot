@@ -37,6 +37,7 @@ stubs = r'''
 #include <string.h>
 #include <math.h>
 #include "stability_control.h"
+#include "rezero_control.h"
 typedef struct { void *can_handle; uint32_t tx_id; } CAN_Init_Config_s;
 typedef struct { uint8_t tx_buff[8]; } CANInstance;
 typedef struct { int online; } DaemonInstance;
@@ -61,11 +62,17 @@ typedef struct {
     int32_t yaw_encoder_error_count;
     uint16_t yaw_encoder_ecd;
     uint8_t yaw_follow_ready;
+    float yaw_speed_rad_s;
+    uint8_t yaw_feedback_online;
+    uint32_t rezero_home_id;
+    uint8_t rezero_fault;
 } Gimbal_Upload_Data_s;
 typedef struct {
     gimbal_mode_e gimbal_mode;
     float yaw_speed_cmd;
     uint8_t chassis_follow_active;
+    uint32_t reset_id;
+    uint8_t reset_phase;
 } Gimbal_Ctrl_Cmd_s;
 '''
 state = r'''
@@ -138,6 +145,15 @@ int main(void) {
         float target=GimbalEncoderTargetAngle(ecd,720);
         assert(fabsf(target-720)<=180);
     }
+    // Cancelled manual reset restores the original startup-home state instead of retry-locking.
+    yaw_home_state=YAW_HOME_DONE;yaw_home_target_angle=123.0f;
+    rezero_prior_home_state=YAW_HOME_DONE;rezero_prior_home_target_angle=123.0f;
+    rezero_seen_id=17;rezero_home_id=0;rezero_home_started=1;rezero_fault=1;
+    gimbal_cmd_recv.gimbal_mode=GIMBAL_GYRO_MODE;
+    gimbal_cmd_recv.reset_id=0;gimbal_cmd_recv.reset_phase=RZ_IDLE;
+    step(0);
+    assert(yaw_home_state==YAW_HOME_DONE && yaw_home_target_angle==123.0f);
+    assert(!rezero_seen_id && !rezero_fault);
     puts("PASS: production lower Yaw spin-to-follow return, taper, unchanged manual follow and stop/loss gates");
 }
 '''.replace("CONFIG", config)

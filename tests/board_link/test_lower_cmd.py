@@ -52,10 +52,17 @@ typedef struct {
     gimbal_mode_e gimbal_mode;
     float yaw_speed_cmd, pitch;
     uint8_t chassis_follow_active;
+    uint32_t reset_id;
+    uint8_t reset_phase;
 } Gimbal_Ctrl_Cmd_s;
 typedef struct {
+    struct { float Gyro[3]; } gimbal_imu_data;
     uint8_t yaw_follow_ready;
     float yaw_encoder_relative_angle;
+    float yaw_speed_rad_s;
+    uint8_t yaw_feedback_online;
+    uint32_t rezero_home_id;
+    uint8_t rezero_fault;
 } Gimbal_Upload_Data_s;
 typedef struct { float vx, vy; } Navigation_Ctrl_s;
 typedef struct {
@@ -77,6 +84,7 @@ static int CANBusReady(void *handle){(void)handle;return lower_bus_ready;}
 static BPLowerArm arm;
 static BPLocalArm local_arm;
 static BPUpperArm upper_arm;
+static NSERezeroLower rezero;
 static BPUpper peer={.boot=22};
 static BPLower sent;
 static uint32_t tick;
@@ -122,6 +130,13 @@ static void BoardLinkSendLower(BPLower *out) {
     if(enabled) peer.status|=BP_U_ENABLED;
     peer.ack_arm_epoch=upper_arm.epoch;
 }
+typedef enum { INS_REZERO_IDLE=0, INS_REZERO_SAMPLING, INS_REZERO_PREPARED, INS_REZERO_DONE, INS_REZERO_FAILED } INSRezeroState;
+static int INS_IsValid(void) { return 1; }
+static int INSRezeroTakeFailure(uint32_t id) { (void)id; return 0; }
+static INSRezeroState INSRezeroGetState(uint32_t id) { (void)id; return INS_REZERO_IDLE; }
+static void INSRezeroRequest(uint32_t id) { (void)id; }
+static void INSRezeroCommit(uint32_t id) { (void)id; }
+static void INSRezeroCancel(uint32_t id) { (void)id; }
 '''
 
 tests = r'''

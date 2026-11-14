@@ -19,6 +19,11 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
         if test == "transport":
             subprocess.run([str(output), "lower"], check=True)
             subprocess.run([str(output), "lower", "rng-fail"], check=True)
+    output = Path(directory) / "rezero.exe"
+    subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-I" + str(COMMON), str(TESTS / "test_rezero.c"),
+                    "-lm", "-o", str(output)], check=True)
+    subprocess.run([str(output)], check=True)
 
 # 旧入口（5fc842d）：仅运行referee、shoot。新增lower_cmd覆盖真实下板模式与反复停止恢复。
 # for name in ("referee", "shoot"):

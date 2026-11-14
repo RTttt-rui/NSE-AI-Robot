@@ -32,6 +32,7 @@ static Chassis_Ctrl_Cmd_s chassis_cmd_send;
 static RC_ctrl_t remote_copy[2];
 static RC_ctrl_t *rc_data = remote_copy;
 static BPUpperArm arm;
+static NSERezeroUpper rezero;
 static BPThermal heat_budget;
 static uint16_t remote_seq, seen_event, action_id;
 static uint32_t remote_boot, last_burst_ms;
@@ -352,6 +353,34 @@ void RobotCMDTask(void)
     int motors_ok = GimbalFeedbackOnline();
     int shooter_ok = ShootFeedbackOnline() && !ShootFault();
     int local_ok = motors_ok; // output_flags只转发/观察，本轮不接入启停。
+    NSERezeroAxes rezero_axes = {
+        .valid = (uint8_t)(motors_ok && INS_IsValid()),
+        .home = (uint8_t)(rezero.id && gimbal_fetch_data.rezero_home_id == rezero.id),
+        .still = (uint8_t)(isfinite(gimbal_fetch_data.yaw_vel) &&
+                           fabsf(gimbal_fetch_data.yaw_vel) < RZ_AXIS_SPEED_RAD_S * 57.2957795f &&
+                           isfinite(gimbal_fetch_data.pitch_vel) &&
+                           fabsf(gimbal_fetch_data.pitch_vel) < RZ_AXIS_SPEED_RAD_S * 57.2957795f &&
+                           isfinite(gimbal_fetch_data.gimbal_imu_data.Gyro[1]) &&
+                           fabsf(gimbal_fetch_data.gimbal_imu_data.Gyro[1]) < RZ_AXIS_SPEED_RAD_S &&
+                           isfinite(gimbal_fetch_data.gimbal_imu_data.Gyro[2]) &&
+                           fabsf(gimbal_fetch_data.gimbal_imu_data.Gyro[2]) < RZ_AXIS_SPEED_RAD_S),
+        .fault = (uint8_t)(!motors_ok || !INS_IsValid() || gimbal_fetch_data.rezero_fault),
+    };
+    int rezero_safe = link && BPRemoteUsable(&input, age) &&
+        input.switch_left == RC_SW_UP && BPRemoteNeutral(&input) &&
+        !(input.flags & BP_LOWER_FAULT);
+    uint32_t previous_rezero_id = rezero.id;
+    uint8_t ins_rezero_failed = previous_rezero_id && INSRezeroTakeFailure(previous_rezero_id);
+    INSRezeroState ins_rezero = previous_rezero_id ? INSRezeroGetState(previous_rezero_id) : INS_REZERO_IDLE;
+    NSERezeroUpperStep(&rezero, now, rezero_safe, input.boot,
+                       input.reset_id, input.reset_phase, rezero_axes,
+                       ins_rezero_failed ? RZ_INS_FAILED : (uint8_t)ins_rezero);
+    if (rezero.id && rezero.phase >= RZ_SAMPLE && rezero.phase <= RZ_RELEASE)
+        INSRezeroRequest(rezero.id);
+    if (rezero.id && rezero.phase == RZ_RELEASE)
+        INSRezeroCommit(rezero.id);
+    if (previous_rezero_id && rezero.id != previous_rezero_id)
+        INSRezeroCancel(previous_rezero_id);
     int enabled = BPUpperArmStep(&arm, &input, link, age, local_ok);
     BPThermalUpdate(&heat_budget, &input, now);
 
@@ -393,6 +422,20 @@ void RobotCMDTask(void)
         gimbal_cmd_send.yaw_speed_feedforward = 0;
         memset(remote_copy, 0, sizeof(remote_copy));
         remote_seen = 0;
+    }
+    if (NSERezeroActive(rezero.phase))
+    {
+        gimbal_cmd_send.gimbal_mode = GIMBAL_REZERO_MODE;
+        gimbal_cmd_send.reset_id = rezero.id;
+        gimbal_cmd_send.reset_phase = rezero.phase;
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+        gimbal_cmd_send.yaw_target_acceleration = 0.0f;
+        gimbal_cmd_send.pitch_target_acceleration = 0.0f;
+    }
+    else
+    {
+        gimbal_cmd_send.reset_id = 0;
+        gimbal_cmd_send.reset_phase = RZ_IDLE;
     }
     was_enabled = (uint8_t)enabled;
     int fire_ok = enabled && shooter_ok && gimbal_fetch_data.yaw_homed && (input.flags & BP_FIRE_PERMIT) &&
@@ -510,6 +553,8 @@ void RobotCMDTask(void)
     out.ack_fire_event = seen_event;
     out.event_result = event_result;
     out.loader_cycles = ShootCompletedCycles();
+    out.reset_id = rezero.id;
+    out.reset_phase = rezero.phase;
     /* 大Yaw自动协作尚未启用；request_valid/速度请求始终为0，对端也拒收非0。 */
     BoardLinkSendUpper(&out);
 }
