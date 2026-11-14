@@ -49,9 +49,11 @@ int main(void) {
     yaw_motor->motor_controller.speed_PID.Iout=999;
     yaw_home.state=YAW_HOME_READY;GimbalResetYawPID(1000,1);
     assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
-    assert(yaw_motor->motor_controller.speed_PID.Kp==3000 && yaw_motor->motor_controller.speed_PID.Ki==6000);
+    /* 来源3c0948f旧断言P==3000；本轮已提升4500，归中仍60/5000。 */
+    assert(yaw_motor->motor_controller.speed_PID.Kp==4500 && yaw_motor->motor_controller.speed_PID.Ki==6000);
     assert(yaw_motor->motor_controller.speed_PID.MaxOut==10000 && yaw_motor->motor_controller.speed_PID.Iout==0);
-    puts("PASS: production home profile preserves 5/60/5000, normal restores 0.4/3000/6000/10000 and clears history");
+    /* 来源3c0948f旧提示normal restores 0.4/3000/6000/10000；对应旧参数只供对照。 */
+    puts("PASS: production home profile preserves 5/60/5000, normal restores 0.4/4500/6000/10000 and clears history");
 }
 '''
 parts = [stubs, read("modules/algorithm/controller.h"), read("modules/motor/motor_def.h"),

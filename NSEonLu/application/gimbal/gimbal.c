@@ -210,8 +210,8 @@ void GimbalInit()
         },
         .controller_param_init_config = {
             .angle_PID = {
-                /* 来源11f349a原Kp=5；速度环由60提高至3000后重配位置增益。
-                 * 当前两环位置恢复强度0.4*3000=1200 code/deg，原为5*60=300。 */
+                /* 来源ec85fd7：0.4*3000=1200 code/deg；本轮速度P=4500，
+                 * 位置P保持0.4，两环恢复强度1800 code/deg，原始5*60=300。 */
                 .Kp = GIMBAL_YAW_POSITION_KP, // 单位(rad/s)/deg
                 .Ki = 0,
                 /* 来源ef61d93旧D对测量求导，会在运动时抵消速度前馈。
@@ -266,6 +266,7 @@ void GimbalInit()
             /* 来源ef61d93原值SPEED_FEEDFORWARD；新增输出侧角加速度前馈。
              * GM6020当前没有软件电流环，CURRENT_FEEDFORWARD在这里是驱动命令前馈。 */
             .feedforward_flag = SPEED_FEEDFORWARD | CURRENT_FEEDFORWARD,
+            .voltage_feedforward_merge = 1, // 只有Yaw启用，反馈不得先被10000钳住而无法抵消大前馈。
         },
         .motor_type = GM6020};
     // PITCH
@@ -393,6 +394,31 @@ static void GimbalSetYawRelativeRef(float relative_deg)
         gimbal_cmd_recv.yaw_speed_feedforward : 0.0f;
     float acceleration = valid && isfinite(gimbal_cmd_recv.yaw_target_acceleration) ?
         gimbal_cmd_recv.yaw_target_acceleration : 0.0f;
+    /* 来源3c0948f：原路径在上面取出目标速度/加速度后直接进入下方模型公式，
+     * 只按CMD目标角切前馈；实际已越界而目标仍在限位内时，向外前馈仍会助推。
+     * 原取值及模型公式保留在本函数上下方；新增同归中零位的实际角边界检查。
+     * 仅在实际到达/越过边界后去掉向外项，向内返回项保留，不设置额外转速上限。
+     * 这不能消除已有惯性，也不能保证实际角度完全没有超调，后续仍需制动轨迹复测。 */
+    if (valid)
+    {
+        taskENTER_CRITICAL();
+        float actual_relative_deg = gimba_IMU_data->YawTotalAngle - yaw_home.imu_zero_deg;
+        taskEXIT_CRITICAL();
+        if (!isfinite(actual_relative_deg))
+        {
+            // 不用无效反馈判断边界；本周期前馈归零，实际反馈及模式处理保持原路径。
+            speed_ff = acceleration = 0.0f;
+        }
+        else
+        {
+            if ((actual_relative_deg >= GIMBAL_YAW_ABS_MAX_ANGLE && speed_ff > 0.0f) ||
+                (actual_relative_deg <= GIMBAL_YAW_ABS_MIN_ANGLE && speed_ff < 0.0f))
+                speed_ff = 0.0f;
+            if ((actual_relative_deg >= GIMBAL_YAW_ABS_MAX_ANGLE && acceleration > 0.0f) ||
+                (actual_relative_deg <= GIMBAL_YAW_ABS_MIN_ANGLE && acceleration < 0.0f))
+                acceleration = 0.0f;
+        }
+    }
     /* 本轮初版仅acceleration_ff=k*acceleration，现按先辨识后调整的结果
      * 补齐维持转速与克服惯量的电压项：Kv*ω_ref+Ka*α_ref。
      * 使用同一轨迹的目标量，不把实际速度当成前馈输入。 */

@@ -310,6 +310,7 @@ int main(void) {
     test_ref_valid=BP_REF_STATE;now+=5;RobotCMDTask();assert(!shoot_cmd_send.fire_authorized&&shoot_cmd_send.shoot_mode==SHOOT_OFF);
     // Actual application helper commits both feedforwards with the consumed frame.
     yaw_home.state=YAW_HOME_READY;gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;
+    imu.YawTotalAngle=yaw_home.imu_zero_deg; // 本段测试轨迹合成，边界保护由独立回归验证。
     gimbal_cmd_recv.vision_control_valid=1;gimbal_cmd_recv.vision_rx_tick_ms=123;
     gimbal_cmd_recv.yaw_speed_feedforward=12;gimbal_cmd_recv.yaw_target_acceleration=100;
     GimbalSetYawRelativeRef(4);
@@ -319,10 +320,12 @@ int main(void) {
     gimbal_yaw_voltage_ff_k=VISION_YAW_VOLTAGE_FF_K;gimbal_yaw_acc_ff_k=VISION_YAW_ACC_FF_K;
     gimbal_cmd_recv.yaw_speed_feedforward=1;gimbal_cmd_recv.yaw_target_acceleration=20;
     GimbalSetYawRelativeRef(4);
-    assert(fabsf(yaw_model_feedforward-4580.0f)<0.01f); // Round 2: Kv+20*Ka+positive moving friction.
+    /* 来源3c0948f旧预期4580=850+20*170+330；当前950/185/330。 */
+    assert(fabsf(yaw_model_feedforward-4980.0f)<0.01f);
     gimbal_cmd_recv.yaw_speed_feedforward=0;gimbal_cmd_recv.yaw_target_acceleration=0;
     GimbalSetYawRelativeRef(4);near(yaw_friction_feedforward,0);near(yaw_model_feedforward,0);
     gimbal_cmd_recv.yaw_speed_feedforward=-1;
+    /* 本轮没有稳定识别出新的方向摩擦分量，仍使用来源3c0948f的-270。 */
     GimbalSetYawRelativeRef(4);near(yaw_friction_feedforward,-270);
     assert(yaw_motor->trace_context.vision_valid && yaw_motor->trace_context.vision_rx_tick_ms==123);
     gimbal_yaw_acc_ff_k=NAN;GimbalSetYawRelativeRef(4);near(yaw_acceleration_feedforward,0);
@@ -350,7 +353,8 @@ with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
     # RemoteControlSet has existing empty TODO branches for the magazine servo.
     subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-empty-body",
                     "-I"+str(common), str(cfile), str(common/"board_protocol.c"), "-lm", "-o", str(exe)], check=True)
-    subprocess.run([str(exe)], check=True)
+    # 来源3c0948f原调用无timeout；限制断言异常时的等待时间。
+    subprocess.run([str(exe)], check=True, timeout=20)
 
 
 # NSE_LEGACY_SNAPSHOT_6D6860F_BEGIN

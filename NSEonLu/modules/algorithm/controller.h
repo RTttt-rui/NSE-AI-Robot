@@ -133,4 +133,13 @@ void PIDInit(PIDInstance *pid, PID_Init_Config_s *config);
  */
 float PIDCalculate(PIDInstance *pid, float measure, float ref);
 
+/**
+ * @brief 输出前馈合成模式：返回未独立钳位的反馈P+I+D，不包含output_ff。
+ * MaxOut仅作为反馈+前馈总需求的抗积分饱和界限，调用方必须合成后统一钳位。
+ * I始终受IntegralLimit约束；饱和时只撤销同向I增量，反向释放仍允许。
+ * 只用于无输出滤波的显式配置；非有限输入/异常dt/OutputFilter配置返回0并清历史。
+ * 死区返回0，不重构上周期P/D；不修改配置参数MaxOut。普通PIDCalculate语义不变。
+ */
+float PIDCalculateWithFeedforward(PIDInstance *pid, float measure, float ref, float output_ff);
+
 #endif

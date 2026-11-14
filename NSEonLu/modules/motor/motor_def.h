@@ -78,6 +78,9 @@ typedef struct
     Feedback_Source_e angle_feedback_source;       // 角度反馈类型
     Feedback_Source_e speed_feedback_source;       // 速度反馈类型
     Feedfoward_Type_e feedforward_flag;            // 前馈标志
+    /* Yaw显式启用：电压模式PI与输出前馈合成后统一限幅。
+     * 默认0保留其他电机原计算路径，不改变线上通信结构。 */
+    uint8_t voltage_feedforward_merge;
 
 } Motor_Control_Setting_s;
 

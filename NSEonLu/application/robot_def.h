@@ -93,13 +93,19 @@
 #define VISION_YAW_ACC_FF_CODE_PER_RAD_S2 150.0f
 /* 来源11f349a：旧倍率0.9915903，有效Kv=1685.7；小幅正弦下吸收了摩擦影响。
  * 第二轮真实跟踪数据联合摩擦拟合支持Kv约836~873，当前取850。 */
-#define VISION_YAW_VOLTAGE_FF_K 0.5f
+/* 来源ec85fd7旧值：#define VISION_YAW_VOLTAGE_FF_K 0.5f（Kv=850）。
+ * 第二次20/40采样窗口核对Kv=949~953，当前1700×0.5588235≈950。 */
+#define VISION_YAW_VOLTAGE_FF_K 0.5588235f
 /* 本轮中间初值ACC_FF_K=1（code/(rad/s^2)）停用；当前为150×无量纲倍率，
  * 依据ai_md/云台前馈辨识_motor666_2026-11-14.md确定，不要按旧单位重复乘150。 */
 /* 来源11f349a旧倍率0.9767734，有效Ka=146.5；连续20/40样本积分核对约170。 */
-#define VISION_YAW_ACC_FF_K 1.1333333f
-#define VISION_YAW_FRICTION_POS_CODE 330.0f // 正方向运动摩擦的首轮估计，不是精确静摩擦阈值
-#define VISION_YAW_FRICTION_NEG_CODE 270.0f // 反方向运动摩擦幅值，命令方向由目标速度决定
+/* 来源ec85fd7旧值：#define VISION_YAW_ACC_FF_K 1.1333333f（Ka=170）。
+ * 第二次核对Ka约188~189，取185；同轮修复反馈预限幅及越界向外前馈。 */
+#define VISION_YAW_ACC_FF_K 1.2333333f
+/* 来源ec85fd7：正向330、反向270；本次分方向摩擦与Kv/偏置共线，未获得稳定的新分解，暂保持原值。
+ * 均为运动摩擦估计，不是准确静止起动门槛。 */
+#define VISION_YAW_FRICTION_POS_CODE 330.0f
+#define VISION_YAW_FRICTION_NEG_CODE 270.0f
 #define VISION_YAW_FRICTION_TRANSITION_RAD_S 0.02f // tanh平滑过零，不是转速限幅
 #define VISION_YAW_FRICTION_FF_K 1.0f
 #define VISION_YAW_LEAD_TIME 0.0f // 视觉 yaw 目标前瞻时间(s),补控制/通信滞后导致的峰值跟不上
@@ -119,7 +125,9 @@
 #define GIMBAL_YAW_TORQUE_LIMIT 10000.0f
 #define GIMBAL_YAW_HOME_DRIVE_LIMIT 5000.0f // 上电归中沿用上一轮保守输出，正常运行允许10000
 #define GIMBAL_YAW_POSITION_KP 0.4f
-#define GIMBAL_YAW_SPEED_KP 3000.0f
+/* 来源ec85fd7旧值：#define GIMBAL_YAW_SPEED_KP 3000.0f。
+ * 第二次实际轨迹主运动频带约1~6Hz，提升50%速度阻尼，位置P和Ki不同时放大。 */
+#define GIMBAL_YAW_SPEED_KP 4500.0f
 #define GIMBAL_YAW_SPEED_KI 6000.0f
 #define GIMBAL_YAW_SPEED_INTEGRAL_LIMIT 1500.0f
 // 发射参数

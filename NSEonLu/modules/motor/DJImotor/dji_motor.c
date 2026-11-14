@@ -297,6 +297,13 @@ void DJIMotorControl()
         float output_ff = (motor_setting->feedforward_flag & CURRENT_FEEDFORWARD) ?
             *motor_controller->current_feedforward_ptr : 0.0f;
         float speed_i_before = motor_controller->speed_PID.Iout;
+        /* 仅显式启用的Yaw直驱电压路径使用合成限幅PI；其他电机/软件电流环/输出滤波沿旧路径。 */
+        uint8_t merged_voltage_pid = motor_setting->voltage_feedforward_merge &&
+            motor->motor_type == GM6020 && (motor_setting->close_loop_type & SPEED_LOOP) &&
+            (motor_setting->outer_loop_type & (ANGLE_LOOP | SPEED_LOOP)) &&
+            !(motor_setting->close_loop_type & CURRENT_LOOP) &&
+            (motor_setting->feedforward_flag & CURRENT_FEEDFORWARD) &&
+            !(motor_controller->speed_PID.Improve & PID_OutputFilter);
         float angle_measure = (motor_setting->close_loop_type & ANGLE_LOOP) &&
             motor_setting->outer_loop_type == ANGLE_LOOP && motor_setting->angle_feedback_source == OTHER_FEED ?
             *motor_controller->other_angle_feedback_ptr : measure->total_angle;
@@ -335,7 +342,13 @@ void DJIMotorControl()
             motor->trace.signal[4] = speed_ff;
             pid_measure = speed_measure;
             // 更新pid_ref进入下一个环
-            pid_ref = PIDCalculate(&motor_controller->speed_PID, pid_measure, pid_ref);
+            /* 来源3c0948f旧路径只有下一行：
+             * pid_ref = PIDCalculate(&motor_controller->speed_PID, pid_measure, pid_ref);
+             * 该函数会先按MaxOut裁掉反向反馈，大前馈随后可能把合成命令推回错误方向。
+             * 新API只对Yaw合成需求判断积分饱和，返回完整反馈；最终输出仍在下方统一钳位。 */
+            pid_ref = merged_voltage_pid ?
+                PIDCalculateWithFeedforward(&motor_controller->speed_PID, pid_measure, pid_ref, output_ff) :
+                PIDCalculate(&motor_controller->speed_PID, pid_measure, pid_ref);
             motor->trace.signal[2] = motor_controller->speed_PID.Ref;
             motor->trace.signal[3] = motor_controller->speed_PID.Measure;
             motor->trace.signal[7] = motor_controller->speed_PID.Output;
@@ -364,7 +377,7 @@ void DJIMotorControl()
         PIDInstance *speed_pid = &motor_controller->speed_PID;
         float output_dir = motor_setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE ? -1.0f : 1.0f;
         float delta_i = speed_pid->Iout - speed_i_before;
-        if (motor->motor_type == GM6020 && !(motor_setting->close_loop_type & CURRENT_LOOP) &&
+        if (!merged_voltage_pid && motor->motor_type == GM6020 && !(motor_setting->close_loop_type & CURRENT_LOOP) &&
             (motor_setting->close_loop_type & SPEED_LOOP) && !(speed_pid->Improve & PID_OutputFilter) &&
             speed_pid->Ki > 0.0f && speed_pid->dt > 0.0f && speed_pid->dt <= 0.05f &&
             isfinite(speed_pid->Err) && speed_pid->Err != 0.0f &&

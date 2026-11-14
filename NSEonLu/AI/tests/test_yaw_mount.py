@@ -127,8 +127,10 @@ tests = r'''
     /* 来源0cd590d：原测试比较两版原增益下的CAN字节完全相同。
      * 用户明确移植eabc876的速度Kp=60后，幅值允许变化；当前先独立核对
      * 新增益，再只对基线匹配该Kp，继续严格验证坐标/方向及其余控制路径。 */
-    /* 11f349a旧断言为Kp60/Ki0；第二轮按真实数据调为3000/6000。 */
-    near(current.controller_param_init_config.speed_PID.Kp,3000.0f);
+    /* 来源3c0948f旧断言：near(current.controller_param_init_config.speed_PID.Kp,3000.0f);
+     * 第二次实测后提高内环P至4500，Ki保持6000。 */
+    near(current.controller_param_init_config.speed_PID.Kp,4500.0f);
+    assert(current.controller_setting_init_config.voltage_feedforward_merge==1);
     near(current.controller_param_init_config.speed_PID.Ki,6000.0f);
     near(current.controller_param_init_config.speed_PID.Kd,0.0f);
     near(current.controller_param_init_config.angle_PID.Kd,0.0f);
@@ -198,7 +200,7 @@ tests = r'''
     assert(isnan(motor.trace.signal[0]) && isnan(motor.trace.signal[3]));
     assert(motor.trace.signal[9]==0 && motor.trace.signal[10]==-1);
 
-    // Actual acceleration contribution is added after speed PID, then limited to 5000.
+    // Actual acceleration contribution is added after speed PID, then limited to configured 10000.
     configure(&current,1000); motor.motor_type=GM6020;
     motor.motor_controller.speed_PID.Kp=60;motor.motor_controller.speed_PID.Ki=0; // Isolate trace arithmetic.
     motor.motor_controller.pid_ref=imu.YawTotalAngle;
@@ -240,13 +242,56 @@ tests = r'''
     near(motor.motor_controller.speed_PID.Iout,0);test_dt=.001f; // Stop-gap dt guard must not resurrect old I.
     motor.motor_controller.speed_PID.Iout=123;DJIMotorStop(&motor);DJIMotorControl();
     assert(command()==0&&motor.motor_controller.speed_PID.Iout==0);
+
+    /* 第二次实测中+12412前馈压过-10000反馈。真实新路径必须允许反馈越过自身MaxOut，
+     * 但合成后的CAN仍受10000限制；覆盖两个运动方向及最终输出反向。 */
+    for(int sign=-1;sign<=1;sign+=2) {
+        configure(&current,1000);motor.motor_type=GM6020;
+        motor.motor_controller.angle_PID.Kp=0;motor.motor_controller.speed_PID.Ki=0;
+        imu.Gyro[2]=3.0f*sign;yaw_speed_feedforward=0;yaw_acceleration_feedforward=12412.0f*sign;
+        DJIMotorControl();
+        near(motor.trace.signal[7],-13500.0f*sign);
+        near(motor.trace.signal[8],-1088.0f*sign);
+        assert(command()==-1088*sign);
+        near(motor.motor_controller.speed_PID.MaxOut,10000); // 永不临时篡改PID配置。
+        motor.motor_settings.feedback_reverse_flag=FEEDBACK_DIRECTION_REVERSE;
+        DJIMotorControl();assert(command()==1088*sign);
+        imu.Gyro[2]=8.0f*sign;DJIMotorControl();
+        assert(command()==10000*sign && fabsf(motor.trace.signal[7])>10000);
+    }
+
+    /* opt-in关闭时保留旧预限幅行为，Pitch初始化默认必须关闭。 */
+    configure(&current,1000);motor.motor_type=GM6020;
+    motor.motor_settings.voltage_feedforward_merge=0;
+    motor.motor_controller.angle_PID.Kp=0;motor.motor_controller.speed_PID.Ki=0;
+    imu.Gyro[2]=3;yaw_acceleration_feedforward=12412;
+    DJIMotorControl();near(motor.trace.signal[7],-10000);assert(command()==2412);
+    motor.motor_settings.voltage_feedforward_merge=1;motor.motor_type=M3508;
+    DJIMotorControl();near(motor.trace.signal[7],-10000);assert(command()==2412);
+    motor.motor_type=GM6020;motor.motor_controller.speed_PID.Improve|=PID_OutputFilter;
+    motor.motor_controller.speed_PID.Output_LPF_RC=0;
+    DJIMotorControl();near(motor.trace.signal[7],-10000);assert(command()==2412);
+    motor.motor_controller.speed_PID.Improve&=~PID_OutputFilter;
+    motor.motor_settings.close_loop_type|=CURRENT_LOOP;
+    PID_Init_Config_s current_cfg={.Kp=1,.MaxOut=10000};
+    PIDInit(&motor.motor_controller.current_PID,&current_cfg);
+    DJIMotorControl();near(motor.trace.signal[7],-10000);assert(command()==2412);
+
+    // 配合归中配置时，零前馈保持原5000驱动能力，停止仍清空输出及积分。
+    configure(&current,100);motor.motor_type=GM6020;
+    PID_Init_Config_s home_speed={.Kp=60,.MaxOut=5000};
+    PIDInit(&motor.motor_controller.speed_PID,&home_speed);
+    imu.Gyro[2]=100;DJIMotorControl();assert(command()==-5000);
+    motor.motor_controller.speed_PID.Iout=123;DJIMotorStop(&motor);DJIMotorControl();
+    assert(command()==0 && motor.motor_controller.speed_PID.Iout==0);
     PIDInstance pid;PID_Init_Config_s cfg={.Kp=1,.Ki=1,.Kd=1,.MaxOut=100};PIDInit(&pid,&cfg);
     assert(PIDCalculate(&pid,NAN,1)==0);test_dt=0;assert(PIDCalculate(&pid,0,1)==0);
     test_dt=1;assert(PIDCalculate(&pid,0,1)==0);test_dt=.001f;
     assert(isfinite(PIDCalculate(&pid,0,1)));
 
     // 来源0cd590d旧输出：preserves bb44372 home output from both sides/wrap。
-    printf("PASS: real PID/CAN validates round-2 PI, matched polarity, trace, total-output anti-windup and 10000 limit\n");
+    /* 来源3c0948f旧提示：real PID/CAN validates round-2 PI ... */
+    printf("PASS: real PID/CAN validates round-3 PI, merged FF braking, opt-in isolation, polarity, trace, anti-windup and 10000 limit\n");
     return 0;
 }
 '''
@@ -266,7 +311,8 @@ with tempfile.TemporaryDirectory(prefix="yaw_real_pid_") as directory:
     cfile.write_text("\n".join(parts), encoding="utf-8")
     subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     str(cfile), "-lm", "-o", str(exe)], check=True)
-    subprocess.run([str(exe)], check=True)
+    # 来源3c0948f无timeout；限制断言异常/Windows错误报告挂起的最长等待时间。
+    subprocess.run([str(exe)], check=True, timeout=20)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。
 # 旧版 | """Compare real PID/CAN code against the working-home bb44372 baseline.
