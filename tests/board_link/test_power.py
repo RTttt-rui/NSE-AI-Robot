@@ -34,6 +34,8 @@ int main(){
  assert(allocations==0);
  manager.allocatePower(std::numeric_limits<double>::quiet_NaN());assert(manager.getTotalPowerLimit()==0);
  manager.allocatePower(0);assert(manager.getTotalPowerLimit()==0);
+ // 100W配置保留现有2%余量，分配之和为98W；不关闭模型或越过预算。
+ manager.allocatePower(100);assert(std::abs(manager.getTotalPowerLimit()-98)<1e-9);
  puts("PASS: production power linear/quadratic limits, invalid inputs and zero periodic allocations");
 }
 '''

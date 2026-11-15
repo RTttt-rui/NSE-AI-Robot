@@ -25,7 +25,12 @@
 // NAVIGATION_USE_USART6 沿用旧名称作为导航模式开关：USART1连接ROS雷达/导航，USART6连接裁判系统。
 // 底盘不会再次注册USART6或启动UI任务；功率上限暂用下面的默认值。
 #define NAVIGATION_USE_USART6  // 导航模式：USART1导航，USART6裁判系统
-#define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u  // 无裁判系统功率数据时使用的默认底盘功率上限，单位 W
+/* 来源7938118：原默认80W；用户2026-11-15要求本轮固定100W，当前由ChassisSetPowerLimit使用。 */
+#if 0
+#define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 80u
+#else
+#define NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT 100u // 当前四轮总功率上限，单位W
+#endif
 
 /* 雷达联调专用：1=导航档回传假裁判数据，0=完全沿用真实裁判回传。
  * 默认开启；允许编译命令用-DNAVIGATION_FAKE_REFEREE_ENABLE=0覆盖，勿在历史快照内修改。
@@ -88,6 +93,12 @@
 // 轮缘线速度 mm/s -> M3508 电机转子角速度 deg/s
 // 180 / pi ≈ 57.2957795
 #define CHASSIS_WHEEL_LINEAR_TO_MOTOR_APS  (REDUCTION_RATIO_WHEEL * 57.2957795f / RADIUS_WHEEL)
+/* 2026-11-15用户确认：相对平行轮平面垂直间距465mm；与旧麦轮轴距/轮距分离。 */
+#define CHASSIS_OMNI_PARALLEL_SPACING_MM 465.0f
+#define CHASSIS_OMNI_LEVER_MM (CHASSIS_OMNI_PARALLEL_SPACING_MM / 2.0f)
+/* 仅四轮M3508速度/电流PID输出限幅；16384为C620的20A协议命令端点。
+ * 来源7938118原两环均为15000，当前仅放宽到协议上限，真实输出仍受总功率限制。 */
+#define CHASSIS_MOTOR_CURRENT_LIMIT_RAW 16384.0f
 
 
 // IMU 坐标轴到云台坐标轴的方向系数。

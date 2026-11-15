@@ -837,10 +837,25 @@ void GimbalTask()
      *   signal2: 电机转速（rad/s）
      *   signal3: 实际电流（原始 iq 值）
      */
+    /* 原四路完整保留；底盘监控启用时由电机任务独占同一RTT通道，防止帧混发。 */
+#if RTT_MONITOR_MODE == RTT_MONITOR_YAW
+    /* 来源7938118：保留前四路含义，当前与视觉板统一48字节并补齐11路。 */
+#if 0
     JScopeSend4((float)yaw_motor->measure.ecd,
                 yaw_motor->angle_PID.Err,
                 yaw_motor->measure.speed_rads,
                 (float)yaw_motor->measure.real_current);
+#else
+    const float yaw_signals[11] = {
+        (float)yaw_motor->measure.ecd, yaw_motor->angle_PID.Err,
+        yaw_motor->measure.speed_rads, (float)yaw_motor->measure.real_current,
+        yaw_motor->angle_PID.Ref, yaw_motor->angle_PID.Measure,
+        yaw_motor->speed_PID.Ref, yaw_motor->speed_PID.Measure,
+        yaw_motor->output_current_unlimited, yaw_motor->output_current, (float)yaw_follow_ready,
+    };
+    (void)JScopeSendSample((uint32_t)DWT_GetTimeline_us(), yaw_signals);
+#endif
+#endif
 }
 
 

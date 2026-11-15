@@ -1,6 +1,17 @@
 #ifndef CHASSIS_H
 #define CHASSIS_H
 
+#include "chassis_kinematics.h"
+
+typedef struct
+{
+    ChassisBodyVelocity_s body;    // 车体命令坐标，mm/s、deg/s；不积分位置
+    uint32_t tick_ms;
+    uint8_t valid, power_limit_from_referee;
+} ChassisVelocityDebug_s;
+
+extern ChassisVelocityDebug_s chassis_velocity_debug;
+
 /* 底盘功率信息结构体，供调试查看 */
 typedef struct
 {

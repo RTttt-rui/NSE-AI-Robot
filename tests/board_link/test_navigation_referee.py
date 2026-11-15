@@ -142,6 +142,33 @@ static void start_at(uint32_t now) {
     NavigationSetRefereeSimulationActive(1,tick);
 }
 
+static void check_navigation_diagnostics(void) {
+    Navigation_Debug_s debug;
+    NavigationUSARTGetDebug(NULL);
+    NavigationUSARTGetDebug(&debug);assert(!debug.has_valid_frame && debug.age_ms==UINT32_MAX);
+    // 固定协议帧vx=1、vy=vz=0，前13字节累加0x164；使用真实拆包解析入口。
+    uint8_t frame[15]={0xa5,0,0,0x80,0x3f,0,0,0,0,0,0,0,0,0x64,1};
+    tick=0;memcpy(uart.recv_buff,frame,7);uart.recv_len=7;NavigationRxCallback();
+    NavigationUSARTGetDebug(&debug);assert(!debug.has_valid_frame);
+    memcpy(uart.recv_buff,frame+7,8);uart.recv_len=8;NavigationRxCallback();
+    NavigationUSARTGetDebug(&debug);assert(debug.has_valid_frame && debug.last_valid_ms==0);
+    near(debug.command.vx,1);assert(debug.age_ms==0 && debug.command.frame_count==1);
+    tick=33;memcpy(uart.recv_buff,frame,15);uart.recv_len=15;NavigationRxCallback();
+    tick=38;NavigationUSARTGetDebug(&debug);assert(debug.age_ms==5 && debug.interval_ms==33);
+    frame[14]^=1;memcpy(uart.recv_buff,frame,15);NavigationRxCallback();
+    NavigationUSARTGetDebug(&debug);assert(debug.command.status==NAVIGATION_STATUS_CHECKSUM_ERROR);
+    near(debug.command.vx,1);assert(debug.command.error_count==1 && debug.last_valid_ms==33);
+    frame[14]^=1;tick=66;memcpy(uart.recv_buff,frame,15);NavigationRxCallback();
+    NavigationUSARTGetDebug(&debug);assert(debug.interval_ms==33 && debug.command.frame_count==3);
+    tick=170;daemon.online=0;NavigationLostCallback(NULL);NavigationUSARTGetDebug(&debug);
+    assert(!debug.online && debug.command.status==NAVIGATION_STATUS_TIMEOUT);
+    near(debug.command.vx,1);assert(debug.age_ms==104 && debug.command.error_count==1);
+    tick=UINT32_MAX-10u;memcpy(uart.recv_buff,frame,15);NavigationRxCallback();
+    tick=22;NavigationUSARTGetDebug(&debug);assert(debug.age_ms==33);
+    assert(critical_depth==0);
+    puts("PASS: real navigation read-only diagnostics, 30Hz interval, split RX, bad checksum, timeout retention and clock wrap");
+}
+
 #if NAVIGATION_FAKE_REFEREE_ENABLE
 /* 固定期望边界/中点，不复制生产插值公式；持续更新active检验不会每周期重启。 */
 static void at(uint32_t elapsed,float hp,uint8_t recover) {
@@ -211,6 +238,7 @@ int main(void) {
     assert(!NavigationEncodeRefereeFrame(NULL,frame));
     assert(!NavigationEncodeRefereeFrame(&real_status,NULL));
     assert(critical_depth==0 && real_reads>0);
+    check_navigation_diagnostics();
 }
 '''
 

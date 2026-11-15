@@ -15,6 +15,12 @@ def read(path):
 
 
 driver = read("modules/motor/DJImotor/dji_motor.c")
+chassis_source = (ROOT / "application/chassis/chassis.c").read_text(encoding="utf-8")
+definitions = (ROOT / "application/robot_def.h").read_text(encoding="utf-8")
+limit_config = re.search(r"^#define CHASSIS_MOTOR_CURRENT_LIMIT_RAW[^\n]*", definitions, re.M).group(0)
+# 提取真实四轮初始化参数，确保测试和固件两环的输出上限相同。
+speed_config = re.search(r"\.speed_PID\s*=\s*\{([^}]+)\}", chassis_source).group(1)
+current_config = re.search(r"\.current_PID\s*=\s*\{([^}]+)\}", chassis_source).group(1)
 
 
 def function(name):
@@ -76,12 +82,30 @@ int main(void) {
     DJIMotorTransmit();assert(command()==30000);
     DJIMotorStop(&motor);motor.output_current=1000;
     DJIMotorTransmit();assert(command()==0);
+    // 原速度/电流串级结构及电机方向不变，只验证放宽后的正负电流端点。
+    motor.motor_type=M3508;motor.motor_settings.close_loop_type=SPEED_LOOP|CURRENT_LOOP;
+    motor.motor_settings.outer_loop_type=SPEED_LOOP;
+    motor.motor_settings.motor_reverse_flag=MOTOR_DIRECTION_REVERSE;
+    PIDInit(&motor.motor_controller.speed_PID,&chassis_speed_config);
+    PIDInit(&motor.motor_controller.current_PID,&chassis_current_config);
+    motor.measure.speed_aps=0;motor.measure.real_current=0;
+    DJIMotorEnable(&motor);
+    for(unsigned i=0;i<2;i++) {
+        motor.motor_controller.pid_ref=i?100000:-100000;
+        DJIMotorControl();DJIMotorTransmit();assert(command()==(i?-16384:16384));
+    }
+    motor.motor_controller.pid_ref=-10263.606f;DJIMotorControl();
+    assert(motor.motor_controller.pid_ref==-10263.606f); // 1m/s目标没有被误当成电流码钳位。
+    daemon.online=0;DJIMotorControl();DJIMotorTransmit();assert(command()==0);
+    daemon.online=1;DJIMotorStop(&motor);DJIMotorControl();DJIMotorTransmit();assert(command()==0);
     puts("PASS: production lower motor stop/reset, stale feedback and final CAN bounds");
 }
 '''
 parts = [stubs, read("modules/algorithm/controller.h"),
          read("modules/motor/motor_def.h"), read("modules/motor/DJImotor/dji_motor.h"),
-         read("modules/algorithm/controller.c"), state]
+         read("modules/algorithm/controller.c"), limit_config,
+         "static PID_Init_Config_s chassis_speed_config={" + speed_config + "};",
+         "static PID_Init_Config_s chassis_current_config={" + current_config + "};", state]
 parts += [function(name) for name in ("DJIMotorStop", "DJIMotorEnable", "DJIMotorControl", "DJIMotorTransmit")]
 parts.append(tests)
 with tempfile.TemporaryDirectory(prefix="nse_lower_motor_") as directory:

@@ -22,6 +22,20 @@ static uint8_t navigation_parse_buf[NAVIGATION_FRAME_SIZE];
 static uint8_t navigation_parse_idx = 0;
 static uint32_t navigation_frame_count = 0;
 static uint32_t navigation_error_count = 0;
+static Navigation_Debug_s navigation_debug;
+
+void NavigationUSARTGetDebug(Navigation_Debug_s *snapshot)
+{
+    if (!snapshot) return;
+    taskENTER_CRITICAL();
+    *snapshot = navigation_debug;
+    snapshot->age_ms = snapshot->has_valid_frame ? HAL_GetTick() - snapshot->last_valid_ms : UINT32_MAX;
+    snapshot->online = navigation_init_flag && DaemonIsOnline(navigation_daemon_instance);
+    snapshot->command.status = navigation_ctrl[NAVIGATION_TEMP].status;
+    snapshot->command.frame_count = navigation_frame_count;
+    snapshot->command.error_count = navigation_error_count;
+    taskEXIT_CRITICAL();
+}
 
 #if NAVIGATION_FAKE_REFEREE_ENABLE
 /* 全部时间单位为ms：31秒开始掉血，40秒到50；61秒开始回血，95秒到370。
@@ -281,6 +295,13 @@ static void NavigationAcceptFrame(const uint8_t *packet, float vx, float vy, flo
     navigation_ctrl[NAVIGATION_TEMP].frame_count = ++navigation_frame_count;
     navigation_ctrl[NAVIGATION_TEMP].error_count = navigation_error_count;
 
+    /* 只维护监控数据，原命令缓存/校验/看门狗处理不变；0ms同样是合法接收时刻。 */
+    uint32_t now_ms = HAL_GetTick();
+    navigation_debug.interval_ms = navigation_debug.has_valid_frame ? now_ms - navigation_debug.last_valid_ms : 0;
+    navigation_debug.last_valid_ms = now_ms;
+    navigation_debug.command = navigation_ctrl[NAVIGATION_TEMP];
+    navigation_debug.has_valid_frame = 1;
+
     (void)packet;
     DaemonReload(navigation_daemon_instance);
 }
@@ -405,6 +426,7 @@ Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_hand
     navigation_ctrl[NAVIGATION_LAST].status = NAVIGATION_STATUS_OFFLINE;
 
     conf.module_callback = NavigationRxCallback;
+    memset(&navigation_debug, 0, sizeof(navigation_debug));
     conf.usart_handle = navigation_usart_handle;
     conf.recv_buff_size = NAVIGATION_RX_BUFFER_SIZE;
     navigation_usart_instance = USARTRegister(&conf);

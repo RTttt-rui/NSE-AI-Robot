@@ -22,6 +22,15 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # 指定工程名称和语言类型
 project(basic_framework C CXX ASM)
 
+# 留空使用rtt_monitor_config.h默认选择；独立构建可用-DRTT_MONITOR_MODE=0..5覆盖。
+set(RTT_MONITOR_MODE "" CACHE STRING "Lower RTT monitor: 0=off,1=navigation,2=wheel,3=all wheels,4=yaw,5=navigation link")
+if(NOT RTT_MONITOR_MODE STREQUAL "")
+    if(NOT RTT_MONITOR_MODE MATCHES "^[0-5]$")
+        message(FATAL_ERROR "RTT_MONITOR_MODE must be empty or an integer between 0 and 5")
+    endif()
+    add_compile_definitions(RTT_MONITOR_MODE=${RTT_MONITOR_MODE})
+endif()
+
 # 选择构建类型
 set(CMAKE_BUILD_TYPE Debug) # Debug Release RelWithDebInfo MinSizeRel
 

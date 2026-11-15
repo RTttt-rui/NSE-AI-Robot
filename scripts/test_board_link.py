@@ -36,7 +36,10 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # for name in ("referee", "shoot", "upper_startup", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
 # 来源40b55f6旧入口缺少雷达假裁判回传回归，保留对照；当前入口见下方，补测宏开/关和UART帧。
 # for name in ("referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
-for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+# 来源7938118旧入口未包含全向轮与适配层回归；现新增chassis_kinematics，其余保持。
+# for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+# 本轮增加统一RTT模式/11通道回归，旧列表仅缺少"rtt_monitor"，其余保持。
+for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "chassis_kinematics", "rtt_monitor", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。

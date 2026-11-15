@@ -6,6 +6,7 @@
 #include "servo_motor.h"
 
 #include "chassis_power_adapter.h"
+#include "chassis_jscope.h"
 
 extern DJIMotorInstance *motor_lf;
 
@@ -26,6 +27,9 @@ void MotorControlTask()
 
     // ③ 将限幅后的output_current填入tx_buff并发送CAN
     DJIMotorTransmit();
+#if CHASSIS_JSCOPE_ENABLE
+    ChassisJScopeSample(); // 默认200Hz，只观测；在功率限制及CAN输出之后发送。
+#endif
 
     /* LK MF9025V2 YAW：独立发送0x141/0xA1，不占用DJI的0x200/0x1FF分组报文。 */
     LKMotorControl();

@@ -21,8 +21,10 @@ typedef enum
 typedef struct
 {
     float target_speed_aps;          // 电机转子目标角速度,单位 deg/s
+    float motor_target_speed_aps;    // 安装反向映射后的转子目标，与原始反馈同坐标
     float actual_speed_aps;          // 电机转子反馈角速度,单位 deg/s
-    float speed_error_aps;           // 目标速度 - 反馈速度,单位 deg/s
+    // 来源7938118旧误差混用了运动学/电机坐标；当前先按安装反向转换目标。
+    float speed_error_aps;           // motor_target_speed_aps - actual_speed_aps, deg/s
     float actual_current_raw;        // C620反馈原始电流值
     float actual_current_a;          // 换算后的实际电流,单位 A
     float electrical_power_w;        // 反馈电功率,单位 W

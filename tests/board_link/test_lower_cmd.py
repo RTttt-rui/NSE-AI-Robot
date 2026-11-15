@@ -75,6 +75,8 @@ static Chassis_Ctrl_Cmd_s chassis_cmd_send;
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_send;
 static Gimbal_Upload_Data_s gimbal_fetch_data;
 static int chassis_fetch_data;
+static ChassisJScopeCommand_s observed_command;
+void ChassisJScopeUpdateCommand(const ChassisJScopeCommand_s *command) { observed_command=*command; }
 static void *chassis_feed_sub=(void *)1, *gimbal_feed_sub=(void *)2;
 static void *chassis_cmd_pub=(void *)3, *gimbal_cmd_pub=(void *)4;
 static int hcan1;
@@ -234,6 +236,8 @@ int main(void) {
     receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_MID;
     nav_online=0;step();near(chassis_cmd_send.vx,0);near(chassis_cmd_send.vy,0);
     assert(sent.mode==BP_MODE_VISION && local_arm.enabled && arm.phase==2);nav_online=1;
+    assert(observed_command.navigation_selected && observed_command.remote_online && observed_command.local_enabled);
+    near(observed_command.vx_mm_s,0);near(observed_command.vy_mm_s,0);
     // Repeated physical left-up stops and rearming must work, without rebooting either board.
     for(unsigned i=0;i<3;i++) {
         uint16_t previous_epoch=arm.epoch;
@@ -288,7 +292,7 @@ int main(void) {
 }
 '''
 
-parts = ['#include "board_protocol.h"', '#include "nse_board_config.h"', '#include "stability_control.h"', 'NSEHealthSnapshot nse_health;',
+parts = ['#include "board_protocol.h"', '#include "nse_board_config.h"', '#include "stability_control.h"', '#include "chassis_kinematics.h"', '#include "chassis_jscope.h"', 'NSEHealthSnapshot nse_health;',
          enums, constants, switches, stubs]
 parts += [function(name) for name in ("CalcOffsetAngle", "RemoteControlSet",
                                     "NavigationControlSet", "ControlSourceIdleSet", "RobotCMDTask")]
@@ -298,7 +302,10 @@ with tempfile.TemporaryDirectory(prefix="nse_lower_cmd_") as directory:
     exe = Path(directory) / "lower_cmd.exe"
     cfile.write_text("\n".join(parts), encoding="utf-8")
     subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-I" + str(COMMON), str(cfile), str(COMMON / "board_protocol.c"),
+                    "-I" + str(COMMON), "-I" + str(LOWER / "application/chassis"),
+                    "-I" + str(LOWER / "bsp/jscope"),
+                    str(cfile), str(COMMON / "board_protocol.c"),
+                    str(LOWER / "application/chassis/chassis_kinematics.c"),
                     "-lm", "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 

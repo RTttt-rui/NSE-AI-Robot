@@ -7,6 +7,14 @@ static float chassis_power_ref_aps[CHASSIS_POWER_MOTOR_COUNT] = {0};
 static ChassisPowerAdapterDebug_s chassis_power_debug = {0};
 static uint8_t chassis_power_ready = 0;
 
+static float ChassisPowerAdapter_MotorRef(uint8_t index)
+{
+    DJIMotorInstance *motor = chassis_power_motor[index];
+    float ref = chassis_power_ref_aps[index];
+    if (motor && motor->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE) ref = -ref;
+    return ref;
+}
+
 static void ChassisPowerAdapter_UpdateDebug(void)
 {
     float actual_power_w = 0.0f;
@@ -22,7 +30,13 @@ static void ChassisPowerAdapter_UpdateDebug(void)
             continue;
 
         debug->actual_speed_aps = motor->measure.speed_aps;
+        /* 来源7938118旧误差停用；当前和速度PID采用同一转子坐标。 */
+#if 0
         debug->speed_error_aps = chassis_power_ref_aps[i] - motor->measure.speed_aps;
+#else
+        debug->motor_target_speed_aps = ChassisPowerAdapter_MotorRef(i);
+        debug->speed_error_aps = debug->motor_target_speed_aps - motor->measure.speed_aps;
+#endif
         debug->actual_current_raw = (float)motor->measure.real_current;
         debug->actual_current_a = motor->power_data.current_a;
         debug->electrical_power_w = motor->power_data.electrical_power_w;
@@ -98,7 +112,12 @@ void ChassisPowerAdapter_UpdateError(void)
         if (motor == 0)
             continue;
 
+        /* 来源7938118旧权重输入保留；避免反向电机到达目标仍分配虚假的大误差预算。 */
+#if 0
         ChassisPower_UpdateError(i, chassis_power_ref_aps[i] - motor->measure.speed_aps);
+#else
+        ChassisPower_UpdateError(i, ChassisPowerAdapter_MotorRef(i) - motor->measure.speed_aps);
+#endif
     }
 
     ChassisPowerAdapter_UpdateDebug();

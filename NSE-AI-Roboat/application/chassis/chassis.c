@@ -17,6 +17,7 @@
 #include "robot_def.h"
 
 #include "chassis_power_adapter.h"
+#include "rtt_monitor_config.h"
 #include "super_cap.h"
 #include "message_center.h"
 #include "referee_task.h"
@@ -77,6 +78,7 @@ static NSERamp spin_ramp; /* 942a506斜坡方案留存，默认不启用。 */
 /* 四轮逆解继续只作观测；当前自旋恢复用户确认有效的相对角差分PI。 */
 float chassis_spin_command_deg_s, chassis_observed_wz_deg_s;
 uint8_t chassis_observer_valid;
+ChassisVelocityDebug_s chassis_velocity_debug;
 static float chassis_motor_ref_lb, chassis_motor_ref_rb;  // 电机转子目标角速度,单位 deg/s
 
 /* 随动调试量：角度误差、误差变化率、目标/输出速度和保护状态。 */
@@ -248,6 +250,13 @@ static float ChassisFollowCalculate(float offset_angle, float yaw_feedforward,
     return chassis_follow_output_wz;
 }
 
+static void ChassisSetPowerLimit(void)
+{
+    /* 用户2026-11-15指定固定100W；功率模型和限流继续执行，裁判功率不覆盖该联调值。 */
+    ChassisPowerAdapter_SetLimit(NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT);
+    chassis_velocity_debug.power_limit_from_referee = 0;
+}
+
 void ChassisInit()
 {
     // 四个轮子的参数一样,改tx_id和反转标志位即可
@@ -260,20 +269,22 @@ void ChassisInit()
                 .Kd = 0,   // 0
                 .IntegralLimit = 3000,// 积分限幅
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,// PID优化选项
-                .MaxOut = 15000,// 输出限幅
+                /* 来源7938118：.MaxOut = 15000；按用户要求放宽四轮电流目标上限。 */
+                .MaxOut = CHASSIS_MOTOR_CURRENT_LIMIT_RAW,
                 .Output_LPF_RC = 0.3,// 输出滤波器RC
             },
              .current_PID = {
                 .Kp = 1,
                 .Ki = 0,   // 0
                 .Kd = 0,   // 0
-                .MaxOut = 15000,
+                /* 来源7938118：.MaxOut = 15000；C620协议命令上限16384。 */
+                .MaxOut = CHASSIS_MOTOR_CURRENT_LIMIT_RAW,
             },
         },
         .controller_setting_init_config = {
             .angle_feedback_source = MOTOR_FEED,
             .speed_feedback_source = MOTOR_FEED,
-            .outer_loop_type = SPEED_LOOP, // 设置为开环，电机设定值由下面的功率控制设定，不走普通的pid
+            .outer_loop_type = SPEED_LOOP, // 速度环输出电流目标，功率管理在PID之后限流
             .close_loop_type = SPEED_LOOP|CURRENT_LOOP, // 速度环+电流环 双环串级
         },
         .motor_type = M3508,
@@ -352,6 +363,7 @@ void ChassisInit()
 
     // 初始化底盘功率适配层,迁移底盘时优先检查此模块的电机绑定和功率配置.
     ChassisPowerAdapter_Init(motor_lf, motor_rf, motor_lb, motor_rb);
+    ChassisSetPowerLimit(); // 机器人初始化结束前即设置100W，不等待首个应用周期。
 
 }
 
@@ -375,8 +387,12 @@ static void MecanumCalculate()
 
 #if OMNI_DRIVE
 #define COS45 0.70710678f
-// 全向轮 X 型排列: 四个轮子距中心等距 (用 LF_CENTER 近似, 四个 CENTER 宏值相等时成立)
+// 来源7938118：旧麦轮力臂325mm不适用于本车465mm平行轮间距。
+#if 0
 #define OMNI_L (LF_CENTER)
+#else
+#define OMNI_L (CHASSIS_OMNI_LEVER_MM * DEGREE_2_RAD) // mm/(deg/s)
+#endif
 
 /**
  * @brief 四轮全向轮运动学解算 (X 型排列, 轮子互成 90°)
@@ -386,11 +402,19 @@ static void MecanumCalculate()
  */
 static void OmniCalculate()
 {
+    /* 来源7938118：旧内联投影保留；当前使用可回归的正逆解，平动符号不变。 */
+#if 0
     // 当前实车前后、左右方向均与命令相反，因此反转 vx 和 vy 投影项；wz 保持不变。
     vt_rf =  chassis_vy * COS45 + chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
     vt_lf = -chassis_vy * COS45 + chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
     vt_lb = -chassis_vy * COS45 - chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
     vt_rb =  chassis_vy * COS45 - chassis_vx * COS45 + chassis_cmd_recv.wz * OMNI_L;
+#else
+    ChassisBodyVelocity_s body = {chassis_vx, chassis_vy, chassis_cmd_recv.wz};
+    float wheel[4];
+    (void)ChassisOmniInverse(&body, CHASSIS_OMNI_LEVER_MM, wheel);
+    vt_lf = wheel[0]; vt_rf = wheel[1]; vt_lb = wheel[2]; vt_rb = wheel[3];
+#endif
 }
 #endif /* OMNI_DRIVE */
 
@@ -420,9 +444,32 @@ static void LimitChassisOutput()
  */
 static void EstimateSpeed()
 {
+    /* 来源7938118空估速函数保留作对照，当前实现见下方。 */
+#if 0
     // 根据电机速度和陀螺仪的角速度进行解算,还可以利用加速度计判断是否打滑(如果有)
     // chassis_feedback_data.vx vy wz =
     //  ...
+#else
+    chassis_velocity_debug.tick_ms = HAL_GetTick();
+    chassis_velocity_debug.body = (ChassisBodyVelocity_s){0};
+    chassis_observer_valid = chassis_velocity_debug.valid = 0;
+    chassis_observed_wz_deg_s = 0;
+#if OMNI_DRIVE
+    DJIMotorInstance *wheels[4] = {motor_lf, motor_rf, motor_lb, motor_rb};
+    float linear[4];
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        if (!wheels[i] || !wheels[i]->feed_cnt || !DaemonIsOnline(wheels[i]->daemon)) return;
+        float speed = wheels[i]->measure.speed_aps;
+        if (wheels[i]->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE) speed = -speed;
+        if (!isfinite(speed)) return;
+        linear[i] = speed / CHASSIS_WHEEL_LINEAR_TO_MOTOR_APS;
+    }
+    chassis_observer_valid = chassis_velocity_debug.valid =
+        ChassisOmniForward(linear, CHASSIS_OMNI_LEVER_MM, &chassis_velocity_debug.body);
+    chassis_observed_wz_deg_s = chassis_velocity_debug.body.wz_deg_s;
+#endif
+#endif
 }
 
 /* 机器人底盘控制核心任务 */
@@ -443,12 +490,17 @@ void ChassisTask()
     chassis_cmd_recv.offset_angle = 0.0f;
 #endif
 
-    // 设置功率上限（从裁判系统获取，若裁判系统未就绪则用默认80W）
+    /* 来源7938118：旧裁判优先/80W降级保留。用户现要求固定100W，生效实现见#else。 */
+#if 0
     RefereeBoardStatus live_referee;
     RefereeGetBoardStatus(&live_referee);
+    chassis_velocity_debug.power_limit_from_referee = !!(live_referee.valid & BP_REF_STATE);
     /* 缺失数据时保留明确的80W降级配置；有效裁判值优先，不能一直使用初始化假数据。 */
     ChassisPowerAdapter_SetLimit((live_referee.valid&BP_REF_STATE)?
         live_referee.chassis_power_limit_w:NAVIGATION_DEFAULT_CHASSIS_POWER_LIMIT);
+#else
+    ChassisSetPowerLimit();
+#endif
     if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE)
     { // 如果出现重要模块离线或遥控器设置为急停,让电机停止
         DJIMotorStop(motor_lf);
@@ -553,6 +605,8 @@ void ChassisTask()
     }
 
     /* 逆解当前X型全向轮；必须先恢复各电机安装反向，统一到运动学轮缘坐标。 */
+    /* 来源7938118：旧观测只求wz；当前完整正解位于EstimateSpeed。 */
+#if 0
     chassis_observer_valid=0;
 #if OMNI_DRIVE
     DJIMotorInstance *wheels[4]={motor_lf,motor_rf,motor_lb,motor_rb};
@@ -565,6 +619,7 @@ void ChassisTask()
     }
     chassis_observed_wz_deg_s=valid?sum/(4.0f*OMNI_L):0;
     chassis_observer_valid=valid;
+#endif
 #endif
     // 根据云台和底盘的角度offset将控制量映射到底盘坐标系上
     // 底盘逆时针旋转为角度正方向;云台命令的方向以云台指向的方向为x,采用右手系(x指向正北时y在正东)
@@ -631,7 +686,8 @@ void ChassisTask()
     chassis_power_info.actual_power_w  = ChassisPowerAdapter_GetActualPower();
     chassis_power_info.power_limit_w   = ChassisPowerAdapter_GetLimit();
 
-    // RTT 日志: 每秒打印 motor_lf 速度和电流
+    /* 来源7938118：旧LF文本保留对照；当前由统一单轮11通道模式显示，避免格式化文本干扰控制。 */
+#if 0
     {
         static int log_cnt = 0;
         if (++log_cnt >= 100)
@@ -644,6 +700,7 @@ void ChassisTask()
             LOG("LF 速度=%s °/s  电流=%s  功率=%s W", spd, cur, pwr);
         }
     }
+#endif
 }
 
 

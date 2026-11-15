@@ -9,6 +9,8 @@
 #include "rm_referee.h"
 #include "message_center.h"
 #include "general_def.h"
+#include "chassis_kinematics.h"
+#include "chassis_jscope.h"
 #include "dji_motor.h"
 #include "board_link.h"
 #include "nse_board_config.h"
@@ -169,8 +171,17 @@ static void NavigationControlSet()
     if (navigation_data != NULL && NavigationUSARTIsOnline() &&
         NavigationUSARTGetStatus() == NAVIGATION_STATUS_OK)
     {
+        /* 来源7938118：原换算和方向完整保留；当前通过可回归函数执行同一映射。 */
+#if 0
         chassis_cmd_send.vx = -navigation_data[NAVIGATION_TEMP].vx * 1000.0f; // 将m/s -> mm/s
         chassis_cmd_send.vy = -navigation_data[NAVIGATION_TEMP].vy * 1000.0f;
+#else
+        ChassisBodyVelocity_s body;
+        (void)ChassisNavigationToBody(navigation_data[NAVIGATION_TEMP].vx,
+                                    navigation_data[NAVIGATION_TEMP].vy, &body);
+        chassis_cmd_send.vx = body.vx_mm_s;
+        chassis_cmd_send.vy = body.vy_mm_s;
+#endif
     }
     else
     {
@@ -345,6 +356,16 @@ void RobotCMDTask(void)
 
     PubPushMessage(chassis_cmd_pub, &chassis_cmd_send);
     PubPushMessage(gimbal_cmd_pub, &gimbal_cmd_send);
+#if CHASSIS_JSCOPE_ENABLE
+    const ChassisJScopeCommand_s observed = {
+        .vx_mm_s = chassis_cmd_send.vx, .vy_mm_s = chassis_cmd_send.vy,
+        .zero_force = chassis_cmd_send.chassis_mode == CHASSIS_ZERO_FORCE,
+        .navigation_selected = rc_ok && out.switch_right == RC_SW_MID,
+        .remote_online = rc_ok, .local_enabled = local_arm.enabled,
+        .yaw_ready = gimbal_fetch_data.yaw_follow_ready,
+    };
+    ChassisJScopeUpdateCommand(&observed);
+#endif
     out.large_yaw_cdeg = (int16_t)(gimbal_fetch_data.yaw_encoder_relative_angle * 100.0f);
     out.lower_ready = gimbal_fetch_data.yaw_follow_ready ? 3u : 0u;
     /* chassis_wz_for_gimbal来自偏角差分，未完成惯性实测标定，因此本版不声称该速度有效。 */

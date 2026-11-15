@@ -56,6 +56,16 @@ typedef struct
 
 typedef struct
 {
+    Navigation_Ctrl_s command; // 最后合法速度；status及计数是当前诊断状态
+    uint32_t last_valid_ms, age_ms, interval_ms;
+    uint8_t has_valid_frame, online;
+} Navigation_Debug_s;
+
+/* 任务上下文只读诊断快照；不喂狗、不改变合法性或延长速度有效期。 */
+void NavigationUSARTGetDebug(Navigation_Debug_s *snapshot);
+
+typedef struct
+{
     uint8_t is_recover;
     uint8_t self_status;
     uint8_t zone_status;
