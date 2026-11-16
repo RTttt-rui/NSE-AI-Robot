@@ -21,7 +21,7 @@ typedef enum
 typedef struct
 {
     float target_speed_aps;          // 电机转子目标角速度,单位 deg/s
-    float motor_target_speed_aps;    // 安装反向映射后的转子目标，与原始反馈同坐标
+    float motor_target_speed_aps;    // 本电机周期速度PID实际Ref，已按安装反向映射
     float actual_speed_aps;          // 电机转子反馈角速度,单位 deg/s
     // 来源7938118旧误差混用了运动学/电机坐标；当前先按安装反向转换目标。
     float speed_error_aps;           // motor_target_speed_aps - actual_speed_aps, deg/s
@@ -69,7 +69,7 @@ void ChassisPowerAdapter_SetMotorRef(float ref_lf_aps,
 /**
  * @brief 根据当前目标速度和反馈速度更新功率分配误差.
  *
- * @note 通常在 ChassisTask() 中每次更新目标速度后调用.
+ * @note 来源d8132b8原在ChassisTask调用；当前只由1kHz LimitCurrent在分配前调用.
  */
 void ChassisPowerAdapter_UpdateError(void);
 
@@ -89,6 +89,8 @@ uint8_t ChassisPowerAdapter_IsReady(void);
  * @brief 获取调试数据快照.
  */
 const ChassisPowerAdapterDebug_s *ChassisPowerAdapter_GetDebug(void);
+/* 跨任务读取时使用原子复制；GetDebug指针仅供调试/同电机任务内观察。 */
+void ChassisPowerAdapter_GetSnapshot(ChassisPowerAdapterDebug_s *snapshot);
 
 #ifdef __cplusplus
 }

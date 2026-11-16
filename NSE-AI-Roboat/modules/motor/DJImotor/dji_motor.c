@@ -252,6 +252,12 @@ void DJIMotorSetRef(DJIMotorInstance *motor, float ref)
 // CAN发送交由DJIMotorTransmit()完成,以便功率管理器在中间插入限幅
 void DJIMotorControl()
 {
+    /* 冻结本周期全部引用。仅发布侧成组更新还不够：任务可能在四轮PID计算中途切换。 */
+    float cycle_ref[DJI_MOTOR_CNT];
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    for (size_t i = 0; i < idx; ++i) cycle_ref[i] = dji_motor_instance[i]->motor_controller.pid_ref;
+    __set_PRIMASK(mask);
     DJIMotorInstance *motor;
     Motor_Control_Setting_s *motor_setting; // 电机控制参数
     Motor_Controller_s *motor_controller;   // 电机控制器
@@ -268,7 +274,8 @@ void DJIMotorControl()
         if(motor->stop_flag==MOTOR_STOP || !motor->feed_cnt || !DaemonIsOnline(motor->daemon)){
             motor->output_current=0;motor->runtime.target_current=0;continue;
         }
-        pid_ref = motor_controller->pid_ref;
+        /* 来源d8132b8：pid_ref = motor_controller->pid_ref; 每轮现用周期起点冻结的目标。 */
+        pid_ref = cycle_ref[i];
         if (motor_setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
             pid_ref *= -1;
 

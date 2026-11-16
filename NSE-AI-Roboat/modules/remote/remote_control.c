@@ -117,9 +117,25 @@ static void RemoteControlRxCallback()
  */
 static void RCLostCallback(void *id)
 {
+    /* 来源d8132b8：迟到回调可能清掉刚收到的遥控帧，并在正常DMA接收中重复重启。
+     * 当前在同一PRIMASK区内复查在线与清缓存；硬件错误恢复仍交给USART BSP。 */
+#if 0
     memset(rc_ctrl, 0, sizeof(rc_ctrl)); // 清空遥控器数据
     USARTServiceInit(rc_usart_instance); // 尝试重新启动接收
     LOGWARNING("[rc] remote control lost");
+#else
+    (void)id;
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    if (DaemonIsOnline(rc_daemon_instance))
+    {
+        __set_PRIMASK(mask);
+        return;
+    }
+    memset(rc_ctrl, 0, sizeof(rc_ctrl));
+    __set_PRIMASK(mask);
+    LOGWARNING("[rc] remote control lost");
+#endif
 }
 
 RC_ctrl_t *RemoteControlInit(UART_HandleTypeDef *rc_usart_handle)

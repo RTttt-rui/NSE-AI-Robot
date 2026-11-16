@@ -1,6 +1,8 @@
 #include "chassis_power_adapter.h"
 #include "power_manager_api.h"
 #include "string.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 static DJIMotorInstance *chassis_power_motor[CHASSIS_POWER_MOTOR_COUNT] = {0};
 static float chassis_power_ref_aps[CHASSIS_POWER_MOTOR_COUNT] = {0};
@@ -10,13 +12,23 @@ static uint8_t chassis_power_ready = 0;
 static float ChassisPowerAdapter_MotorRef(uint8_t index)
 {
     DJIMotorInstance *motor = chassis_power_motor[index];
+    /* 来源d8132b8旧值是最新发布引用；PID计算后若CMD再次更新，它尚未在本周期执行。
+     * 当前按速度PID实际Ref分配功率，与本周期电流输出对应。四轮没有额外速度前馈。 */
+#if 0
     float ref = chassis_power_ref_aps[index];
     if (motor && motor->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE) ref = -ref;
     return ref;
+#else
+    return motor ? motor->motor_controller.speed_PID.Ref : 0.0f;
+#endif
 }
 
 static void ChassisPowerAdapter_UpdateDebug(void)
 {
+    /* 发布侧也必须互斥：只锁读取不能防止发布中途被切走后复制到半帧。
+     * PRIMASK同样适用于RobotInit内全局关中断阶段，并完整恢复进入时状态。 */
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
     float actual_power_w = 0.0f;
 
     for (uint8_t i = 0; i < CHASSIS_POWER_MOTOR_COUNT; i++)
@@ -50,6 +62,7 @@ static void ChassisPowerAdapter_UpdateDebug(void)
     chassis_power_debug.predict_power_w = ChassisPower_GetPredictPower();
     chassis_power_debug.actual_power_w = actual_power_w;
     chassis_power_debug.power_limit_w = ChassisPower_GetLimit();
+    __set_PRIMASK(mask);
 }
 
 void ChassisPowerAdapter_Init(DJIMotorInstance *motor_lf,
@@ -76,7 +89,7 @@ void ChassisPowerAdapter_SetLimit(float power_limit_w)
         return;
 
     ChassisPower_SetLimit(power_limit_w);
-    ChassisPowerAdapter_UpdateDebug();
+    /* d8132b8旧调用：ChassisPowerAdapter_UpdateDebug(); 现仅在电机周期末发布完整快照。 */
 }
 
 void ChassisPowerAdapter_SetMotorRef(float ref_lf_aps,
@@ -84,6 +97,7 @@ void ChassisPowerAdapter_SetMotorRef(float ref_lf_aps,
                                      float ref_lb_aps,
                                      float ref_rb_aps)
 {
+    taskENTER_CRITICAL(); // 四轮目标作为一组更新，禁止电机任务在半组引用上执行PID。
     chassis_power_ref_aps[CHASSIS_POWER_LF] = ref_lf_aps;
     chassis_power_ref_aps[CHASSIS_POWER_RF] = ref_rf_aps;
     chassis_power_ref_aps[CHASSIS_POWER_LB] = ref_lb_aps;
@@ -98,7 +112,7 @@ void ChassisPowerAdapter_SetMotorRef(float ref_lf_aps,
     if (chassis_power_motor[CHASSIS_POWER_RB] != 0)
         DJIMotorSetRef(chassis_power_motor[CHASSIS_POWER_RB], ref_rb_aps);
 
-    ChassisPowerAdapter_UpdateDebug();
+    taskEXIT_CRITICAL();
 }
 
 void ChassisPowerAdapter_UpdateError(void)
@@ -120,7 +134,7 @@ void ChassisPowerAdapter_UpdateError(void)
 #endif
     }
 
-    ChassisPowerAdapter_UpdateDebug();
+    /* d8132b8旧调用：ChassisPowerAdapter_UpdateDebug(); 当前统一由LimitCurrent发布。 */
 }
 
 void ChassisPowerAdapter_LimitCurrent(void)
@@ -128,10 +142,54 @@ void ChassisPowerAdapter_LimitCurrent(void)
     if (!chassis_power_ready)
         return;
 
+    ChassisPowerAdapter_UpdateError(); // 唯一运行时权重写入点，与1kHz功率分配同周期。
     ChassisPower_Update();
     ChassisPowerAdapter_UpdateDebug();
 }
 
+float ChassisPowerAdapter_GetPredictPower(void)
+{
+    /* d8132b8旧调用：ChassisPowerAdapter_UpdateDebug(); getter现只读最近完整周期。 */
+    return chassis_power_debug.predict_power_w;
+}
+
+float ChassisPowerAdapter_GetActualPower(void)
+{
+    return chassis_power_debug.actual_power_w;
+}
+
+float ChassisPowerAdapter_GetLimit(void)
+{
+    /* 来源d8132b8：刷新全快照后读取缓存值；现直接读取原子float总限额，避免多写者。 */
+#if 0
+    ChassisPowerAdapter_UpdateDebug();
+    return chassis_power_debug.power_limit_w;
+#else
+    return ChassisPower_GetLimit();
+#endif
+}
+
+uint8_t ChassisPowerAdapter_IsReady(void)
+{
+    return chassis_power_ready;
+}
+
+const ChassisPowerAdapterDebug_s *ChassisPowerAdapter_GetDebug(void)
+{
+    return &chassis_power_debug;
+}
+
+void ChassisPowerAdapter_GetSnapshot(ChassisPowerAdapterDebug_s *snapshot)
+{
+    if (!snapshot) return;
+    taskENTER_CRITICAL();
+    *snapshot = chassis_power_debug;
+    taskEXIT_CRITICAL();
+}
+
+/* 来源d8132b8旧getter：读取时重写全局调试结构。停用原因：跨任务多写者与半帧观测。
+ * 当前实现位于上方，周期发布并通过GetSnapshot复制。 */
+#if 0 /* CHASSIS_POWER_DEBUG_GETTERS_D8132B8 */
 float ChassisPowerAdapter_GetPredictPower(void)
 {
     ChassisPowerAdapter_UpdateDebug();
@@ -150,13 +208,9 @@ float ChassisPowerAdapter_GetLimit(void)
     return chassis_power_debug.power_limit_w;
 }
 
-uint8_t ChassisPowerAdapter_IsReady(void)
-{
-    return chassis_power_ready;
-}
-
 const ChassisPowerAdapterDebug_s *ChassisPowerAdapter_GetDebug(void)
 {
     ChassisPowerAdapter_UpdateDebug();
     return &chassis_power_debug;
 }
+#endif

@@ -167,9 +167,15 @@ static void NavigationControlSet()
     chassis_cmd_send.wz = 0.0f;
     chassis_cmd_send.chassis_speed_buff = 100;
 
-    // 协议vy正方向为左,底盘应用vy正方向为右,因此这里取反.
+    /* 来源d8132b8：分开读在线、状态与裸缓存可能跨帧；且一帧错误立即清零。
+     * 当前一次取得尚未过期的最后合法命令，方向映射仍由原换算函数保持。 */
+#if 0
     if (navigation_data != NULL && NavigationUSARTIsOnline() &&
         NavigationUSARTGetStatus() == NAVIGATION_STATUS_OK)
+#else
+    Navigation_Ctrl_s navigation_command;
+    if (NavigationUSARTGetCommand(&navigation_command))
+#endif
     {
         /* 来源7938118：原换算和方向完整保留；当前通过可回归函数执行同一映射。 */
 #if 0
@@ -177,8 +183,8 @@ static void NavigationControlSet()
         chassis_cmd_send.vy = -navigation_data[NAVIGATION_TEMP].vy * 1000.0f;
 #else
         ChassisBodyVelocity_s body;
-        (void)ChassisNavigationToBody(navigation_data[NAVIGATION_TEMP].vx,
-                                    navigation_data[NAVIGATION_TEMP].vy, &body);
+        /* d8132b8旧输入：navigation_data[NAVIGATION_TEMP].vx/vy；现使用同帧快照。 */
+        (void)ChassisNavigationToBody(navigation_command.vx, navigation_command.vy, &body);
         chassis_cmd_send.vx = body.vx_mm_s;
         chassis_cmd_send.vy = body.vy_mm_s;
 #endif

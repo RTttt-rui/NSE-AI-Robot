@@ -23,14 +23,45 @@ static uint8_t navigation_parse_idx = 0;
 static uint32_t navigation_frame_count = 0;
 static uint32_t navigation_error_count = 0;
 static Navigation_Debug_s navigation_debug;
+static uint8_t navigation_command_expired;
+
+/* 任务临界区或接收ISR内调用。过期锁存，防止长期失联后时钟整圈回绕复活旧命令。 */
+static uint8_t NavigationCommandFresh(uint32_t now_ms)
+{
+    if (navigation_debug.has_valid_frame && !navigation_command_expired &&
+        (uint32_t)(now_ms - navigation_debug.last_valid_ms) >= NAVIGATION_COMMAND_TIMEOUT_MS)
+    {
+        navigation_command_expired = 1;
+        navigation_debug.timeout_count++;
+        navigation_ctrl[NAVIGATION_TEMP].status = NAVIGATION_STATUS_TIMEOUT;
+    }
+    return navigation_init_flag && navigation_debug.has_valid_frame && !navigation_command_expired;
+}
+
+uint8_t NavigationUSARTGetCommand(Navigation_Ctrl_s *command)
+{
+    if (!command) return 0;
+    taskENTER_CRITICAL();
+    uint8_t fresh = NavigationCommandFresh(HAL_GetTick());
+    *command = navigation_debug.command;
+    command->status = navigation_ctrl[NAVIGATION_TEMP].status;
+    command->frame_count = navigation_frame_count;
+    command->error_count = navigation_error_count;
+    if (!fresh) command->vx = command->vy = command->vz = 0;
+    taskEXIT_CRITICAL();
+    return fresh;
+}
 
 void NavigationUSARTGetDebug(Navigation_Debug_s *snapshot)
 {
     if (!snapshot) return;
     taskENTER_CRITICAL();
     *snapshot = navigation_debug;
-    snapshot->age_ms = snapshot->has_valid_frame ? HAL_GetTick() - snapshot->last_valid_ms : UINT32_MAX;
-    snapshot->online = navigation_init_flag && DaemonIsOnline(navigation_daemon_instance);
+    uint32_t now_ms = HAL_GetTick();
+    /* 来源d8132b8：旧online只看daemon计数；现与CMD共享精确100ms有效期。 */
+    snapshot->online = NavigationCommandFresh(now_ms);
+    snapshot->timeout_count = navigation_debug.timeout_count;
+    snapshot->age_ms = snapshot->has_valid_frame ? now_ms - snapshot->last_valid_ms : UINT32_MAX;
     snapshot->command.status = navigation_ctrl[NAVIGATION_TEMP].status;
     snapshot->command.frame_count = navigation_frame_count;
     snapshot->command.error_count = navigation_error_count;
@@ -285,6 +316,8 @@ static void NavigationResyncParser(void)
  */
 static void NavigationAcceptFrame(const uint8_t *packet, float vx, float vy, float vz, uint16_t checksum)
 {
+    uint32_t now_ms = HAL_GetTick();
+    (void)NavigationCommandFresh(now_ms); // 即使期间未被CMD读取，也记录长间隔内发生的超时。
     navigation_ctrl[NAVIGATION_LAST] = navigation_ctrl[NAVIGATION_TEMP];
 
     navigation_ctrl[NAVIGATION_TEMP].vx = vx;
@@ -295,12 +328,12 @@ static void NavigationAcceptFrame(const uint8_t *packet, float vx, float vy, flo
     navigation_ctrl[NAVIGATION_TEMP].frame_count = ++navigation_frame_count;
     navigation_ctrl[NAVIGATION_TEMP].error_count = navigation_error_count;
 
-    /* 只维护监控数据，原命令缓存/校验/看门狗处理不变；0ms同样是合法接收时刻。 */
-    uint32_t now_ms = HAL_GetTick();
+    /* 0ms同样是合法接收时刻；仅完整合法帧更新命令时间与过期锁存。 */
     navigation_debug.interval_ms = navigation_debug.has_valid_frame ? now_ms - navigation_debug.last_valid_ms : 0;
     navigation_debug.last_valid_ms = now_ms;
     navigation_debug.command = navigation_ctrl[NAVIGATION_TEMP];
     navigation_debug.has_valid_frame = 1;
+    navigation_command_expired = 0;
 
     (void)packet;
     DaemonReload(navigation_daemon_instance);
@@ -402,12 +435,20 @@ static void NavigationRxCallback(void)
 static void NavigationLostCallback(void *id)
 {
     (void)id;
+    /* 来源d8132b8：旧回调清空新命令、重置解析并重启UART，可能覆盖刚来的合法帧。
+     * 当前实现只在临界区按时间戳复查；串口硬件错误仍由BSP错误回调处理。 */
+#if 0
     memset(navigation_ctrl, 0, sizeof(navigation_ctrl));
     navigation_ctrl[NAVIGATION_TEMP].status = NAVIGATION_STATUS_TIMEOUT;
     navigation_ctrl[NAVIGATION_LAST].status = NAVIGATION_STATUS_TIMEOUT;
     NavigationResetParser();
     USARTServiceInit(navigation_usart_instance);
     LOGWARNING("[navigation] navigation usart lost");
+#else
+    taskENTER_CRITICAL();
+    (void)NavigationCommandFresh(HAL_GetTick());
+    taskEXIT_CRITICAL();
+#endif
 }
 
 
@@ -427,6 +468,7 @@ Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_hand
 
     conf.module_callback = NavigationRxCallback;
     memset(&navigation_debug, 0, sizeof(navigation_debug));
+    navigation_command_expired = 0;
     conf.usart_handle = navigation_usart_handle;
     conf.recv_buff_size = NAVIGATION_RX_BUFFER_SIZE;
     navigation_usart_instance = USARTRegister(&conf);
@@ -438,6 +480,7 @@ Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_hand
         .owner_id = NULL,
     };
     navigation_daemon_instance = DaemonRegister(&daemon_conf);
+    NSECheckTask(navigation_daemon_instance);
 
     osThreadDef(nav_referee_tx, NavigationRefereeTxTask, osPriorityBelowNormal, 0, 256);
     NSECheckTask(osThreadCreate(osThread(nav_referee_tx), NULL));
@@ -448,9 +491,15 @@ Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_hand
 
 uint8_t NavigationUSARTIsOnline(void)
 {
+    /* 来源d8132b8旧daemon门保留；当前命令有效性统一使用原子快照与100ms年龄。 */
+#if 0
     if (navigation_init_flag)
         return DaemonIsOnline(navigation_daemon_instance);
     return 0;
+#else
+    Navigation_Ctrl_s command;
+    return NavigationUSARTGetCommand(&command);
+#endif
 }
 
 

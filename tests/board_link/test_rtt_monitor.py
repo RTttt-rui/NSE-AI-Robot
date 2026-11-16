@@ -50,6 +50,7 @@ void EnterCritical(void) { assert(locks==0);locks++; }
 void ExitCritical(void) { assert(locks==1);locks--; }
 void NavigationUSARTGetDebug(Navigation_Debug_s *out) { *out=nav; }
 const ChassisPowerAdapterDebug_s *ChassisPowerAdapter_GetDebug(void) { return &power; }
+void ChassisPowerAdapter_GetSnapshot(ChassisPowerAdapterDebug_s *out) { *out=power; }
 int SEGGER_RTT_ConfigUpBuffer(unsigned channel,const char *name,void *buffer,unsigned size,unsigned flags) {
     assert(channel==1 && buffer && size==8192 && flags==0);
     unsigned fields=0;for(const char *p=name;*p;p++)if(*p=='f')fields++;

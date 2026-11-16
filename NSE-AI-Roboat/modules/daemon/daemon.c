@@ -30,8 +30,19 @@ DaemonInstance *DaemonRegister(Daemon_Init_Config_s *config)
 void DaemonReload(DaemonInstance *instance)
 {
     if (!instance) return;
+    /* 来源d8132b8下板旧实现；停用原因：计数递减可覆盖ISR刚喂狗的结果。
+     * 当前采用上板已回归的PRIMASK保护，回调保持在临界区外。 */
+#if 0 /* NSE_DAEMON_RELOAD_UNGUARDED_D8132B8 */
+    if (!instance) return;
     instance->temp_count = instance->reload_count;
     instance->offline_reported = 0;
+#else
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    instance->temp_count = instance->reload_count;
+    instance->offline_reported = 0;
+    __set_PRIMASK(mask);
+#endif
 }
 
 uint8_t DaemonIsOnline(DaemonInstance *instance)
@@ -41,6 +52,9 @@ uint8_t DaemonIsOnline(DaemonInstance *instance)
 
 void DaemonTask()
 {
+    /* 来源d8132b8下板旧实现；停用原因：计数递减可覆盖ISR刚喂狗的结果。
+     * 当前采用上板已回归的PRIMASK保护，回调保持在临界区外。 */
+#if 0 /* NSE_DAEMON_TASK_UNGUARDED_D8132B8 */
     DaemonInstance *dins; // 提高可读性同时降低访存开销
     for (size_t i = 0; i < idx; ++i)
     {
@@ -55,6 +69,29 @@ void DaemonTask()
             // @todo 为蜂鸣器/led等增加离线报警的功能,非常关键!
         }
     }
+#else
+    for (size_t i = 0; i < idx; ++i)
+    {
+        DaemonInstance *dins = daemon_instances[i];
+        offline_callback callback = NULL;
+        void *owner = NULL;
+        uint32_t mask = __get_PRIMASK();
+        __disable_irq();
+        if (dins->temp_count > 0)
+            dins->temp_count--;
+        else if (dins->callback && !dins->offline_reported)
+        {
+            dins->offline_reported = 1;
+            callback = dins->callback;
+            owner = dins->owner_id;
+        }
+        __set_PRIMASK(mask);
+        /* ISR可在解锁后重新喂狗；此时跳过已失效的离线通知。
+         * 不在关中断区打印日志或重启外设接收。 */
+        if (callback && !DaemonIsOnline(dins))
+            callback(owner);
+    }
+#endif
 }
 // (需要id的原因是什么?) 下面是copilot的回答!
 // 需要id的原因是因为有些module可能有多个实例,而我们需要知道具体是哪个实例offline

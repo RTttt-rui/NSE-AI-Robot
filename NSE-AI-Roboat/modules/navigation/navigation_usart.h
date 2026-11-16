@@ -17,6 +17,7 @@
 #define NAVIGATION_CHECKSUM_CALC_LEN 13u
 #define NAVIGATION_RX_BUFFER_SIZE 64u
 #define NAVIGATION_OFFLINE_RELOAD_COUNT 10u
+#define NAVIGATION_COMMAND_TIMEOUT_MS 100u // 30Hz输入约3帧；CMD以时间戳精确判断有效期
 
 #define NAVIGATION_REFEREE_FRAME_SIZE 26u
 #define NAVIGATION_REFEREE_FRAME_HEADER 0xFFu
@@ -57,12 +58,15 @@ typedef struct
 typedef struct
 {
     Navigation_Ctrl_s command; // 最后合法速度；status及计数是当前诊断状态
-    uint32_t last_valid_ms, age_ms, interval_ms;
+    uint32_t last_valid_ms, age_ms, interval_ms, timeout_count;
     uint8_t has_valid_frame, online;
 } Navigation_Debug_s;
 
-/* 任务上下文只读诊断快照；不喂狗、不改变合法性或延长速度有效期。 */
+/* 任务上下文诊断快照；读取可锁存已发生的超时，但不喂狗、不延长速度有效期。 */
 void NavigationUSARTGetDebug(Navigation_Debug_s *snapshot);
+/* 一次复制完整合法命令；坏帧不更新它。返回1只代表年龄<100ms且曾收到合法帧。
+ * 返回0时输出vx/vy/vz归零；任务上下文调用，不用parse status替代有效期。 */
+uint8_t NavigationUSARTGetCommand(Navigation_Ctrl_s *command);
 
 typedef struct
 {

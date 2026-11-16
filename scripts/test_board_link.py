@@ -39,7 +39,8 @@ with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:
 # 来源7938118旧入口未包含全向轮与适配层回归；现新增chassis_kinematics，其余保持。
 # for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
 # 本轮增加统一RTT模式/11通道回归，旧列表仅缺少"rtt_monitor"，其余保持。
-for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_cmd", "bsp", "power", "chassis_kinematics", "rtt_monitor", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
+# 2026-11-16链路复查新增lower_remote；原d8132b8入口无此项，其余保持。
+for name in ("referee", "navigation_referee", "shoot", "upper_startup", "transport_timing", "daemon", "lower_remote", "lower_cmd", "bsp", "power", "chassis_kinematics", "rtt_monitor", "imu_snapshot", "lower_motor", "lower_yaw_return", "chassis_spin_restore"):
     subprocess.run([__import__("sys").executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 
 # 历史实现：e563b96；稳定性优化前版本，仅作对照，当前实现见上方。

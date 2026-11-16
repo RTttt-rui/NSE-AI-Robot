@@ -45,7 +45,9 @@ void ChassisJScopeSample(void)
     if (command.yaw_ready) status |= 1u << 9;
     if (velocity.valid) status |= 1u << 10;
 
-    const ChassisPowerAdapterDebug_s *power = ChassisPowerAdapter_GetDebug();
+    ChassisPowerAdapterDebug_s power_snapshot;
+    ChassisPowerAdapter_GetSnapshot(&power_snapshot);
+    const ChassisPowerAdapterDebug_s *power = &power_snapshot;
     /* vx/vy统一成与ROS导航输入可直接比较的符号；只对显示副本取反。 */
 #if RTT_MONITOR_MODE == RTT_MONITOR_NAVIGATION
     const float signals[11] = {

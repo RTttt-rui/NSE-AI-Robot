@@ -169,6 +169,44 @@ static void check_navigation_diagnostics(void) {
     puts("PASS: real navigation read-only diagnostics, 30Hz interval, split RX, bad checksum, timeout retention and clock wrap");
 }
 
+static void check_navigation_continuity(void) {
+    uint8_t frame[15]={0xa5,0,0,0x80,0x3f,0,0,0,0,0,0,0,0,0x64,1};
+    Navigation_Ctrl_s command;Navigation_Debug_s debug;
+    tick=1000;memcpy(uart.recv_buff,frame,15);uart.recv_len=15;NavigationRxCallback();
+    assert(!NavigationUSARTGetCommand(NULL));
+    for(unsigned n=0;n<300;n++) {
+        uint32_t start=tick;unsigned interval=n%3==2?34:33;
+        for(unsigned age=0;age<interval;age+=5) {
+            tick=start+age;assert(NavigationUSARTGetCommand(&command));near(command.vx,1);
+        }
+        tick=start+interval;NavigationRxCallback();
+    }
+    uint32_t received=tick;NavigationUSARTGetDebug(&debug);
+    uint32_t seq=debug.command.frame_count,errors=debug.command.error_count,timeouts=debug.timeout_count;
+    tick=received+20;uart.recv_buff[14]^=1;NavigationRxCallback();
+    assert(NavigationUSARTGetCommand(&command));near(command.vx,1);
+    assert(command.status==NAVIGATION_STATUS_CHECKSUM_ERROR && command.error_count==errors+1);
+    assert(command.frame_count==seq);
+    tick=received+99;assert(NavigationUSARTGetCommand(&command));
+    tick=received+100;assert(!NavigationUSARTGetCommand(&command));near(command.vx,0);near(command.vy,0);
+    NavigationUSARTGetDebug(&debug);assert(debug.timeout_count==timeouts+1 && !debug.online);
+    NavigationLostCallback(NULL);NavigationLostCallback(NULL);
+    NavigationUSARTGetDebug(&debug);assert(debug.timeout_count==timeouts+1);
+    uint8_t zero[15]={0xa5,0,0,0,0,0,0,0,0,0,0,0,0,0xa5,0};
+    memcpy(uart.recv_buff,zero,15);NavigationRxCallback();NavigationLostCallback(NULL);
+    assert(NavigationUSARTGetCommand(&command));near(command.vx,0);
+    assert(command.status==NAVIGATION_STATUS_OK);
+    daemon.online=0;memcpy(uart.recv_buff,frame,15);tick+=1;NavigationRxCallback();
+    assert(NavigationUSARTGetCommand(&command));near(command.vx,1);
+    memcpy(uart.recv_buff,frame,15);memcpy(uart.recv_buff+15,zero,15);uart.recv_len=30;NavigationRxCallback();
+    assert(NavigationUSARTGetCommand(&command));near(command.vx,0);
+    tick=UINT32_MAX-50u;memcpy(uart.recv_buff,frame,15);uart.recv_len=15;NavigationRxCallback();
+    tick=48;assert(NavigationUSARTGetCommand(&command));
+    tick=49;assert(!NavigationUSARTGetCommand(&command));
+    tick=UINT32_MAX-40u;assert(!NavigationUSARTGetCommand(&command));
+    puts("PASS: real navigation 30Hz held commands, bad frame isolation, zero, exact 99/100ms, delayed callback, coalescing and wrap latch");
+}
+
 #if NAVIGATION_FAKE_REFEREE_ENABLE
 /* 固定期望边界/中点，不复制生产插值公式；持续更新active检验不会每周期重启。 */
 static void at(uint32_t elapsed,float hp,uint8_t recover) {
@@ -186,7 +224,8 @@ static void at(uint32_t elapsed,float hp,uint8_t recover) {
 
 int main(void) {
     assert(NavigationUSARTInit(&handle)!=NULL && registrations==1);
-    assert(NavigationUSARTIsOnline() && NavigationUSARTGetStatus()==NAVIGATION_STATUS_OFFLINE);
+    // d8132b8旧断言将未收帧mock误判在线；现在必须有未过期合法命令。
+    assert(!NavigationUSARTIsOnline() && NavigationUSARTGetStatus()==NAVIGATION_STATUS_OFFLINE);
     assert(!NavigationGetRefereeTxStatus(NULL));
     assert_real(); // 未进入导航且没有真实裁判，不凭空发出状态帧。
     real_valid=1; assert_real();
@@ -239,6 +278,7 @@ int main(void) {
     assert(!NavigationEncodeRefereeFrame(&real_status,NULL));
     assert(critical_depth==0 && real_reads>0);
     check_navigation_diagnostics();
+    check_navigation_continuity();
 }
 '''
 

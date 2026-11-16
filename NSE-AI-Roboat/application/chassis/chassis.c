@@ -434,7 +434,8 @@ static void LimitChassisOutput()
                                     chassis_motor_ref_rf,
                                     chassis_motor_ref_lb,
                                     chassis_motor_ref_rb);
-    ChassisPowerAdapter_UpdateError();
+    /* 来源d8132b8旧调用：ChassisPowerAdapter_UpdateError();
+     * 当前权重只在1kHz LimitCurrent中更新，避免200Hz/1kHz跨任务半组double误差。 */
 }
 
 /**

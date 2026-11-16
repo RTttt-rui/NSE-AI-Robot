@@ -39,17 +39,29 @@ typedef struct { void *can_handle; uint32_t tx_id; } CAN_Init_Config_s;
 typedef struct { uint8_t tx_buff[8]; } CANInstance;
 typedef struct { int online; } DaemonInstance;
 static float DWT_GetDeltaT(uint32_t *p) { *p += 1000; return .001f; }
-static int DaemonIsOnline(DaemonInstance *d) { return d && d->online; }
+static void (*control_hook)(void);
+static int DaemonIsOnline(DaemonInstance *d) {
+    if(control_hook){void(*hook)(void)=control_hook;control_hook=NULL;hook();}
+    return d && d->online;
+}
+static uint32_t test_primask;
+static uint32_t __get_PRIMASK(void){return test_primask;}
+static void __disable_irq(void){test_primask=1;}
+static void __set_PRIMASK(uint32_t mask){test_primask=mask;}
 #define CANTransmit(sender, timeout) ((void)(sender), (void)(timeout))
 '''
 state = r'''
-static DJIMotorInstance motor, *dji_motor_instance[] = {&motor};
-static const size_t idx=1;
+/* d8132b8旧状态仅有一个实例；现可在最后场景扩展为真实四轮周期。 */
+static DJIMotorInstance motor,extra[3],*dji_motor_instance[] = {&motor,&extra[0],&extra[1],&extra[2]};
+static size_t idx=1;
 static CANInstance sender_assignment[6];
 static uint8_t sender_enable_flag[6]={1};
 static int command(void) {
     return (int16_t)((uint16_t)sender_assignment[0].tx_buff[0]<<8 |
                      sender_assignment[0].tx_buff[1]);
+}
+static void ReplaceCycleTargets(void) {
+    for(unsigned i=0;i<4;i++)dji_motor_instance[i]->motor_controller.pid_ref=2000+(float)i;
 }
 '''
 tests = r'''
@@ -98,6 +110,19 @@ int main(void) {
     assert(motor.motor_controller.pid_ref==-10263.606f); // 1m/s目标没有被误当成电流码钳位。
     daemon.online=0;DJIMotorControl();DJIMotorTransmit();assert(command()==0);
     daemon.online=1;DJIMotorStop(&motor);DJIMotorControl();DJIMotorTransmit();assert(command()==0);
+    // PID第一轮检查反馈时模拟CMD切入发布新组。当前周期必须四轮都执行旧组，下周期才执行新组。
+    idx=4;
+    for(unsigned i=0;i<4;i++) {
+        DJIMotorInstance *m=dji_motor_instance[i];m->daemon=&daemon;m->feed_cnt=1;
+        m->motor_settings.close_loop_type=SPEED_LOOP;m->motor_settings.outer_loop_type=SPEED_LOOP;
+        m->motor_settings.motor_reverse_flag=MOTOR_DIRECTION_NORMAL;
+        cfg=(PID_Init_Config_s){.Kp=1,.MaxOut=20000};PIDInit(&m->motor_controller.speed_PID,&cfg);
+        m->motor_controller.pid_ref=100+(float)i;DJIMotorEnable(m);
+    }
+    control_hook=ReplaceCycleTargets;DJIMotorControl();
+    for(unsigned i=0;i<4;i++)assert(dji_motor_instance[i]->motor_controller.speed_PID.Ref==100+(float)i);
+    DJIMotorControl();
+    for(unsigned i=0;i<4;i++)assert(dji_motor_instance[i]->motor_controller.speed_PID.Ref==2000+(float)i);
     puts("PASS: production lower motor stop/reset, stale feedback and final CAN bounds");
 }
 '''

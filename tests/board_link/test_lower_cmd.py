@@ -106,8 +106,10 @@ static int RemoteControlSnapshot(RC_ctrl_t *out,uint16_t *seq,uint16_t *age) {
     *out=receiver; *seq=++remote_seq; *age=rc_online?0:100; return rc_online;
 }
 static void RefereeGetBoardStatus(RefereeBoardStatus *out) { *out=referee; }
-static int NavigationUSARTIsOnline(void) { return nav_online; }
-static int NavigationUSARTGetStatus(void) { return nav_status; }
+/* d8132b8旧mock分开取状态；当前原子命令接口只用有效期授权。 */
+static int NavigationUSARTGetCommand(Navigation_Ctrl_s *out) {
+    *out=navigation_data[0];(void)nav_status;return nav_online;
+}
 /* 假裁判自身时序由test_navigation_referee覆盖；此处捕获真实CMD每周期传入的档位和时钟。 */
 static uint8_t fake_requested;
 static uint32_t fake_requested_at;
@@ -238,6 +240,8 @@ int main(void) {
     assert(sent.mode==BP_MODE_VISION && local_arm.enabled && arm.phase==2);nav_online=1;
     assert(observed_command.navigation_selected && observed_command.remote_online && observed_command.local_enabled);
     near(observed_command.vx_mm_s,0);near(observed_command.vy_mm_s,0);
+    nav_status=4;step();near(chassis_cmd_send.vx,-200);near(chassis_cmd_send.vy,300);
+    nav_status=NAVIGATION_STATUS_OK;
     // Repeated physical left-up stops and rearming must work, without rebooting either board.
     for(unsigned i=0;i<3;i++) {
         uint16_t previous_epoch=arm.epoch;

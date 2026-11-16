@@ -23,6 +23,7 @@ typedef struct { int online; } DaemonInstance;
 typedef struct {
     struct { float speed_aps; int16_t real_current; } measure;
     struct { int motor_reverse_flag; } motor_settings;
+    struct { struct { float Ref; } speed_PID; } motor_controller;
     struct { float current_a,electrical_power_w,predict_power_w,predict_power_after_w,power_budget_w; } power_data;
     struct { float speed_loop_current, current_loop_output; } runtime;
     DaemonInstance *daemon;
@@ -56,8 +57,22 @@ ChassisVelocityDebug_s chassis_velocity_debug;
 static uint8_t chassis_observer_valid;
 static float chassis_observed_wz_deg_s;
 uint32_t HAL_GetTick(void) { return 100; }
+static unsigned critical_depth,inject,pending,writes,cycle_reads;
+static float expected_refs[4];
+static void ObserveMotorCycle(void);
+void EnterCritical(void) { assert(!critical_depth);critical_depth=1; }
+void ExitCritical(void) {
+    assert(critical_depth==1);critical_depth=0;
+    if(pending){pending=0;ObserveMotorCycle();}
+}
+uint32_t __get_PRIMASK(void) { return critical_depth; }
+void __disable_irq(void) { critical_depth=1; }
+void __set_PRIMASK(uint32_t mask) { assert(critical_depth);critical_depth=mask; }
 static float limit=80, errors[4];
-void DJIMotorSetRef(DJIMotorInstance *motor,float ref) { motor->ref=ref; }
+void DJIMotorSetRef(DJIMotorInstance *motor,float ref) {
+    assert(critical_depth==1);motor->ref=ref;
+    if(inject && ++writes==2)pending=1;
+}
 void ChassisPower_Init(DJIMotorInstance *a,DJIMotorInstance *b,DJIMotorInstance *c,DJIMotorInstance *d) {
     assert(a==motor_lf && b==motor_rf && c==motor_lb && d==motor_rb);
 }
@@ -69,9 +84,15 @@ void ChassisPower_Update(void) {
         wheels[i].output_current=fmaxf(-123,fminf(123,wheels[i].output_current));
     }
 }
-float ChassisPower_GetPredictPower(void) { return 42; }
+float ChassisPower_GetPredictPower(void) { assert(critical_depth==1);return 42; }
 float ChassisPower_GetLimit(void) { return limit; }
 static void near(float a,float b) { assert(fabsf(a-b)<.01f); }
+static void ObserveMotorCycle(void) {
+    assert(!critical_depth);
+    for(unsigned i=0;i<4;i++)near(wheels[i].ref,expected_refs[i]);
+    for(unsigned i=0;i<4;i++)wheels[i].motor_controller.speed_PID.Ref=wheels[i].ref;
+    cycle_reads++;ChassisPowerAdapter_LimitCurrent();
+}
 '''
 checks = r'''
 int main(void) {
@@ -94,6 +115,7 @@ int main(void) {
             for(unsigned i=0;i<4;i++) {
                 wheels[i].motor_settings.motor_reverse_flag=(mask>>i)&1;
                 wheels[i].measure.speed_aps=linear[i]*CHASSIS_WHEEL_LINEAR_TO_MOTOR_APS*((mask>>i)&1?-1:1);
+                wheels[i].motor_controller.speed_PID.Ref=wheels[i].measure.speed_aps; // 模拟本周期真实速度PID已执行。
                 wheels[i].daemon=&online;wheels[i].feed_cnt=1;
             }
             ChassisPowerAdapter_Init(motor_lf,motor_rf,motor_lb,motor_rb);
@@ -107,9 +129,10 @@ int main(void) {
             near(chassis_velocity_debug.body.vx_mm_s,bodies[n].vx_mm_s);
             near(chassis_velocity_debug.body.vy_mm_s,bodies[n].vy_mm_s);
             near(chassis_observed_wz_deg_s,bodies[n].wz_deg_s);
-            wheels[0].measure.speed_aps+=50;ChassisPowerAdapter_UpdateError();
+            // 反馈在200Hz应用之后改变，1kHz限流入口必须自行更新误差。
+            wheels[0].measure.speed_aps+=50;
             ChassisPowerAdapter_LimitCurrent();near(errors[0],-50);
-            ChassisPowerAdapterDebug_s debug=*ChassisPowerAdapter_GetDebug();
+            ChassisPowerAdapterDebug_s debug;ChassisPowerAdapter_GetSnapshot(&debug);
             near(debug.motor[0].speed_error_aps,-50);
             near(debug.motor[0].motor_target_speed_aps,wheels[0].ref*((mask&1)?-1:1));
             near(debug.power_limit_w,100);
@@ -137,12 +160,35 @@ int main(void) {
     }
     assert(!ChassisNavigationToBody(NAN,0,&body));near(body.vx_mm_s,0);
     near(CHASSIS_MOTOR_CURRENT_LIMIT_RAW,16384);
+    for(unsigned i=0;i<4;i++) {
+        expected_refs[i]=100+(float)i*100;
+        wheels[i].motor_settings.motor_reverse_flag=0;
+        wheels[i].measure.speed_aps=expected_refs[i];
+    }
+    // 模拟四轮更新中途发生任务切换；真正读取只能在整组发布后执行。
+    inject=1;writes=0;ChassisPowerAdapter_SetMotorRef(100,200,300,400);
+    assert(cycle_reads==1 && writes==4 && !pending && !critical_depth);
+    for(unsigned i=0;i<4;i++)near(errors[i],0);
+    // CMD已发布下一组引用、但本周期PID仍是上一组时，功率权重必须沿用实际执行的PID Ref。
+    inject=0;ChassisPowerAdapter_SetMotorRef(999,999,999,999);
+    ChassisPowerAdapter_LimitCurrent();for(unsigned i=0;i<4;i++)near(errors[i],0);
+    // Getter不得刷新或改写电机周期发布的数据。
+    ChassisPowerAdapterDebug_s before=*ChassisPowerAdapter_GetDebug();
+    wheels[0].measure.speed_aps=999;
+    (void)ChassisPowerAdapter_GetPredictPower();(void)ChassisPowerAdapter_GetActualPower();
+    assert(memcmp(&before,ChassisPowerAdapter_GetDebug(),sizeof(before))==0);
+    ChassisPowerAdapter_GetSnapshot(NULL);
+    // 初始化时本来就可能关中断；发布侧必须保留原PRIMASK而不是无条件开中断。
+    critical_depth=1;ChassisPowerAdapter_Init(motor_lf,motor_rf,motor_lb,motor_rb);
+    assert(critical_depth==1);critical_depth=0;
     puts("PASS: production omni signs/scales/roundtrip, estimator invalidity and power errors for all 16 reversal masks");
 }
 '''
 with tempfile.TemporaryDirectory(prefix="nse_chassis_") as directory:
     temp = Path(directory)
-    for name, content in {"dji_motor.h": motor_header, "power_manager_api.h": power_header}.items():
+    for name, content in {"dji_motor.h": motor_header, "power_manager_api.h": power_header,
+                          "FreeRTOS.h":"#pragma once\n#include <stdint.h>\nuint32_t __get_PRIMASK(void);\nvoid __disable_irq(void);\nvoid __set_PRIMASK(uint32_t);\n",
+                          "task.h":"#pragma once\nvoid EnterCritical(void);\nvoid ExitCritical(void);\n#define taskENTER_CRITICAL() EnterCritical()\n#define taskEXIT_CRITICAL() ExitCritical()\n"}.items():
         (temp / name).write_text(content, encoding="utf-8")
     cfile = temp / "test.c"
     cfile.write_text(config + "\n" + test + "\n" + estimate + "\n" + power_limit + "\n" + checks, encoding="utf-8")
