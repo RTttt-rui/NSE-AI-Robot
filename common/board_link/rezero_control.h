@@ -101,7 +101,9 @@ static inline void NSERezeroLowerStep(NSERezeroLower *s, uint32_t now,
 
     if (s->phase == RZ_IDLE)
     {
-        if (rc_ok && up && !s->last_up && s->edge_ready && neutral && link &&
+        /* 来源3719544旧条件额外要求!s->last_up，导致拨上时尚未回中/上线便吞掉边沿。
+         * 当前保留待触发意图直到条件满足；事务启动才消耗edge_ready，失败仍须重新拨档。 */
+        if (rc_ok && up && s->edge_ready && neutral && link &&
             peer_boot && a.valid && !a.fault)
         {
             s->edge_ready = 0;
@@ -179,12 +181,15 @@ static inline void NSERezeroLowerStep(NSERezeroLower *s, uint32_t now,
     }
     else if (s->phase == RZ_SAMPLE)
     {
-        if (peer_id == s->id && peer_phase == RZ_PREPARED && ins == RZ_INS_PREPARED)
+        /* 来源3719544未复核当前机械位置/静止；窗口完成不代表提交时仍然静止。 */
+        if (a.home && a.still && peer_id == s->id &&
+            peer_phase == RZ_PREPARED && ins == RZ_INS_PREPARED)
             NSERezeroLowerAdvance(s, RZ_COMMIT, now);
     }
     else if (s->phase == RZ_COMMIT)
     {
-        if (peer_id == s->id && peer_phase == RZ_COMMIT)
+        /* 来源3719544仅检查对端阶段；当前释放提交前再检查本板归中和静止。 */
+        if (a.home && a.still && peer_id == s->id && peer_phase == RZ_COMMIT)
             NSERezeroLowerAdvance(s, RZ_RELEASE, now);
     }
     else if (s->phase == RZ_RELEASE)
@@ -279,7 +284,9 @@ static inline void NSERezeroUpperStep(NSERezeroUpper *s, uint32_t now,
             s->phase = RZ_SAMPLE;
             s->since = now;
         }
-        else if (command != RZ_STILL && command != RZ_SAMPLE)
+        /* 来源3719544旧条件：command != RZ_STILL && command != RZ_SAMPLE。
+         * 上报STILL后下板尚未收到确认时仍发送SMALL，须等待而非取消。 */
+        else if (command != RZ_SMALL && command != RZ_STILL && command != RZ_SAMPLE)
             NSERezeroUpperAbort(s, now);
         break;
     case RZ_SAMPLE:
@@ -298,12 +305,13 @@ static inline void NSERezeroUpperStep(NSERezeroUpper *s, uint32_t now,
             NSERezeroUpperAbort(s, now);
         break;
     case RZ_COMMIT:
-        if (command == RZ_RELEASE)
+        /* 来源3719544只检查command；上板也须在释放时仍处于机械中心且静止。 */
+        if (command == RZ_RELEASE && a.home && a.still)
         {
             s->phase = RZ_RELEASE;
             s->since = now;
         }
-        else if (command != RZ_COMMIT)
+        else if (command != RZ_COMMIT && command != RZ_RELEASE)
             NSERezeroUpperAbort(s, now);
         break;
     case RZ_RELEASE:
@@ -313,7 +321,9 @@ static inline void NSERezeroUpperStep(NSERezeroUpper *s, uint32_t now,
             NSERezeroUpperAbort(s, now);
         break;
     case RZ_DONE:
-        if (command != RZ_DONE)
+        /* 来源3719544旧条件：command != RZ_DONE。
+         * 完成上报被下板确认前，合法命令仍为RELEASE。 */
+        if (command != RZ_RELEASE && command != RZ_DONE)
             NSERezeroUpperAbort(s, now);
         break;
     default:

@@ -99,6 +99,9 @@ attitude_t *INS_Init(void);
  *
  */
 void INS_Task(void);
+
+/* 仅在成功提交的新q/Gyro/角度全部发布后递增；取消事务不清除。 */
+uint32_t INSRezeroGetGeneration(void);
 int INS_IsValid(void);
 void INSRezeroRequest(uint32_t reset_id);
 void INSRezeroCommit(uint32_t reset_id);

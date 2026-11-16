@@ -39,6 +39,8 @@ static float RefTemp = 40; // 恒温设定温度
 static volatile uint32_t rezero_id;
 static volatile uint32_t rezero_failed_id;
 static volatile uint8_t rezero_state, rezero_commit;
+static uint8_t rezero_publish_pending;
+static uint32_t rezero_generation;
 static NSEGyroWindow rezero_window;
 static float rezero_candidate[3];
 
@@ -126,6 +128,26 @@ static uint32_t INSRezeroLock(void)
 static void INSRezeroUnlock(uint32_t mask)
 {
     __set_PRIMASK(mask);
+}
+
+uint32_t INSRezeroGetGeneration(void)
+{
+    uint32_t mask = INSRezeroLock();
+    uint32_t generation = rezero_generation;
+    INSRezeroUnlock(mask);
+    return generation;
+}
+
+static void INSRezeroPublishCommit(void)
+{
+    uint32_t mask = INSRezeroLock();
+    if (rezero_publish_pending)
+    {
+        rezero_publish_pending = 0U;
+        ++rezero_generation;
+        rezero_state = INS_REZERO_DONE;
+    }
+    INSRezeroUnlock(mask);
 }
 
 void INSRezeroRequest(uint32_t reset_id)
@@ -221,12 +243,19 @@ static void INSRezeroCollect(uint32_t now)
     uint32_t mask = INSRezeroLock();
     if (rezero_state == INS_REZERO_SAMPLING)
     {
+        if (rezero_window.count && now == rezero_window.last)
+        {
+            INSRezeroUnlock(mask);
+            return;
+        }
         int result = NSEGyroWindowPush(&rezero_window, now, BMI088.Gyro,
                                        BMI088.GyroOffset, BMI088.Accel,
                                        BMI088.Temperature, RefTemp);
         if (result < 0)
         {
-            INSRezeroFailLocked();
+            /* 来源3719544：INSRezeroFailLocked(); 原来单次不合格直接取消。
+             * 当前只重建窗口，在原阶段超时内等待连续合格样本，偏置不变。 */
+            memset(&rezero_window, 0, sizeof(rezero_window));
         }
         else if (result > 0)
         {
@@ -246,7 +275,9 @@ static void INSRezeroApplyCommit(void)
         INSRezeroUnlock(mask);
         return;
     }
-    if (!NSEInitialQuaternion(BMI088.Accel, q))
+    /* 来源3719544：NSEInitialQuaternion(BMI088.Accel, q) 使用单次瞬时加速度。
+     * 使用本次合格静止窗口均值重建倾角，Yaw仍按初始化约定置零。 */
+    if (!NSEInitialQuaternion(rezero_window.accel, q))
     {
         INSRezeroFailLocked();
         INSRezeroUnlock(mask);
@@ -275,7 +306,9 @@ static void INSRezeroApplyCommit(void)
     }
     memset(INS.MotionAccel_b, 0, sizeof(INS.MotionAccel_b));
     memset(INS.MotionAccel_n, 0, sizeof(INS.MotionAccel_n));
-    rezero_state = INS_REZERO_DONE;
+    /* 来源3719544：rezero_state = INS_REZERO_DONE;
+     * 此时INS仍是旧姿态，完成标志须等新姿态发布。 */
+    rezero_publish_pending = 1U;
     rezero_commit = 0;
     INSRezeroUnlock(mask);
 }
@@ -346,6 +379,8 @@ void INS_Task(void)
         ins_attitude_valid=isfinite(norm2)&&norm2>0.5f&&norm2<1.5f&&
             isfinite(INS.YawTotalAngle)&&isfinite(INS.Roll)&&isfinite(INS.Pitch);
         if(ins_attitude_valid)ins_updated_at=HAL_GetTick();
+
+        INSRezeroPublishCommit();
 
 
         VisionSetAltitude(INS.Yaw, INS.Pitch, INS.Roll);

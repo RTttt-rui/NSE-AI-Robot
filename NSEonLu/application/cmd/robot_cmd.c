@@ -260,7 +260,10 @@ static void VisionAutoAimSet()
 static void RemoteControlSet()
 {
     /* 整车模式来自下板，不能再用右开关把导航中位解释成另一个底盘模式。 */
-    gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+    /* 来源3719544：gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+     * 原模式保持上次归中捕获的IMU方向，底盘转动/IMU漂移后会离开机械中心。
+     * 当前左下只切换小Yaw机械保持，原摇杆/Pitch/发射映射继续在本函数执行。 */
+    gimbal_cmd_send.gimbal_mode = GIMBAL_MECHANICAL_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
     // 云台参数,确定云台控制数据
     // 注意:本函数仅在左开关[下]时被调用,视觉自瞄(左开关[中])已在 RobotCMDTask 顶层分发,不在此处理

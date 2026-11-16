@@ -176,6 +176,26 @@ tests = r'''
     }
     imu.Gyro[2] = 0;
 
+    // 左下真正读取电机编码器；验证8191/0回绕两侧驱动力方向与5000限制。
+    Motor_Init_Config_s mechanical_config=current;
+    mechanical_config.controller_param_init_config.angle_PID.Kp=5;
+    mechanical_config.controller_param_init_config.speed_PID.Kp=60;
+    mechanical_config.controller_param_init_config.speed_PID.Ki=0;
+    mechanical_config.controller_param_init_config.speed_PID.MaxOut=5000;
+    for (size_t i=0;i<sizeof(positions)/sizeof(positions[0]);i++) {
+        configure(&mechanical_config,100);motor.motor_type=GM6020;
+        motor.motor_settings.angle_feedback_source=MOTOR_FEED;
+        motor.measure.total_angle=360+positions[i]*360.0f/8192.0f;
+        int error=GimbalYawEncoderDelta(positions[i],GIMBAL_YAW_CENTER_ECD);
+        motor.motor_controller.pid_ref=motor.measure.total_angle-error*360.0f/8192.0f;
+        imu.YawTotalAngle=-150;DJIMotorControl();int first=command();
+        near(motor.motor_controller.angle_PID.Measure,motor.measure.total_angle);
+        imu.YawTotalAngle=99;DJIMotorControl();assert(command()==first);
+        assert(error==0 ? command()==0 : error*command()<0);
+        assert(abs(command())<=5000);
+    }
+    imu.YawTotalAngle=37;
+
     // Positive/negative manual or vision targets remain in unchanged IMU units.
     const float targets[] = {-10, 0, 10};
     for (size_t i = 0; i < 3; ++i) {

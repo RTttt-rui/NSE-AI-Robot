@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+# 新增完整INS重标定回归；3719544的采样测试只覆盖独立窗口，未执行真实INS事务。
+subprocess.run([__import__("sys").executable, str(ROOT / "tests/board_link/test_rezero_ins.py")], check=True)
 COMMON = ROOT / "common/board_link"
 TESTS = ROOT / "tests/board_link"
 with tempfile.TemporaryDirectory(prefix="nse_board_tests_") as directory:

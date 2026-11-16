@@ -204,6 +204,7 @@ typedef enum
     GIMBAL_GYRO_MODE,      // 云台陀螺仪反馈模式,反馈值为陀螺仪pitch,total_yaw_angle,底盘可以为小陀螺和跟随模式
     GIMBAL_VISION_MODE,    // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算
     GIMBAL_REZERO_MODE = 4, // 仅人工复位事务使用；正常工作授权仍保持关闭
+    GIMBAL_MECHANICAL_MODE = 5, // 左下：小Yaw持续闭环保持编码器2600，Pitch沿用摇杆
 } gimbal_mode_e;
 
 // 发射模式设置

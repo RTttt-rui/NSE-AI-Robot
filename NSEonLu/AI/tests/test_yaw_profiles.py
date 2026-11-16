@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 gimbal = (ROOT/"application/gimbal/gimbal.c").read_text(encoding="utf-8")
 defs = (ROOT/"application/robot_def.h").read_text(encoding="utf-8").split("/* 稳定性改造前完整实现")[0]
 constants = "\n".join(line for line in defs.splitlines() if re.match(r"#define GIMBAL_YAW_", line))
+mode_enum = re.search(r"typedef enum\s*\{[^}]*\}\s*gimbal_mode_e;", defs).group(0)
 
 
 def read(path):
@@ -31,6 +32,7 @@ state = r'''
 static struct { float YawTotalAngle,Gyro[3]; } imu,*gimba_IMU_data=&imu;
 static DJIMotorInstance yaw_storage,pitch_storage,*yaw_motor=&yaw_storage,*pitch_motor=&pitch_storage;
 static GimbalYawHome yaw_home;
+static struct { gimbal_mode_e gimbal_mode; uint8_t reset_phase; } gimbal_cmd_recv;
 static PID_Init_Config_s yaw_normal_angle_config,yaw_normal_speed_config;
 static float pitch_angle_feed,pitch_speed_feed;
 '''
@@ -52,12 +54,21 @@ int main(void) {
     /* 来源3c0948f旧断言P==3000；本轮已提升4500，归中仍60/5000。 */
     assert(yaw_motor->motor_controller.speed_PID.Kp==4500 && yaw_motor->motor_controller.speed_PID.Ki==6000);
     assert(yaw_motor->motor_controller.speed_PID.MaxOut==10000 && yaw_motor->motor_controller.speed_PID.Iout==0);
+    gimbal_cmd_recv.gimbal_mode=GIMBAL_MECHANICAL_MODE;GimbalResetYawPID(1000,0);
+    assert(yaw_motor->motor_controller.angle_PID.Kp==5 && yaw_motor->motor_controller.angle_PID.MaxOut==100);
+    assert(yaw_motor->motor_controller.speed_PID.Kp==60 && yaw_motor->motor_controller.speed_PID.MaxOut==5000);
+    gimbal_cmd_recv.gimbal_mode=GIMBAL_REZERO_MODE;gimbal_cmd_recv.reset_phase=RZ_SAMPLE;
+    GimbalResetYawPID(1000,0);assert(yaw_motor->motor_controller.speed_PID.MaxOut==5000);
+    gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;GimbalResetYawPID(1000,0);
+    assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
+    assert(yaw_motor->motor_controller.speed_PID.Kp==4500 && yaw_motor->motor_controller.speed_PID.Ki==6000);
     /* 来源3c0948f旧提示normal restores 0.4/3000/6000/10000；对应旧参数只供对照。 */
     puts("PASS: production home profile preserves 5/60/5000, normal restores 0.4/4500/6000/10000 and clears history");
 }
 '''
 parts = [stubs, read("modules/algorithm/controller.h"), read("modules/motor/motor_def.h"),
-         read("modules/motor/DJImotor/dji_motor.h"), constants,
+         read("modules/motor/DJImotor/dji_motor.h"), constants, mode_enum,
+         f'#include "{(ROOT.parent/"common/board_link/rezero_control.h").as_posix()}"',
          f'#include "{(ROOT/"application/gimbal/gimbal.h").as_posix()}"',
          read("modules/algorithm/controller.c"), state, functions, cases]
 with tempfile.TemporaryDirectory(prefix="nse_yaw_profiles_") as directory:

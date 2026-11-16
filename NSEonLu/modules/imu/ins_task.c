@@ -40,6 +40,8 @@ static float RefTemp = 40; // 恒温设定温度
 static volatile uint32_t rezero_id;
 static volatile uint32_t rezero_failed_id;
 static volatile uint8_t rezero_state, rezero_commit;
+static uint8_t rezero_publish_pending;
+static uint32_t rezero_generation;
 static NSEGyroWindow rezero_window;
 static float rezero_candidate[3];
 
@@ -127,6 +129,26 @@ static uint32_t INSRezeroLock(void)
 static void INSRezeroUnlock(uint32_t mask)
 {
     __set_PRIMASK(mask);
+}
+
+uint32_t INSRezeroGetGeneration(void)
+{
+    uint32_t mask = INSRezeroLock();
+    uint32_t generation = rezero_generation;
+    INSRezeroUnlock(mask);
+    return generation;
+}
+
+static void INSRezeroPublishCommit(void)
+{
+    uint32_t mask = INSRezeroLock();
+    if (rezero_publish_pending)
+    {
+        rezero_publish_pending = 0U;
+        ++rezero_generation;
+        rezero_state = INS_REZERO_DONE;
+    }
+    INSRezeroUnlock(mask);
 }
 
 void INSRezeroRequest(uint32_t reset_id)
@@ -222,12 +244,21 @@ static void INSRezeroCollect(uint32_t now)
     uint32_t mask = INSRezeroLock();
     if (rezero_state == INS_REZERO_SAMPLING)
     {
+        /* HAL毫秒tick内的重复读数不充当新样本，也不取消整个窗口。 */
+        if (rezero_window.count && now == rezero_window.last)
+        {
+            INSRezeroUnlock(mask);
+            return;
+        }
         int result = NSEGyroWindowPush(&rezero_window, now, BMI088.Gyro,
                                        BMI088.GyroOffset, BMI088.Accel,
                                        BMI088.Temperature, RefTemp);
         if (result < 0)
         {
-            INSRezeroFailLocked();
+            /* 来源3719544：INSRezeroFailLocked();
+             * 温度尚未达标/偶发振动/采样缺口只重建窗口，在原30s阶段超时内等待
+             * 连续合格的2s且>=1800样本。偏置不变，传感器失效仍由INS_Task取消。 */
+            memset(&rezero_window, 0, sizeof(rezero_window));
         }
         else if (result > 0)
         {
@@ -247,7 +278,9 @@ static void INSRezeroApplyCommit(void)
         INSRezeroUnlock(mask);
         return;
     }
-    if (!NSEInitialQuaternion(BMI088.Accel, q))
+    /* 来源3719544：NSEInitialQuaternion(BMI088.Accel, q) 使用单次瞬时加速度。
+     * 使用本次合格静止窗口均值重建倾角，Yaw仍按初始化约定置零。 */
+    if (!NSEInitialQuaternion(rezero_window.accel, q))
     {
         INSRezeroFailLocked();
         INSRezeroUnlock(mask);
@@ -276,7 +309,9 @@ static void INSRezeroApplyCommit(void)
     }
     memset(INS.MotionAccel_b, 0, sizeof(INS.MotionAccel_b));
     memset(INS.MotionAccel_n, 0, sizeof(INS.MotionAccel_n));
-    rezero_state = INS_REZERO_DONE;
+    /* 来源3719544：rezero_state = INS_REZERO_DONE;
+     * 此时INS.q/YawTotalAngle仍是旧值，完成标志须等本轮新姿态发布后再置位。 */
+    rezero_publish_pending = 1U;
     rezero_commit = 0;
     INSRezeroUnlock(mask);
 }
@@ -356,6 +391,7 @@ void INS_Task(void)
         __DMB();
         INS_quaternion_seq++;
         // RobotCMDTask 读取原始 q/gyro 快照，VisionSetIMUAltitude 完成视觉坐标对齐。
+        INSRezeroPublishCommit();
     }
 
     // temperature control

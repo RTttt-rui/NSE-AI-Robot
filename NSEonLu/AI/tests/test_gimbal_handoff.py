@@ -48,6 +48,7 @@ stubs = r'''
 #define MOTOR_STOP 0
 #define MOTOR_ENALBED 1
 #define OTHER_FEED 1
+#define MOTOR_FEED 0
 #define ANGLE_LOOP 4
 #define SPEED_LOOP 2
 #define LOGINFO(...) ((void)0)
@@ -67,7 +68,7 @@ typedef struct { float Gyro[3], Roll, Pitch, Yaw, YawTotalAngle; } Attitude;
 typedef struct { float MaxOut, Output; } PID;
 typedef struct { float angle_zero_deg,target_acceleration; uint32_t vision_rx_tick_ms; uint8_t vision_valid; } DJIMotorTraceContext;
 typedef struct {
-    struct { unsigned int ecd; float speed_aps, angle_single_round; } measure;
+    struct { unsigned int ecd; float speed_aps, angle_single_round, total_angle; } measure;
     struct { PID angle_PID, speed_PID; float pid_ref; } motor_controller;
     unsigned int feed_cnt;
     int daemon, stop_flag, angle_source, speed_source;
@@ -77,8 +78,10 @@ typedef struct {
 typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_mode;
     float yaw_target_acceleration,pitch_target_acceleration;
     uint32_t vision_rx_tick_ms, reset_id; uint8_t vision_control_valid, reset_phase; } Cmd;
-#define taskENTER_CRITICAL() ((void)0)
-#define taskEXIT_CRITICAL() ((void)0)
+// 来源3719544旧替身为空操作；现在检查坐标源切换时必须持有临界区。
+static unsigned critical_depth;
+#define taskENTER_CRITICAL() (++critical_depth)
+#define taskEXIT_CRITICAL() do { assert(critical_depth); --critical_depth; } while(0)
 volatile float gimbal_yaw_acc_ff_k=1;
 volatile float gimbal_yaw_voltage_ff_k=1;
 volatile float gimbal_yaw_friction_ff_k=1;
@@ -121,6 +124,8 @@ static void DJIMotorStop(DJIMotorInstance *motor) { motor->stop_flag=MOTOR_STOP;
 static void DJIMotorEnable(DJIMotorInstance *motor) { motor->stop_flag=MOTOR_ENALBED; }
 static void DJIMotorSetRef(DJIMotorInstance *motor, float ref) { motor->motor_controller.pid_ref=ref; }
 static void DJIMotorChangeFeed(DJIMotorInstance *motor, int loop, int source) {
+    if (motor==yaw_motor && loop==ANGLE_LOOP && motor->angle_source!=source)
+        assert(critical_depth); // 禁止切到IMU反馈却暂留编码器参考，反之亦然。
     if (loop==ANGLE_LOOP) motor->angle_source=source; else motor->speed_source=source;
 }
 static void GimbalResetYawPID(float max_out, uint8_t complete) {
@@ -167,7 +172,10 @@ uint8_t GimbalFeedbackOnline(void) { return (uint8_t)online; }
 typedef enum { INS_REZERO_IDLE=0, INS_REZERO_SAMPLING, INS_REZERO_PREPARED, INS_REZERO_DONE, INS_REZERO_FAILED } INSRezeroState;
 static int INS_IsValid(void) { return online; }
 static int INSRezeroTakeFailure(uint32_t id) { (void)id; return 0; }
-static INSRezeroState INSRezeroGetState(uint32_t id) { (void)id; return INS_REZERO_IDLE; }
+static INSRezeroState test_ins_state;
+static INSRezeroState INSRezeroGetState(uint32_t id) { (void)id; return test_ins_state; }
+static uint32_t test_ins_generation;
+static uint32_t INSRezeroGetGeneration(void) { return test_ins_generation; }
 static void INSRezeroRequest(uint32_t id) { (void)id; }
 static void INSRezeroCommit(uint32_t id) { (void)id; }
 static void INSRezeroCancel(uint32_t id) { (void)id; }
@@ -249,7 +257,9 @@ int main(void) {
     assert(yaw_motor->stop_flag==MOTOR_ENALBED && pitch_motor->stop_flag==MOTOR_ENALBED);
     near(yaw_motor->motor_controller.angle_PID.MaxOut, yaw_normal_max_out);
     near(gimbal_cmd_send.yaw, -10);
-    near(yaw_motor->motor_controller.pid_ref, yaw_home.imu_zero_deg-10);
+    // 3719544旧断言：pid_ref == yaw_home.imu_zero_deg-10；左下现在执行机械中心。
+    near(yaw_motor->motor_controller.pid_ref, yaw_motor->measure.total_angle-20*360.0f/8192.0f);
+    assert(yaw_motor->angle_source==MOTOR_FEED);
     float zero=yaw_home.imu_zero_deg;
 
     // Production mode branches must pass through the joystick target, not home target 0.
@@ -358,6 +368,38 @@ int main(void) {
     assert(yaw_home.state==YAW_HOME_READY);
     near(yaw_home.imu_zero_deg,17.0f);
     assert(rezero_seen_id==0 && rezero_home_id==0);
+    // 左下机械保持不受IMU漂移影响，也不改变左中视觉零位。编码器变化仍纠回2600。
+    yaw_motor->measure.total_angle=360.0f+2600*360.0f/8192.0f;
+    yaw_motor->measure.ecd=2600;
+    gimbal_cmd_send.gimbal_mode=GIMBAL_MECHANICAL_MODE;
+    imu.YawTotalAngle=123;now+=5;GimbalTask();
+    float center=yaw_motor->motor_controller.pid_ref;
+    imu.YawTotalAngle=-66;now+=5;GimbalTask();
+    near(yaw_motor->motor_controller.pid_ref,center);
+    near(yaw_home.imu_zero_deg,17);
+    assert(yaw_motor->angle_source==MOTOR_FEED && yaw_motor->speed_source==OTHER_FEED);
+    yaw_motor->measure.ecd=2620;yaw_motor->measure.total_angle+=20*360.0f/8192.0f;
+    now+=5;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
+    // 成功重置后保留编码器残差，切回中档绝不能恢复上电的17度零位。
+    rezero_seen_id=23;rezero_small_home_started=1;rezero_ins_rebased=0;
+    gimbal_cmd_send.gimbal_mode=GIMBAL_REZERO_MODE;
+    gimbal_cmd_send.reset_id=23;gimbal_cmd_send.reset_phase=RZ_RELEASE;
+    test_ins_state=INS_REZERO_DONE;++test_ins_generation;imu.YawTotalAngle=0;
+    now+=5;GimbalTask();
+    float new_zero=-20*360.0f/8192.0f;
+    near(yaw_home.imu_zero_deg,new_zero);
+    near(gimbal_feedback_data.gimbal_imu_data.YawTotalAngle,-new_zero);
+    assert(rezero_ins_rebased && rezero_home_id==23);
+    gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;gimbal_cmd_send.yaw=0;
+    gimbal_cmd_send.vision_control_valid=0;now+=5;GimbalTask();
+    near(yaw_motor->motor_controller.pid_ref,new_zero);
+    assert(critical_depth==0);
+    assert(yaw_motor->angle_source==OTHER_FEED && yaw_motor->speed_source==OTHER_FEED);
+    // CMD先取消事务/切中档，GimbalTask随后才看到新的INS代次，也不能沿用上电零位。
+    yaw_home.imu_zero_deg=77;rezero_seen_id=0;rezero_home_id=0;
+    ++test_ins_generation;imu.YawTotalAngle=0;
+    now+=5;GimbalTask();near(yaw_home.imu_zero_deg,new_zero);
+    near(yaw_motor->motor_controller.pid_ref,new_zero);
     puts("PASS: full RobotCMDTask preserves manual yaw through homing, remote mode recovery, no timeout, immediate home handoff, three modes, frozen IMU reference, stop/recovery, CAN source-age gate, referee/fallback policy and same-frame feedforwards");
     return 0;
 }
@@ -369,6 +411,7 @@ parts = ['#include "board_protocol.h"', '#include "stability_control.h"', 'NSEHe
          function(cmd, "RemoteControlSet"), function(cmd, "GimbalLimitCommand"),
          function(cmd, "AdaptRemote"), function(cmd, "RobotCMDTask"),
          function(gimbal, "GimbalSetPitchReference"), function(gimbal, "GimbalSetYawRelativeRef"),
+         function(gimbal, "GimbalSetYawMechanicalRef"),
          function(gimbal, "GimbalUpdateYawHome"), function(gimbal, "GimbalTask"), tests]
 with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
     cfile = Path(directory) / "test.c"
