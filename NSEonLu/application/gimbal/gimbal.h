@@ -12,13 +12,13 @@ int GimbalConfigurePitchLinkage(const NSELinkageTable *table);
 typedef enum
 {
     YAW_HOME_WAIT = 0, // 未使能、反馈未就绪，或正在等待反馈稳定
-    YAW_HOME_SEEK,     // 朝编码器2600归中，暂时屏蔽正常摇杆/视觉目标
+    YAW_HOME_SEEK,     // 朝配置的机械中心归中，暂时屏蔽正常摇杆/视觉目标
     YAW_HOME_READY,    // 归中完成，冻结IMU零位并放行正常控制
 } GimbalYawHomeState;
 
 typedef struct
 {
-    uint16_t center_ecd;          // 机械零位编码器值，当前2600
+    uint16_t center_ecd;          // 机械零位编码器值，由robot_def.h配置
     float encoder_to_imu_dir;     // 编码器递增与IMU yaw递增同向为+1，否则-1
     uint16_t tolerance_ecd;       // 归中完成容差，直接用编码器格数比较，不转角度
     float start_delay_ms;         // 有效反馈和正常使能持续多久后开始归中
@@ -28,7 +28,7 @@ typedef struct
 typedef struct
 {
     GimbalYawHomeState state;
-    float imu_zero_deg;           // 原始IMU中对应编码器2600的角度；READY后冻结
+    float imu_zero_deg;           // 原始IMU中对应机械中心的角度；READY后冻结
     float feedback_deg;           // 上报的相对零位角度，不替代电机1kHz原始IMU反馈
     uint32_t wait_since_ms;
     uint32_t settled_since_ms;
@@ -83,7 +83,7 @@ static inline void GimbalYawHomeUpdate(GimbalYawHome *home,
     /* delta始终是电机原始编码器坐标，只在这里乘一次encoder_to_imu_dir。
      * SEEK目标为imu_zero，故本次更新时位置误差为：
      *   imu_zero - imu_yaw = -delta * (360/8192) * encoder_to_imu_dir。
-     * 原始IMU反馈、下方对称容差及2600中心都不再取反；否则重复改变归中方向。
+     * 原始IMU反馈、下方对称容差及机械中心都不再取反；否则重复改变归中方向。
      * 最终驱动符号由gimbal.c的电机配置在PID之后处理。
      * 注意：此等式只说明更新瞬间的位置误差，运动中的陀螺反馈和微分项仍参与控制。 */
     home->feedback_deg = (float)delta * (360.0f / 8192.0f) * config->encoder_to_imu_dir;
@@ -111,7 +111,7 @@ static inline void GimbalYawHomeUpdate(GimbalYawHome *home,
         }
         if (now_ms - home->settled_since_ms >= config->settle_ms)
         {
-            /* 保留残余编码器误差补偿：零位仍严格对应2600，
+            /* 保留残余编码器误差补偿：零位仍严格对应配置的机械中心，
              * 不能把容差内当前任意一格直接重新定义为0度。 */
             home->state = YAW_HOME_READY;
         }

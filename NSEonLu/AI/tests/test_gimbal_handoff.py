@@ -219,6 +219,17 @@ int main(void) {
     GimbalYawHomeUpdate(&wrap_home,&wrap_cfg,20,1,1,wrap_cfg.center_ecd,0,0);
     assert(wrap_home.state==YAW_HOME_READY);
 
+    // 实际配置改为2700后，只在2677~2723内放行，旧中心2600不得误报归中。
+    assert(yaw_home_config.center_ecd==2700);
+    const uint16_t home_positions[]={2676,2677,2723,2724,2600,2700};
+    for(unsigned i=0;i<sizeof(home_positions)/sizeof(home_positions[0]);++i) {
+        GimbalYawHome check={0};
+        GimbalYawHomeUpdate(&check,&yaw_home_config,0,1,1,home_positions[i],10,0);
+        GimbalYawHomeUpdate(&check,&yaw_home_config,500,1,1,home_positions[i],10,0);
+        GimbalYawHomeUpdate(&check,&yaw_home_config,600,1,1,home_positions[i],10,0);
+        assert((check.state==YAW_HOME_READY)==(i==1 || i==2 || i==5));
+    }
+
     // Receiver polarity is corrected only in the manual target mapping.
     const int channels[]={-660, -330, 0, 330, 660};
     const float yaw_targets[]={60, 30, 0, -30, -60}, pitch_targets[]={-30, -15, 0, 15, 30};
@@ -261,7 +272,8 @@ int main(void) {
     assert(yaw_home.state==YAW_HOME_SEEK && yaw_motor->stop_flag==MOTOR_ENALBED);
 
     // Slight residual and gyro noise previously blocked READY at +/-8 counts / .05rad/s.
-    yaw_motor->measure.ecd=2620;
+    // 来源d97d093旧值2620；仍验证配置中心+20格的容差内残差。
+    yaw_motor->measure.ecd=GIMBAL_YAW_CENTER_ECD+20;
     imu.YawTotalAngle=1;
     imu.Gyro[2]=0.07f;
     now=50100; RobotCMDTask(); GimbalTask();
@@ -383,9 +395,10 @@ int main(void) {
     assert(yaw_home.state==YAW_HOME_READY);
     near(yaw_home.imu_zero_deg,17.0f);
     assert(rezero_seen_id==0 && rezero_home_id==0);
-    // 左下机械保持不受IMU漂移影响，也不改变左中视觉零位。编码器变化仍纠回2600。
-    yaw_motor->measure.total_angle=360.0f+2600*360.0f/8192.0f;
-    yaw_motor->measure.ecd=2600;
+    // 来源d97d093旧中心2600；左下机械保持不受IMU漂移影响，也不改变左中视觉零位。
+    assert(GIMBAL_YAW_CENTER_ECD==2700);
+    yaw_motor->measure.total_angle=360.0f+GIMBAL_YAW_CENTER_ECD*360.0f/8192.0f;
+    yaw_motor->measure.ecd=GIMBAL_YAW_CENTER_ECD;
     gimbal_cmd_send.gimbal_mode=GIMBAL_MECHANICAL_MODE;
     imu.YawTotalAngle=123;now+=5;GimbalTask();
     float center=yaw_motor->motor_controller.pid_ref;
@@ -393,7 +406,8 @@ int main(void) {
     near(yaw_motor->motor_controller.pid_ref,center);
     near(yaw_home.imu_zero_deg,17);
     assert(yaw_motor->angle_source==MOTOR_FEED && yaw_motor->speed_source==OTHER_FEED);
-    yaw_motor->measure.ecd=2620;yaw_motor->measure.total_angle+=20*360.0f/8192.0f;
+    // 来源d97d093旧值2620：保持配置中心+20格的测试含义。
+    yaw_motor->measure.ecd=GIMBAL_YAW_CENTER_ECD+20;yaw_motor->measure.total_angle+=20*360.0f/8192.0f;
     now+=5;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
     // 成功重置后保留编码器残差，切回中档绝不能恢复上电的17度零位。
     rezero_seen_id=23;rezero_small_home_started=1;rezero_ins_rebased=0;
@@ -417,8 +431,11 @@ int main(void) {
     ++test_ins_generation;imu.YawTotalAngle=0;
     now+=5;GimbalTask();near(yaw_home.imu_zero_deg,new_zero);
     // 来源a4d5d4a旧断言：pid_ref==new_zero；轮扫参考只由机械中心和经过时间确定。
-    near(yaw_motor->motor_controller.pid_ref,center+60*sinf(asinf((20*360.0f/8192.0f)/60)+6.28318530718f*.0005f));
+    // 来源d97d093旧式：center+60*sinf(asinf((20*360/8192)/60)+2pi*.0005)。
+    const float scan_left_deg=1194*360.0f/8192.0f,scan_right_deg=-1180*360.0f/8192.0f;
+    near(yaw_motor->motor_controller.pid_ref,center+scan_left_deg*sinf(asinf(20.0f/1194)+6.28318530718f*.001f));
 
+#if 0 /* 来源d97d093完整轮扫回归：旧2600/±60°/10秒；当前2700/实测端点/5秒验证见下方。 */
     // 完整GimbalTask：从机械保持转中档，忽略冻结IMU零位及CMD残留的限位目标/前馈。
     yaw_motor->measure.ecd=2600;
     yaw_motor->measure.total_angle=360.0f+2600*360.0f/8192.0f;
@@ -497,9 +514,91 @@ int main(void) {
     yaw_motor->measure.ecd=0;yaw_motor->measure.total_angle=360;
     GimbalSetYawMechanicalRef(10);near(yaw_motor->motor_controller.pid_ref,before_wrap);
     taskEXIT_CRITICAL();
+#endif
+
+    // 实测配置：机械零位2700，左3894/右1520，频率由0.1Hz提高到0.2Hz。
+    assert(GIMBAL_YAW_SCAN_LEFT_ECD==3894 && GIMBAL_YAW_SCAN_RIGHT_ECD==1520);
+    assert(GIMBAL_YAW_SCAN_PERIOD_MS==5000);
+    yaw_motor->measure.ecd=2700;
+    yaw_motor->measure.total_angle=360.0f+2700*360.0f/8192.0f;
+    gimbal_cmd_send.gimbal_mode=GIMBAL_MECHANICAL_MODE;
+    now+=5;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
+    assert(yaw_motor->motor_controller.speed_PID.Kp==60);
+    gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;
+    gimbal_cmd_send.yaw=-60;gimbal_cmd_send.yaw_speed_feedforward=12;
+    gimbal_cmd_send.yaw_target_acceleration=100;gimbal_cmd_send.vision_control_valid=0;
+    yaw_motor->motor_controller.angle_PID.Iout=123;
+    yaw_motor->motor_controller.speed_PID.Iout=999;
+    now+=5;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
+    near(yaw_motor->motor_controller.angle_PID.Last_Measure,yaw_motor->measure.total_angle);
+    near(yaw_motor->motor_controller.angle_PID.Iout,0);near(yaw_motor->motor_controller.speed_PID.Iout,0);
+    near(yaw_motor->motor_controller.angle_PID.Kp,GIMBAL_YAW_POSITION_KP);
+    near(yaw_motor->motor_controller.speed_PID.Kp,GIMBAL_YAW_SPEED_KP);
+    near(yaw_motor->motor_controller.speed_PID.MaxOut,GIMBAL_YAW_TORQUE_LIMIT);
+    uint32_t scan_start=now;
+    const uint32_t offsets[]={0,625,1250,2500,3750,5000,15000,16234};
+    for(unsigned i=0;i<sizeof(offsets)/sizeof(offsets[0]);++i) {
+        now=scan_start+offsets[i];imu.YawTotalAngle=720+(float)i*45;
+        GimbalTask();
+        // 用double精度和实测端点独立核对轨迹，不复刻生产的整数相位累计。
+        double sine=sin(6.283185307179586*(double)offsets[i]/5000);
+        float expected=(float)((sine>=0 ? scan_left_deg : -scan_right_deg)*sine);
+        near(yaw_motor->motor_controller.pid_ref,center+expected);
+        assert(yaw_motor->angle_source==MOTOR_FEED && yaw_motor->speed_source==OTHER_FEED);
+        assert(!yaw_motor->trace_context.vision_valid);
+        near(yaw_home.imu_zero_deg,new_zero);
+        near(yaw_speed_feedforward,0);near(yaw_model_feedforward,0);
+    }
+    // 不同任务间隔得到同一时刻目标，完整周期内不得超出实测左右端点。
+    const uint32_t steps[]={1,5,37};
+    for(unsigned i=0;i<3;++i) {
+        near(GimbalYawScanStep(now,1),0);
+        uint32_t elapsed=0;
+        while(elapsed<1234) {
+            uint32_t step=steps[i];if(step>1234-elapsed)step=1234-elapsed;
+            elapsed+=step;now+=step;
+            float value=GimbalYawScanStep(now,0);
+            assert(value>=scan_right_deg && value<=scan_left_deg);
+        }
+        near(GimbalYawScanStep(now,0),(float)(scan_left_deg*sin(6.283185307179586*1234/5000)));
+    }
+    // 实际HAL整数时钟跨回绕：1250ms左端、2500ms过中点、3750ms右端、5000ms回中点。
+    gimbal_cmd_send.gimbal_mode=GIMBAL_ZERO_FORCE;GimbalTask();
+    assert(yaw_motor->stop_flag==MOTOR_STOP && pitch_motor->stop_flag==MOTOR_STOP);
+    now=UINT32_MAX-999u;gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;GimbalTask();
+    now+=1250;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center+scan_left_deg);
+    now+=1250;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
+    now+=1250;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center+scan_right_deg);
+    now+=1250;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
+
+    // 边界两侧、非零角度、旧中心2600和编码器回绕：从当前角度或最近端点接入。
+    const unsigned encoders[]={3000,2200,2600,2700,3893,3894,3895,1519,1520,1521,8191,0,4000,1200};
+    for(unsigned i=0;i<sizeof(encoders)/sizeof(encoders[0]);++i) {
+        gimbal_cmd_send.gimbal_mode=GIMBAL_ZERO_FORCE;now+=5;GimbalTask();
+        yaw_motor->measure.ecd=encoders[i];
+        yaw_motor->measure.total_angle=720.0f+(float)encoders[i]*360.0f/8192.0f;
+        float delta=(float)GimbalYawEncoderDelta(encoders[i],2700)*360.0f/8192.0f;
+        float mechanical_center=yaw_motor->measure.total_angle-delta;
+        float clamped=fmaxf(scan_right_deg,fminf(scan_left_deg,delta));
+        gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;now+=5;GimbalTask();
+        near(yaw_motor->motor_controller.pid_ref,mechanical_center+clamped);
+        float first=yaw_motor->motor_controller.pid_ref;
+        now+=5;GimbalTask(); // 端点1ms位移小于多圈float分辨率，5ms可明确分辨换向。
+        if(delta<scan_left_deg)assert(yaw_motor->motor_controller.pid_ref>first);
+        else assert(yaw_motor->motor_controller.pid_ref<first);
+        near(yaw_motor->trace_context.angle_zero_deg,mechanical_center);
+    }
+    // 同一次8191->0多圈编码器跨界不能使机械中心跳360度。
+    taskENTER_CRITICAL();
+    yaw_motor->measure.ecd=8191;yaw_motor->measure.total_angle=8191*360.0f/8192.0f;
+    GimbalSetYawMechanicalRef(10);float before_wrap=yaw_motor->motor_controller.pid_ref;
+    yaw_motor->measure.ecd=0;yaw_motor->measure.total_angle=360;
+    GimbalSetYawMechanicalRef(10);near(yaw_motor->motor_controller.pid_ref,before_wrap);
+    taskEXIT_CRITICAL();
 
     // 轮扫->有效视觉首周期锁当时IMU、清前馈与实际PID积分；下一周期完全恢复旧视觉计算。
-    yaw_motor->measure.ecd=2600;yaw_motor->measure.total_angle=2600*360.0f/8192.0f;
+    // 来源d97d093旧值2600；当前使用配置机械中心。
+    yaw_motor->measure.ecd=GIMBAL_YAW_CENTER_ECD;yaw_motor->measure.total_angle=GIMBAL_YAW_CENTER_ECD*360.0f/8192.0f;
     imu.YawTotalAngle=23;imu.Gyro[2]=.2f;yaw_home.imu_zero_deg=17;
     gimbal_yaw_voltage_ff_k=VISION_YAW_VOLTAGE_FF_K;gimbal_yaw_acc_ff_k=VISION_YAW_ACC_FF_K;
     gimbal_cmd_send.vision_control_valid=1;gimbal_cmd_send.yaw=9;

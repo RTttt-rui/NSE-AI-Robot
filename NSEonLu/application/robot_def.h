@@ -29,12 +29,14 @@
 
 /* 机器人重要参数定义,注意根据不同机器人进行修改,浮点数需要以.0或f结尾,无符号以u结尾 */
 // 云台参数
-#define GIMBAL_YAW_CENTER_ECD 2600u // yaw 上电归中编码器值，此位置定义为 yaw=0°
+/* 来源d97d093旧值：#define GIMBAL_YAW_CENTER_ECD 2600u
+ * 用户更新小Yaw机械中点为2700；上电、上档及人工保持共用当前配置。 */
+#define GIMBAL_YAW_CENTER_ECD 2700u // yaw 上电归中编码器值，此位置定义为 yaw=0°
 #define YAW_CHASSIS_ALIGN_ECD GIMBAL_YAW_CENTER_ECD // 底盘对齐与云台零位使用同一标定
 #define GIMBAL_YAW_ENCODER_TO_IMU_DIR 1.0f // 恢复bb44372的编码器到IMU映射；与YAW最终输出NORMAL配对，撤销导致向外推的反向安装假设
-#define GIMBAL_YAW_HOME_TOLERANCE_ECD 23u // 直接判定2600±23格，即2577~2623；约±1度
+#define GIMBAL_YAW_HOME_TOLERANCE_ECD 23u // 直接判定中心±23格，当前2677~2723；约±1度
 #define GIMBAL_YAW_HOME_START_DELAY_MS 500.0f // 有效反馈及使能持续500ms后开始归中
-#define GIMBAL_YAW_HOME_SETTLE_MS 100.0f // 编码器在2577~2623内持续100ms后放行，无角速度门槛
+#define GIMBAL_YAW_HOME_SETTLE_MS 100.0f // 编码器在中心容差内持续100ms后放行，无角速度门槛
 #define GIMBAL_YAW_MAX_SPEED_REF 100.0f // 调参参考值；当前正常MaxOut直接在gimbal.c配置，归中后恢复实际初始化值
 #define GIMBAL_YAW_HOME_MAX_SPEED_REF 100.0f // 仅归中期间的位置环输出上限(rad/s尺度)
 #define GIMBAL_CONTROL_DEBUG_LOG 1 // 500ms打印一次归中/模式/使能/目标/驱动命令；确认后可改0
@@ -47,7 +49,7 @@
 #define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 
 /* 云台目标角软件限位，单位deg；遥控/键鼠/视觉指令发布前统一钳位。
- * yaw 使用 INS.YawTotalAngle 减归中时IMU角度的多圈坐标，左正右负；相对2600归中零位，
+ * yaw 使用 INS.YawTotalAngle 减归中时IMU角度的多圈坐标，左正右负；相对配置的归中零位，
  * 不是相对底盘的编码器角。不要将目标wrap回单圈，否则会绕过累计转角限制。
  * 根据实际机械行程留出制动余量；这里只限制目标，不能保证实际角度不超调。 */
 #define GIMBAL_YAW_ABS_MIN_ANGLE -60.0f // yaw 软件限位下限(度)，右转边界
@@ -64,9 +66,15 @@
 #define VISION_SCAN_PITCH_STEP 0.0f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关
 #define VISION_SCAN_YAW_RANGE 30.0f // 视觉丢失后 yaw 在进入扫描时的位置左右扫荡范围(度)
 #define VISION_SCAN_YAW_STEP 0.2f   // 每个控制周期 yaw 扫描增量(度),RobotCMDTask 约 200Hz 时约 40deg/s
-/* 中档无有效视觉：直接围绕编码器2600轮扫，不使用冻结的IMU零位或上述旧步进配置。 */
-#define GIMBAL_YAW_SCAN_RANGE_DEG 60.0f // 相对机械中心的正弦幅度，deg
-#define GIMBAL_YAW_SCAN_PERIOD_MS 10000u // 一个完整正弦周期，HAL毫秒时基
+/* 来源d97d093：旧轮扫围绕编码器2600、幅度±60°、周期10秒。
+ * 停用原因：用户实测左端3894、右端1520，并要求轮扫加快；当前端点及周期见下方。
+ * #define GIMBAL_YAW_SCAN_RANGE_DEG 60.0f // 相对机械中心的正弦幅度，deg
+ * #define GIMBAL_YAW_SCAN_PERIOD_MS 10000u // 一个完整正弦周期，HAL毫秒时基
+ */
+/* 中档无视觉轮扫：以机械中点2700为过零点，两侧幅度分别由实测端点确定。 */
+#define GIMBAL_YAW_SCAN_LEFT_ECD 3894u
+#define GIMBAL_YAW_SCAN_RIGHT_ECD 1520u
+#define GIMBAL_YAW_SCAN_PERIOD_MS 5000u // 周期减半，轮扫频率翻倍
 
 /* 视觉跟踪参数:SP 世界系绝对角到云台机械角的方向映射。 */
 #define VISION_XY_VECTOR_DIR -1.0f // 旧坐标协议预留；当前 SP 绝对角链路不使用此宏
@@ -203,11 +211,11 @@ typedef enum
 typedef enum
 {
     GIMBAL_ZERO_FORCE = 0, // 电流零输入
-    GIMBAL_FREE_MODE,      // 云台与底盘分离，归中完成后与其他模式共用IMU反馈和2600零位
+    GIMBAL_FREE_MODE,      // 云台与底盘分离，归中完成后与其他模式共用IMU反馈和机械零位
     GIMBAL_GYRO_MODE,      // 云台陀螺仪反馈模式,反馈值为陀螺仪pitch,total_yaw_angle,底盘可以为小陀螺和跟随模式
     GIMBAL_VISION_MODE,    // 视觉自瞄模式,使用IMU反馈,yaw/pitch参考值由 robot_cmd 根据视觉数据解算
     GIMBAL_REZERO_MODE = 4, // 仅人工复位事务使用；正常工作授权仍保持关闭
-    GIMBAL_MECHANICAL_MODE = 5, // 左下：小Yaw持续闭环保持编码器2600，Pitch沿用摇杆
+    GIMBAL_MECHANICAL_MODE = 5, // 左下：小Yaw持续闭环保持配置的机械中心，Pitch沿用摇杆
 } gimbal_mode_e;
 
 // 发射模式设置
@@ -325,7 +333,7 @@ typedef struct
     float yaw_motor_single_round_angle;
     float yaw_vel;   // yaw 电机反馈角速度，单位：度/秒
     float pitch_vel; // pitch 电机反馈角速度，单位：度/秒
-    float yaw_imu_zero; // 编码器2600归中时的原始IMU多圈yaw，供视觉四元数对齐
+    float yaw_imu_zero; // 编码器机械中心对应的原始IMU多圈yaw，供视觉四元数对齐
     uint8_t yaw_homed; // 归中完成且反馈在线时为1，CMD据此放行控制
     uint8_t yaw_home_state; // 0等待，1归中，2完成；已取消超时故障
     uint32_t rezero_home_id; // 仅该复位事务实际回到编码器中心后发布

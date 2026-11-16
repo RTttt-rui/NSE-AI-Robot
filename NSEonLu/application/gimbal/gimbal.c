@@ -76,7 +76,7 @@ void GimbalJScopeSendPitch(void)
 
 /**
  * @brief yaw串级PID波形，通道顺序与pitch相同，便于切轴后沿用JScope配置。
- * signal0/1：角度环目标/反馈(deg)，使用相对编码器2600零位的IMU多圈角，左转正。
+ * signal0/1：角度环目标/反馈(deg)，使用相对配置机械零位的IMU多圈角，左转正。
  * signal2/3：速度环目标/反馈(rad/s)，当前反馈为Gyro[2]；目标包含已启用的速度前馈。
  * 默认11路（前四路兼容原格式），一次只注册一个轴，禁止混发。
  */
@@ -394,7 +394,7 @@ static void GimbalResetYawPID(float max_out, uint8_t home_completed)
 }
 
 /* 机械保持/轮扫直接使用电机多圈编码器闭环，不改写视觉/IMU零位。
- * 与上电SEEK同一2600中心、最短8192格回绕；速度阻尼仍用rad/s的Gyro[2]。
+ * 与上电SEEK共用机械中心、最短8192格回绕；速度阻尼仍用rad/s的Gyro[2]。
  * 来源a4d5d4a旧签名：static void GimbalSetYawMechanicalRef(void)
  * 旧函数只保持中心；当前传入编码器坐标的deg偏移，原机械保持调用传0。 */
 static void GimbalSetYawMechanicalRef(float relative_deg)
@@ -419,11 +419,18 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
     static float start_phase;
     static uint32_t last_ms, phase_ms;
     const float two_pi = 6.28318530718f;
+    float left_deg = (float)GimbalYawEncoderDelta(
+        GIMBAL_YAW_SCAN_LEFT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+    float right_deg = (float)GimbalYawEncoderDelta(
+        GIMBAL_YAW_SCAN_RIGHT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
     if (entering)
     {
         float relative_deg = (float)GimbalYawEncoderDelta(
             yaw_motor->measure.ecd, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
-        float ratio = fmaxf(-1.0f, fminf(1.0f, relative_deg / GIMBAL_YAW_SCAN_RANGE_DEG));
+        /* 来源d97d093旧式：relative_deg / GIMBAL_YAW_SCAN_RANGE_DEG。
+         * 当前以2700为过零点、左右各自幅度反算相位，仍从当前机械位置接入。 */
+        float scan_range_deg = relative_deg >= 0.0f ? left_deg : -right_deg;
+        float ratio = fmaxf(-1.0f, fminf(1.0f, relative_deg / scan_range_deg));
         start_phase = asinf(ratio); // 正向接入；已超出范围时从最近端点向内返回。
         phase_ms = 0U;
     }
@@ -433,8 +440,12 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
         phase_ms = (phase_ms + elapsed_ms) % GIMBAL_YAW_SCAN_PERIOD_MS;
     }
     last_ms = now_ms;
-    return GIMBAL_YAW_SCAN_RANGE_DEG *
-        sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_YAW_SCAN_PERIOD_MS);
+    /* 来源d97d093旧式：
+     * return GIMBAL_YAW_SCAN_RANGE_DEG *
+     *     sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_YAW_SCAN_PERIOD_MS);
+     * 当前左右半周按各自幅度缩放，过零点对应2700，端点仍精确为1520和3894。 */
+    float sine = sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_YAW_SCAN_PERIOD_MS);
+    return (sine >= 0.0f ? left_deg : -right_deg) * sine;
 }
 
 /* 轮扫转视觉仅一周期：当前IMU姿态接管，不能混用编码器参考或沿用轮扫速度。
