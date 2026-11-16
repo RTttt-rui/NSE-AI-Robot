@@ -393,9 +393,11 @@ static void GimbalResetYawPID(float max_out, uint8_t home_completed)
     taskEXIT_CRITICAL();
 }
 
-/* 机械保持直接使用电机多圈编码器闭环，不改写视觉/IMU零位。
- * 与上电SEEK同一2600中心、最短8192格回绕；速度阻尼仍用rad/s的Gyro[2]。 */
-static void GimbalSetYawMechanicalRef(void)
+/* 机械保持/轮扫直接使用电机多圈编码器闭环，不改写视觉/IMU零位。
+ * 与上电SEEK同一2600中心、最短8192格回绕；速度阻尼仍用rad/s的Gyro[2]。
+ * 来源a4d5d4a旧签名：static void GimbalSetYawMechanicalRef(void)
+ * 旧函数只保持中心；当前传入编码器坐标的deg偏移，原机械保持调用传0。 */
+static void GimbalSetYawMechanicalRef(float relative_deg)
 {
     taskENTER_CRITICAL();
     float center = yaw_motor->measure.total_angle -
@@ -406,7 +408,50 @@ static void GimbalSetYawMechanicalRef(void)
     yaw_motor->trace_context = (DJIMotorTraceContext){.angle_zero_deg = center};
     DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
     DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
-    DJIMotorSetRef(yaw_motor, center);
+    /* 来源a4d5d4a：DJIMotorSetRef(yaw_motor, center); 现支持围绕相同中心轮扫。 */
+    DJIMotorSetRef(yaw_motor, center + relative_deg);
+    taskEXIT_CRITICAL();
+}
+
+/* 进入时从当前机械角接入；此后只按真实经过时间推进，不随IMU漂移或任务次数变化。 */
+static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
+{
+    static float start_phase;
+    static uint32_t last_ms, phase_ms;
+    const float two_pi = 6.28318530718f;
+    if (entering)
+    {
+        float relative_deg = (float)GimbalYawEncoderDelta(
+            yaw_motor->measure.ecd, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+        float ratio = fmaxf(-1.0f, fminf(1.0f, relative_deg / GIMBAL_YAW_SCAN_RANGE_DEG));
+        start_phase = asinf(ratio); // 正向接入；已超出范围时从最近端点向内返回。
+        phase_ms = 0U;
+    }
+    else
+    {
+        uint32_t elapsed_ms = (uint32_t)(now_ms - last_ms) % GIMBAL_YAW_SCAN_PERIOD_MS;
+        phase_ms = (phase_ms + elapsed_ms) % GIMBAL_YAW_SCAN_PERIOD_MS;
+    }
+    last_ms = now_ms;
+    return GIMBAL_YAW_SCAN_RANGE_DEG *
+        sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_YAW_SCAN_PERIOD_MS);
+}
+
+/* 轮扫转视觉仅一周期：当前IMU姿态接管，不能混用编码器参考或沿用轮扫速度。
+ * 后续周期仍调用原GimbalSetYawRelativeRef，不重定义视觉/IMU零位。 */
+static void GimbalSetYawIMUTakeoverRef(void)
+{
+    taskENTER_CRITICAL();
+    yaw_speed_feedforward = yaw_velocity_voltage_feedforward = 0.0f;
+    yaw_acceleration_feedforward = yaw_friction_feedforward = yaw_model_feedforward = 0.0f;
+    yaw_motor->trace_context = (DJIMotorTraceContext){
+        .angle_zero_deg = yaw_home.imu_zero_deg,
+        .vision_rx_tick_ms = gimbal_cmd_recv.vision_rx_tick_ms,
+        .vision_valid = 1U,
+    };
+    DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+    DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+    DJIMotorSetRef(yaw_motor, gimba_IMU_data->YawTotalAngle);
     taskEXIT_CRITICAL();
 }
 
@@ -550,7 +595,8 @@ static uint8_t GimbalUpdateYawHome(void)
 }
 
 /* 来源3719544：上电归中只执行一次，完成后所有模式统一用固定IMU零位。
- * 当前左下及左上归中后持续使用机械编码器；左中视觉继续使用冻结的IMU零位。 */
+ * 当前左下及左上归中后持续使用机械编码器；左中无视觉用编码器轮扫，
+ * 有视觉从接管时IMU姿态接入，后续继续使用原冻结零位下的视觉跟随。 */
 void GimbalTask()
 {
     // 获取云台控制数据
@@ -649,11 +695,21 @@ void GimbalTask()
         home_controls_motors = GimbalUpdateYawHome();
 
     static uint8_t was_mechanical;
+    static uint8_t was_scanning;
     uint8_t mechanical = gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE ||
         (rezero_mode && gimbal_cmd_recv.reset_phase >= RZ_SMALL);
+#if 0 /* 来源a4d5d4a：只处理机械保持切换，缺少轮扫坐标切换；当前统一在下方临界区重置。 */
     if (mechanical != was_mechanical && !home_controls_motors)
         GimbalResetYawPID(yaw_normal_max_out, 0U);
+#endif
+    uint8_t scanning = !home_controls_motors &&
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE && !gimbal_cmd_recv.vision_control_valid;
+    uint8_t scan_entering = scanning && !was_scanning;
+    uint8_t vision_takeover = was_scanning && !home_controls_motors &&
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE && gimbal_cmd_recv.vision_control_valid;
+    uint8_t reset_yaw = mechanical != was_mechanical || scanning != was_scanning;
     was_mechanical = mechanical;
+    was_scanning = scanning;
 
     if (rezero_mode && rezero_small_home_started && yaw_home.state == YAW_HOME_READY)
         rezero_home_id = gimbal_cmd_recv.reset_id;
@@ -667,6 +723,12 @@ void GimbalTask()
         /* 新增机械/IMU两种位置坐标，不能让电机任务在切换反馈源后读到旧坐标参考。
          * 临界区仅包围本周期电机设置与目标提交，不包含通信、日志或等待。 */
         taskENTER_CRITICAL();
+        if (reset_yaw)
+        {
+            GimbalResetYawPID(yaw_normal_max_out, 0U);
+            if (scanning)
+                GimbalResetPIDHistory(&yaw_motor->motor_controller.angle_PID, yaw_motor->measure.total_angle);
+        }
         switch (gimbal_cmd_recv.gimbal_mode)
         {
         // 停止
@@ -704,17 +766,29 @@ void GimbalTask()
             DJIMotorEnable(pitch_motor);
             /* 来源ef61d93旧赋值yaw_speed_feedforward=gimbal_cmd_recv.yaw_speed_feedforward；
              * 现由GimbalSetYawRelativeRef同时提交位置、速度/加速度前馈。 */
+#if 0 /* 来源a4d5d4a：无视觉也执行冻结IMU参考，可能被旧中心限位回拉；当前分支见下方。 */
             DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
             DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+            GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
+#endif
             DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
             DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
-            GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
+            if (scanning)
+                GimbalSetYawMechanicalRef(GimbalYawScanStep(HAL_GetTick(), scan_entering));
+            else if (vision_takeover)
+                GimbalSetYawIMUTakeoverRef();
+            else
+            {
+                DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+                DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+                GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
+            }
             GimbalSetPitchReference(gimbal_cmd_recv.pitch); // pitch 重力补偿由电流前馈通道注入
             break;
         case GIMBAL_MECHANICAL_MODE:
             DJIMotorEnable(yaw_motor);
             DJIMotorEnable(pitch_motor);
-            GimbalSetYawMechanicalRef();
+            GimbalSetYawMechanicalRef(0.0f); // 来源a4d5d4a旧调用GimbalSetYawMechanicalRef(); 保持相同中心。
             DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
             DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
             GimbalSetPitchReference(gimbal_cmd_recv.pitch);
@@ -742,7 +816,7 @@ void GimbalTask()
             else if (yaw_home.state == YAW_HOME_READY)
                 /* 来源3719544：GimbalSetYawRelativeRef(0.0f);
                  * 采样/提交直至离开左上都保持机械中心，避免基座转动后采样位置失真。 */
-                GimbalSetYawMechanicalRef();
+                GimbalSetYawMechanicalRef(0.0f); // 来源a4d5d4a旧调用无参数，仍保持相同中心。
             GimbalSetPitchReference(rezero_pitch_hold_ref);
             break;
         default:

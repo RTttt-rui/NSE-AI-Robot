@@ -64,6 +64,9 @@
 #define VISION_SCAN_PITCH_STEP 0.0f // 每个控制周期 pitch 扫描增量(度),与 robot_cmd 任务频率相关
 #define VISION_SCAN_YAW_RANGE 30.0f // 视觉丢失后 yaw 在进入扫描时的位置左右扫荡范围(度)
 #define VISION_SCAN_YAW_STEP 0.2f   // 每个控制周期 yaw 扫描增量(度),RobotCMDTask 约 200Hz 时约 40deg/s
+/* 中档无有效视觉：直接围绕编码器2600轮扫，不使用冻结的IMU零位或上述旧步进配置。 */
+#define GIMBAL_YAW_SCAN_RANGE_DEG 60.0f // 相对机械中心的正弦幅度，deg
+#define GIMBAL_YAW_SCAN_PERIOD_MS 10000u // 一个完整正弦周期，HAL毫秒时基
 
 /* 视觉跟踪参数:SP 世界系绝对角到云台机械角的方向映射。 */
 #define VISION_XY_VECTOR_DIR -1.0f // 旧坐标协议预留；当前 SP 绝对角链路不使用此宏
