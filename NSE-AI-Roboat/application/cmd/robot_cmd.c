@@ -162,7 +162,15 @@ static void RemoteControlSet()
 static void NavigationControlSet()
 {
     chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+    /* 来源f48c3da：导航时大Yaw原用IMU世界朝向保持。
+     * 当前改用下方FREE+follow分支锁定机械零位，与底盘共同转动。
+     * 底盘仍直接执行导航wz，保留原底盘平移坐标，不叠加随动PD。 */
+#if 0
     gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+#else
+    gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+    gimbal_cmd_send.chassis_follow_active = 1U;
+#endif
     gimbal_cmd_send.yaw_speed_cmd = 0.0f;
     chassis_cmd_send.wz = 0.0f;
     chassis_cmd_send.chassis_speed_buff = 100;
@@ -187,6 +195,8 @@ static void NavigationControlSet()
         (void)ChassisNavigationToBody(navigation_command.vx, navigation_command.vy, &body);
         chassis_cmd_send.vx = body.vx_mm_s;
         chassis_cmd_send.vy = body.vy_mm_s;
+        /* 第三个float沿用vz字段名，现为ROS yaw角速度rad/s；底盘wz为deg/s。 */
+        chassis_cmd_send.wz = navigation_command.vz * 57.2957795f;
 #endif
     }
     else

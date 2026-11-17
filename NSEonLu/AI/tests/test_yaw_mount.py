@@ -129,7 +129,9 @@ tests = r'''
      * 新增益，再只对基线匹配该Kp，继续严格验证坐标/方向及其余控制路径。 */
     /* 来源3c0948f旧断言：near(current.controller_param_init_config.speed_PID.Kp,3000.0f);
      * 第二次实测后提高内环P至4500，Ki保持6000。 */
-    near(current.controller_param_init_config.speed_PID.Kp,4500.0f);
+    /* 来源f48c3da旧断言：near(current.controller_param_init_config.speed_PID.Kp,4500.0f);
+     * 555后正常速度P候选6500，仍检查实际GimbalInit初始化值。 */
+    near(current.controller_param_init_config.speed_PID.Kp,6500.0f);
     assert(current.controller_setting_init_config.voltage_feedforward_merge==1);
     near(current.controller_param_init_config.speed_PID.Ki,6000.0f);
     near(current.controller_param_init_config.speed_PID.Kd,0.0f);
@@ -270,12 +272,18 @@ tests = r'''
         motor.motor_controller.angle_PID.Kp=0;motor.motor_controller.speed_PID.Ki=0;
         imu.Gyro[2]=3.0f*sign;yaw_speed_feedforward=0;yaw_acceleration_feedforward=12412.0f*sign;
         DJIMotorControl();
-        near(motor.trace.signal[7],-13500.0f*sign);
-        near(motor.trace.signal[8],-1088.0f*sign);
-        assert(command()==-1088*sign);
+        /* 来源f48c3da旧4500期望，保留代码对照：
+         * near(motor.trace.signal[7],-13500.0f*sign);
+         * near(motor.trace.signal[8],-1088.0f*sign);
+         * assert(command()==-1088*sign);
+         * 6500下同一反向制动工况的反馈应完整保留-19500，再合成-7088。 */
+        near(motor.trace.signal[7],-19500.0f*sign);
+        near(motor.trace.signal[8],-7088.0f*sign);
+        assert(command()==-7088*sign);
         near(motor.motor_controller.speed_PID.MaxOut,10000); // 永不临时篡改PID配置。
         motor.motor_settings.feedback_reverse_flag=FEEDBACK_DIRECTION_REVERSE;
-        DJIMotorControl();assert(command()==1088*sign);
+        /* 来源f48c3da旧期望command()==1088*sign；当前输出反向后为7088。 */
+        DJIMotorControl();assert(command()==7088*sign);
         imu.Gyro[2]=8.0f*sign;DJIMotorControl();
         assert(command()==10000*sign && fabsf(motor.trace.signal[7])>10000);
     }

@@ -25,7 +25,10 @@
 // ROS协议速度范围,单位 m/s
 #define NAVIGATION_SPEED_MIN_MPS (-2.5f)
 #define NAVIGATION_SPEED_MAX_MPS 2.5f
+/* 来源f48c3da：第三个float原为保留字段；现由NavigationSpeedIsLegal校验旋转速度。 */
+#if 0
 #define NAVIGATION_RESERVED_VZ_ABS_LIMIT 0.001f
+#endif
 
 // 底盘控制量映射范围: -2.5~2.5 m/s -> 
 #define NAVIGATION_CHASSIS_CMD_MIN (-6600.0f)
@@ -47,7 +50,8 @@ typedef struct
 {
     float vx; // ROS X轴线速度,单位 m/s,正方向为前
     float vy; // ROS Y轴线速度,单位 m/s,协议正方向为左
-    float vz; // 预留字段,当前协议要求为0
+    /* 来源f48c3da：float vz原为预留字段、要求为0；保留名称及15字节布局。 */
+    float vz; // 现为ROS yaw角速度，rad/s，正值逆时针
 
     uint16_t checksum;
     Navigation_Status_e status;

@@ -14,6 +14,7 @@ config = re.search(
     r"#if NAVIGATION_FAKE_REFEREE_ENABLE != 0.*?\n#endif",
     definitions, re.S,
 ).group(0)
+yaw_limit = re.search(r"^#define CHASSIS_FOLLOW_MAX_WZ_DEG_S[^\n]*", definitions, re.M).group(0)
 
 # 只替代硬件/RTOS边界；NavigationUSARTInit、发送任务、选择器和编码器均为真实源码。
 headers = {
@@ -207,6 +208,36 @@ static void check_navigation_continuity(void) {
     puts("PASS: real navigation 30Hz held commands, bad frame isolation, zero, exact 99/100ms, delayed callback, coalescing and wrap latch");
 }
 
+/* 实际15字节帧第三个float传yaw角速度，校验和仍为前13字节之和。 */
+static void receive_yaw(float yaw) {
+    uint8_t frame[15]={0xa5};uint32_t bits;uint16_t checksum=0;
+    memcpy(&bits,&yaw,sizeof(bits));
+    for(unsigned i=0;i<4;i++)frame[9+i]=(uint8_t)(bits>>(8*i));
+    for(unsigned i=0;i<13;i++)checksum+=frame[i];
+    frame[13]=(uint8_t)checksum;frame[14]=(uint8_t)(checksum>>8);
+    memcpy(uart.recv_buff,frame,15);uart.recv_len=15;NavigationRxCallback();
+}
+static void check_navigation_yaw(void) {
+    Navigation_Ctrl_s command;Navigation_Debug_s debug;
+    const float valid[]={1,-1,2,-2,0};
+    for(unsigned i=0;i<sizeof(valid)/sizeof(valid[0]);i++) {
+        tick+=5;receive_yaw(valid[i]);assert(NavigationUSARTGetCommand(&command));
+        near(command.vz,valid[i]);assert(command.status==NAVIGATION_STATUS_OK);
+    }
+    tick+=5;receive_yaw(-1);uint32_t received=tick;
+    NavigationUSARTGetDebug(&debug);uint32_t seq=debug.command.frame_count;
+    const float invalid[]={2.3f,-2.3f,NAN,INFINITY,-INFINITY};
+    for(unsigned i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
+        tick+=5;receive_yaw(invalid[i]);assert(NavigationUSARTGetCommand(&command));
+        near(command.vz,-1);assert(command.status==NAVIGATION_STATUS_ILLEGAL_CMD);
+        assert(command.frame_count==seq); // 非法角速度不刷新最后合法命令及有效期。
+    }
+    tick=received+99;assert(NavigationUSARTGetCommand(&command));near(command.vz,-1);
+    tick=received+100;assert(!NavigationUSARTGetCommand(&command));
+    near(command.vx,0);near(command.vy,0);near(command.vz,0);
+    puts("PASS: real navigation yaw rad/s +/-/zero, existing 130deg/s bound, NaN/Inf rejection and exact timeout");
+}
+
 #if NAVIGATION_FAKE_REFEREE_ENABLE
 /* 固定期望边界/中点，不复制生产插值公式；持续更新active检验不会每周期重启。 */
 static void at(uint32_t elapsed,float hp,uint8_t recover) {
@@ -279,6 +310,7 @@ int main(void) {
     assert(critical_depth==0 && real_reads>0);
     check_navigation_diagnostics();
     check_navigation_continuity();
+    check_navigation_yaw();
 }
 '''
 
@@ -292,7 +324,8 @@ with tempfile.TemporaryDirectory(prefix="nse_navigation_referee_") as directory:
     # 默认开启、命令行关闭、取消宏定义三种编译，均运行同一真实模块的UART验证。
     for mode, flags in (("enabled", []), ("disabled", ["-DNAVIGATION_FAKE_REFEREE_ENABLE=0"]),
                         ("undefined", [])):
-        (temp / "robot_def.h").write_text("" if mode == "undefined" else config, encoding="utf-8")
+        # 来源f48c3da旧mock仅含假裁判配置；当前还需真实随动角速度上限。
+        (temp / "robot_def.h").write_text(yaw_limit + "\n" + ("" if mode == "undefined" else config), encoding="utf-8")
         exe = temp / (mode + ".exe")
         subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                         "-I" + str(temp), "-I" + str(NAV),

@@ -64,7 +64,8 @@ typedef struct {
     uint32_t rezero_home_id;
     uint8_t rezero_fault;
 } Gimbal_Upload_Data_s;
-typedef struct { float vx, vy; } Navigation_Ctrl_s;
+/* 来源f48c3da旧mock仅有float vx, vy；当前补上线上第三个角速度字段。 */
+typedef struct { float vx, vy, vz; } Navigation_Ctrl_s;
 typedef struct {
     uint8_t valid, robot_id, output_flags;
     uint16_t heat, heat_limit, cooling, bullet_speed_cms, heat_seq;
@@ -215,6 +216,7 @@ int main(void) {
     navigation[0].vx=0.2f;navigation[0].vy=-0.3f;
     // Both working left positions share independent right-switch chassis selection.
     for(unsigned l=0;l<2;l++) for(unsigned r=0;r<3;r++) {
+        navigation[0].vz=l?-1.0f:1.0f;
         receiver.rc.switch_left=lefts[l];receiver.rc.switch_right=rights[r];
         receiver.rc.rocker_r_=100;receiver.rc.rocker_r1=-200;
         receiver.rc.rocker_l_=120;step();
@@ -222,14 +224,22 @@ int main(void) {
         assert(sent.mode==(l?BP_MODE_VISION:BP_MODE_MANUAL));
         if(r==1) {
             assert(chassis_cmd_send.chassis_mode==CHASSIS_NO_FOLLOW);
+            assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE && gimbal_cmd_send.chassis_follow_active);
             near(chassis_cmd_send.vx,-200);near(chassis_cmd_send.vy,300);
+            near(chassis_cmd_send.wz,l?-57.2957795f:57.2957795f);
+            near(chassis_cmd_send.follow_wz_feedforward,0);
             near(gimbal_cmd_send.yaw_speed_cmd,0);
         } else {
             assert(chassis_cmd_send.chassis_mode==(r==0?CHASSIS_FOLLOW_GIMBAL_YAW:CHASSIS_ROTATE));
             near(chassis_cmd_send.vx,-300);near(chassis_cmd_send.vy,150);
             near(gimbal_cmd_send.yaw_speed_cmd,l?0:120);
+            near(chassis_cmd_send.wz,0); // 切出导航不能留下上一帧旋转量。
         }
     }
+    receiver.rc.switch_right=RC_SW_MID;navigation[0].vz=0;step();near(chassis_cmd_send.wz,0);
+    navigation[0].vz=1;step();near(chassis_cmd_send.wz,57.2957795f);
+    local_homed=0;step();assert(chassis_cmd_send.chassis_mode==CHASSIS_ZERO_FORCE);
+    local_homed=1;
     // Positive dial no longer acts as an artificial whole-robot stop.
     receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;
     receiver.rc.dial=660;step();
@@ -237,6 +247,8 @@ int main(void) {
     // A missing navigation stream zeros navigation targets while the upper mode remains selected.
     receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_MID;
     nav_online=0;step();near(chassis_cmd_send.vx,0);near(chassis_cmd_send.vy,0);
+    near(chassis_cmd_send.wz,0);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE && gimbal_cmd_send.chassis_follow_active);
     assert(sent.mode==BP_MODE_VISION && local_arm.enabled && arm.phase==2);nav_online=1;
     assert(observed_command.navigation_selected && observed_command.remote_online && observed_command.local_enabled);
     near(observed_command.vx_mm_s,0);near(observed_command.vy_mm_s,0);

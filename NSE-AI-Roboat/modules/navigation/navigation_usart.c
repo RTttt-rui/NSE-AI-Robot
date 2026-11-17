@@ -264,7 +264,7 @@ static void NavigationSetError(Navigation_Status_e status)
 /**
  * @brief 检查速度字段是否合法
  *
- * @note 协议中vx/vy范围为-2.5~2.5 m/s, vz为预留字段, 当前要求接近0.
+ * @note vx/vy为-2.5~2.5 m/s；vz现为yaw角速度rad/s，沿用现有随动旋转速度上限。
  */
 static uint8_t NavigationSpeedIsLegal(float vx, float vy, float vz)
 {
@@ -272,7 +272,13 @@ static uint8_t NavigationSpeedIsLegal(float vx, float vy, float vz)
         return 0;
     if (!(vy >= NAVIGATION_SPEED_MIN_MPS && vy <= NAVIGATION_SPEED_MAX_MPS))
         return 0;
+    /* 来源f48c3da：旧版拒收非零vz；当前在#else按角速度单位校验，仍拒绝NaN/Inf。 */
+#if 0
     if (!(vz >= -NAVIGATION_RESERVED_VZ_ABS_LIMIT && vz <= NAVIGATION_RESERVED_VZ_ABS_LIMIT))
+#else
+    float wz_deg_s = vz * 57.2957795f;
+    if (!(wz_deg_s >= -CHASSIS_FOLLOW_MAX_WZ_DEG_S && wz_deg_s <= CHASSIS_FOLLOW_MAX_WZ_DEG_S))
+#endif
         return 0;
 
     return 1;

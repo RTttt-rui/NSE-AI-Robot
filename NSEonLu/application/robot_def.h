@@ -138,7 +138,11 @@
 #define GIMBAL_YAW_POSITION_KP 0.4f
 /* 来源ec85fd7旧值：#define GIMBAL_YAW_SPEED_KP 3000.0f。
  * 第二次实际轨迹主运动频带约1~6Hz，提升50%速度阻尼，位置P和Ki不同时放大。 */
-#define GIMBAL_YAW_SPEED_KP 4500.0f
+/* 来源f48c3da/555实测旧值：#define GIMBAL_YAW_SPEED_KP 4500.0f。
+ * 555局部保持RMS约0.040°，快速运动仍有明显速度误差及饱和；本轮仅提高速度P，
+ * 增强残差跟随和制动，位置P/速度I/前馈保持。候选模型见ai_md/自瞄555实测调参_2026-11-17.md，
+ * 未经新实机验证；机械保持、轮扫、归中仍由独立5/60/5000配置接管。 */
+#define GIMBAL_YAW_SPEED_KP 6500.0f
 #define GIMBAL_YAW_SPEED_KI 6000.0f
 #define GIMBAL_YAW_SPEED_INTEGRAL_LIMIT 1500.0f
 // 发射参数

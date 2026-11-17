@@ -217,6 +217,8 @@ void GimbalInit()
             .angle_PID = {
                 /* 来源ec85fd7：0.4*3000=1200 code/deg；本轮速度P=4500，
                  * 位置P保持0.4，两环恢复强度1800 code/deg，原始5*60=300。 */
+                /* 上述为555采集前配置；当前速度P=6500，位置P仍0.4，合成2600 code/deg。
+                 * 调参依据见ai_md/自瞄555实测调参_2026-11-17.md。 */
                 .Kp = GIMBAL_YAW_POSITION_KP, // 单位(rad/s)/deg
                 .Ki = 0,
                 /* 来源ef61d93旧D对测量求导，会在运动时抵消速度前馈。

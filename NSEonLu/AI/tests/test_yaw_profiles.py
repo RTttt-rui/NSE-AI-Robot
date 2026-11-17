@@ -52,7 +52,9 @@ int main(void) {
     yaw_home.state=YAW_HOME_READY;GimbalResetYawPID(1000,1);
     assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
     /* 来源3c0948f旧断言P==3000；本轮已提升4500，归中仍60/5000。 */
-    assert(yaw_motor->motor_controller.speed_PID.Kp==4500 && yaw_motor->motor_controller.speed_PID.Ki==6000);
+    /* 来源f48c3da旧断言：assert(yaw_motor->motor_controller.speed_PID.Kp==4500 && yaw_motor->motor_controller.speed_PID.Ki==6000);
+     * 555后当前正常参数从生产宏读取；归中/机械模式仍断言独立60/5000。 */
+    assert(yaw_motor->motor_controller.speed_PID.Kp==GIMBAL_YAW_SPEED_KP && yaw_motor->motor_controller.speed_PID.Ki==GIMBAL_YAW_SPEED_KI);
     assert(yaw_motor->motor_controller.speed_PID.MaxOut==10000 && yaw_motor->motor_controller.speed_PID.Iout==0);
     gimbal_cmd_recv.gimbal_mode=GIMBAL_MECHANICAL_MODE;GimbalResetYawPID(1000,0);
     assert(yaw_motor->motor_controller.angle_PID.Kp==5 && yaw_motor->motor_controller.angle_PID.MaxOut==100);
@@ -61,9 +63,11 @@ int main(void) {
     GimbalResetYawPID(1000,0);assert(yaw_motor->motor_controller.speed_PID.MaxOut==5000);
     gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;GimbalResetYawPID(1000,0);
     assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
-    assert(yaw_motor->motor_controller.speed_PID.Kp==4500 && yaw_motor->motor_controller.speed_PID.Ki==6000);
+    /* 来源f48c3da旧断言同上；检查视觉接管确实恢复本轮生产参数。 */
+    assert(yaw_motor->motor_controller.speed_PID.Kp==GIMBAL_YAW_SPEED_KP && yaw_motor->motor_controller.speed_PID.Ki==GIMBAL_YAW_SPEED_KI);
     /* 来源3c0948f旧提示normal restores 0.4/3000/6000/10000；对应旧参数只供对照。 */
-    puts("PASS: production home profile preserves 5/60/5000, normal restores 0.4/4500/6000/10000 and clears history");
+    /* 来源f48c3da旧提示normal restores 0.4/4500/6000/10000；避免后续参数更新留下失真提示。 */
+    puts("PASS: production home/mechanical profiles preserve 5/60/5000, normal restores configured PID gains and clears history");
 }
 '''
 parts = [stubs, read("modules/algorithm/controller.h"), read("modules/motor/motor_def.h"),

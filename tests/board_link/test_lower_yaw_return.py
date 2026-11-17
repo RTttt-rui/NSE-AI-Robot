@@ -123,6 +123,14 @@ int main(void) {
     assert(motor.angle_PID.MaxOut>1 && motor.angle_PID.MaxOut<1.5f);
     step(2);near(motor.angle_PID.MaxOut,1);
     step(0);assert(!yaw_mode_return_active);near(motor.angle_PID.MaxOut,1);
+    // 导航复用同一FREE+follow零杆分支：底盘带动IMU转动时仍锁定相对编码器。
+    float encoder_ref=motor.pid_ref;
+    imu.YawTotalAngle=90;imu.Gyro[2]=1;step(0);
+    assert(motor.motor_settings.angle_feedback_source==MOTOR_FEED);
+    assert(motor.motor_settings.speed_feedback_source==MOTOR_FEED);
+    assert(motor.motor_settings.outer_loop_type==ANGLE_LOOP);
+    near(motor.pid_ref,encoder_ref);
+    imu.YawTotalAngle=0;imu.Gyro[2]=0;
     // 随动打杆/松杆保持旧行为，不重新触发切档提速。
     gimbal_cmd_recv.yaw_speed_cmd=330;step(0);
     assert(!yaw_mode_return_active && motor.motor_settings.outer_loop_type==SPEED_LOOP);

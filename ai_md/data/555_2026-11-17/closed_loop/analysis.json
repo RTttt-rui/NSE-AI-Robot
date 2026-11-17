@@ -1,0 +1,118 @@
+{
+  "source": "C:\\Users\\RTttt\\Desktop\\555.csv",
+  "sha256": "367220b60f3a2442a56cebd568b2b118748b5cd900c382450224750f491a8c87",
+  "rows": 346256,
+  "duration_s": 724.753979,
+  "median_sample_interval_us": 1000.9999999738284,
+  "gaps_over_3ms": 2722,
+  "gap_interval_total_s": 381.32161899999755,
+  "max_gap_s": 42.551961,
+  "statistics": "recorded samples, not wall-time weighted through gaps",
+  "gap_interpretation": "valid-observation intervals > operation_gap_s split stop/speed-change groups; shorter gaps stay in the same operation group",
+  "operation_gap_s": 2,
+  "operation_groups": [
+    {
+      "start_s": 49.697933,
+      "end_s": 106.33389199999999,
+      "samples": 25536
+    },
+    {
+      "start_s": 111.687922,
+      "end_s": 724.753979,
+      "samples": 313884
+    }
+  ],
+  "distance_m": 0.5,
+  "output_limit_code": 10000.0,
+  "vision": {
+    "samples": 339420,
+    "error_rms_deg": 1.319693444222207,
+    "abs_error_p50_p95_max_deg": [
+      0.0,
+      0.04800924999999991,
+      28.488786
+    ],
+    "miss_rms_mm": 11.761216666174157,
+    "abs_miss_p50_p95_max_mm": [
+      0.0,
+      0.41895984000838116,
+      271.35115327478485
+    ],
+    "output_limit_fraction": 0.009542749396028519,
+    "median_command_code": 0.0,
+    "max_abs_command_code": 10000.0
+  },
+  "windows": {},
+  "plant_checks": [
+    {
+      "interval_samples": 5,
+      "windows": 2548,
+      "ka_kv_ks_bias": [
+        173.178584567821,
+        898.0028495498823,
+        223.4296209357441,
+        16.119512290978264
+      ],
+      "rms_code": 1736.8007338776126,
+      "holdout_old_rms_code": 1326.4565380383704,
+      "holdout_new_rms_code": 1174.2869901626932
+    },
+    {
+      "interval_samples": 10,
+      "windows": 1233,
+      "ka_kv_ks_bias": [
+        180.83920784860953,
+        885.9924202578027,
+        232.9648724783633,
+        16.6007881539216
+      ],
+      "rms_code": 1181.2493454996281,
+      "holdout_old_rms_code": 1061.312122238609,
+      "holdout_new_rms_code": 783.3040748239434
+    },
+    {
+      "interval_samples": 20,
+      "windows": 599,
+      "ka_kv_ks_bias": [
+        183.5712306677171,
+        878.8169533038574,
+        260.34298619562685,
+        7.754950316853524
+      ],
+      "rms_code": 820.7234867564564,
+      "holdout_old_rms_code": 972.9404386836427,
+      "holdout_new_rms_code": 562.4726825576058
+    },
+    {
+      "interval_samples": 40,
+      "windows": 270,
+      "ka_kv_ks_bias": [
+        185.11339403957984,
+        878.8071131750148,
+        262.83672397742157,
+        7.661275733524803
+      ],
+      "rms_code": 575.3016656762608,
+      "holdout_old_rms_code": 870.9976447010578,
+      "holdout_new_rms_code": 443.9180749106721
+    }
+  ],
+  "inferred_angle_kp": 0.4,
+  "speed_output_error_ratio_median": 4474.984259593557,
+  "speed_ratio_interpretation": "Equals Kp only for confirmed pure-P speed control; not Kp when I/D contribute",
+  "inferred_old_kv_ka": [
+    1238.6654735397371,
+    186.52865069650258
+  ],
+  "target_jumps_over_2deg": 162,
+  "largest_short_interval_target_jump_deg": 25.741463,
+  "max_feedback_deg": 23.58461,
+  "unlimited_command_min_max": [
+    -56678.429688,
+    42290.421875
+  ],
+  "algebraic_only": {
+    "old_demand_over_10000": 0.009542749396028519,
+    "candidate_ff_plus_recorded_old_pid_over_10000": 0.009460255730363562
+  }
+}
