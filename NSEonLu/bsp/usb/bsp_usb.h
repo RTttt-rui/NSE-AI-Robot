@@ -20,6 +20,7 @@ typedef struct
 {
     USBCallback tx_cbk;
     USBCallback rx_cbk;
+    USBResetCallback reset_cbk;
 } USB_Init_Config_s;
 
 /* @note 虚拟串口的波特率/校验位/数据位等动态可变,取决于上位机的设定 */

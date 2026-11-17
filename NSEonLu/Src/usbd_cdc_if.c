@@ -33,6 +33,7 @@
 /* Private variables ---------------------------------------------------------*/
 static USBCallback tx_cbk = NULL;
 static USBCallback rx_cbk = NULL;
+static USBResetCallback reset_cbk = NULL;
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -156,6 +157,8 @@ static int8_t CDC_Init_FS(void)
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
+  if(reset_cbk)
+    reset_cbk();
   return (USBD_OK);
   /* USER CODE END 3 */
 }
@@ -167,6 +170,10 @@ static int8_t CDC_Init_FS(void)
 static int8_t CDC_DeInit_FS(void)
 {
   /* USER CODE BEGIN 4 */
+  /* 来源63ec93d旧实现仅return USBD_OK；端点已由USBD_CDC_DeInit关闭，
+   * 旧发送不会再完成，此处通知应用释放发送忙状态和接收半帧。 */
+  if(reset_cbk)
+    reset_cbk();
   return (USBD_OK);
   /* USER CODE END 4 */
 }
@@ -323,10 +330,12 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
-uint8_t* CDCInitRxbufferNcallback(USBCallback transmit_cbk,USBCallback recv_cbk)
+/* 来源63ec93d旧签名：CDCInitRxbufferNcallback(USBCallback transmit_cbk,USBCallback recv_cbk)。 */
+uint8_t* CDCInitRxbufferNcallback(USBCallback transmit_cbk,USBCallback recv_cbk,USBResetCallback reset_callback)
 {
   tx_cbk = transmit_cbk;
   rx_cbk = recv_cbk;
+  reset_cbk = reset_callback;
   return UserRxBufferFS;
 }
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */

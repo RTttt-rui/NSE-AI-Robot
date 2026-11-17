@@ -210,6 +210,13 @@ static void VisionDecodeCallback(void)
 #endif
 
 #if defined(VISION_USE_VCP)
+static void VisionUSBResetCallback(void)
+{
+    /* 仅由CDC初始化/端点关闭后的释放回调调用，不能按视觉超时强清在途发送。 */
+    vision_usb_tx_busy = 0u;
+    vision_usb_rx_frame_len = 0u;
+}
+
 static void VisionUSBTransmitCallback(uint16_t sent_len)
 {
     (void)sent_len;
@@ -285,6 +292,7 @@ Vision_Recv_Data_s *VisionInit(void *comm_handle)
     USB_Init_Config_s conf = {
         .tx_cbk = VisionUSBTransmitCallback,
         .rx_cbk = VisionUSBDecodeCallback,
+        .reset_cbk = VisionUSBResetCallback,
     };
     vision_usb_rx_frame_len = 0u;
     vision_usb_tx_busy = 0u;
@@ -459,9 +467,14 @@ void VisionSend(void)
     vision_debug_tx_send_cnt++;
     USARTSend(vision_usart_instance, vision_uart_tx_buffer, sizeof(vision_uart_tx_buffer), USART_TRANSFER_DMA);
 #else
+    /* 来源63ec93d旧USB分支没有临界区；CDC会话复位可在置忙与提交之间
+     * 打断并清忙，导致下一周期覆盖在途缓存。当前短临界区覆盖检查到提交。 */
+    uint32_t irq_mask = __get_PRIMASK();
+    __disable_irq();
     if (vision_usb_tx_busy)
     {
         vision_debug_tx_busy_skip_cnt++;
+        __set_PRIMASK(irq_mask);
         return;
     }
 
@@ -473,8 +486,11 @@ void VisionSend(void)
     vision_usb_tx_busy = 1u;
     uint8_t status = USBTransmit(vision_usb_tx_buffer, VISION_SEND_SIZE);
     if (status != USBD_OK)
-    {
         vision_usb_tx_busy = 0u;
+    __set_PRIMASK(irq_mask);
+    if (status != USBD_OK)
+    {
+        /* 来源63ec93d：vision_usb_tx_busy = 0u; 现移至上方临界区内。 */
         if (status == USBD_BUSY)
             vision_debug_tx_busy_skip_cnt++;
         else

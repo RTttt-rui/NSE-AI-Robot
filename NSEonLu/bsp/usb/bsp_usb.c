@@ -20,7 +20,9 @@ extern USBD_HandleTypeDef hUsbDeviceFS;
 uint8_t *USBInit(USB_Init_Config_s usb_conf)
 {
     // usb的软件复位(模拟拔插)在usbd_conf.c中的HAL_PCD_MspInit()中
-    bsp_usb_rx_buffer = CDCInitRxbufferNcallback(usb_conf.tx_cbk, usb_conf.rx_cbk); // 获取接收数据指针
+    /* 来源63ec93d：CDCInitRxbufferNcallback(usb_conf.tx_cbk, usb_conf.rx_cbk)。
+     * 旧接口没有会话复位通知，无法释放被USB复位中止的发送；当前实现见下行。 */
+    bsp_usb_rx_buffer = CDCInitRxbufferNcallback(usb_conf.tx_cbk, usb_conf.rx_cbk, usb_conf.reset_cbk);
     // usb的接收回调函数会在这里被设置,并将数据保存在bsp_usb_rx_buffer中
     LOGINFO("USB init success");
     return bsp_usb_rx_buffer;

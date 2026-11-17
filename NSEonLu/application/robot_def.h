@@ -74,7 +74,12 @@
 /* 中档无视觉轮扫：以机械中点2700为过零点，两侧幅度分别由实测端点确定。 */
 #define GIMBAL_YAW_SCAN_LEFT_ECD 3894u
 #define GIMBAL_YAW_SCAN_RIGHT_ECD 1520u
-#define GIMBAL_YAW_SCAN_PERIOD_MS 5000u // 周期减半，轮扫频率翻倍
+/* 来源63ec93d旧值：#define GIMBAL_YAW_SCAN_PERIOD_MS 5000u
+ * 用户要求在5秒基础上再次提高轮扫频率至两倍，当前周期2.5秒。 */
+#define GIMBAL_YAW_SCAN_PERIOD_MS 2500u
+#define GIMBAL_PITCH_SCAN_MIN_DEG -30.0f // 无视觉扫描：低头30°，沿用Roll抬枪为正
+#define GIMBAL_PITCH_SCAN_MAX_DEG 10.0f  // 无视觉扫描：抬头10°
+#define GIMBAL_PITCH_SCAN_PERIOD_MS 4000u
 
 /* 视觉跟踪参数:SP 世界系绝对角到云台机械角的方向映射。 */
 #define VISION_XY_VECTOR_DIR -1.0f // 旧坐标协议预留；当前 SP 绝对角链路不使用此宏

@@ -65,6 +65,7 @@
 
 /* USER CODE BEGIN EXPORTED_TYPES */
 typedef void (*USBCallback)(uint16_t); // USB事件回调函数类型
+typedef void (*USBResetCallback)(void); // USB会话建立/释放，旧传输已失效
 /* USER CODE END EXPORTED_TYPES */
 
 /**
@@ -108,7 +109,8 @@ extern USBD_CDC_ItfTypeDef USBD_Interface_fops_FS;
 uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
 
 /* USER CODE BEGIN EXPORTED_FUNCTIONS */
-uint8_t* CDCInitRxbufferNcallback(USBCallback transmit_cbk,USBCallback recv_cbk);
+/* 来源63ec93d旧接口仅有transmit_cbk、recv_cbk；新增可选会话复位通知。 */
+uint8_t* CDCInitRxbufferNcallback(USBCallback transmit_cbk,USBCallback recv_cbk,USBResetCallback reset_callback);
 /* USER CODE END EXPORTED_FUNCTIONS */
 
 /**

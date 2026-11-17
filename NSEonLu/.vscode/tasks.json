@@ -2,6 +2,19 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "STM32：构建上板固件",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/../scripts/build.ps1",
+                "-Project", "gimbal", "-Jobs", "8"
+            ],
+            "problemMatcher": ["$gcc"],
+            "group": { "kind": "build", "isDefault": true },
+            "detail": "使用项目ARM GCC/CMake构建入口，仅编译，不烧录。"
+        },
+        {
             "label": "build task",
             "type": "shell",
             "command": "mingw32-make -j16",
@@ -66,9 +79,9 @@
             },
             "group": {
                 "kind": "build",
-                "isDefault": true
+                "isDefault": false
             },
-            "detail": "调试器生成的任务。"
+            "detail": "调试器生成的任务。来源63ec93d：原isDefault=true；电脑GCC单文件任务不适合STM32固件，保留供普通电脑程序使用，默认改为上方ARM项目构建。"
         }
     ]
 }

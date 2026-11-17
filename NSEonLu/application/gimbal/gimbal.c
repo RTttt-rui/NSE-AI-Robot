@@ -450,6 +450,30 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
     return (sine >= 0.0f ? left_deg : -right_deg) * sine;
 }
 
+/* Pitch保持原IMU闭环，只生成无视觉扫描目标；进入时从当前Roll姿态接入。
+ * 独立4秒周期，目标继续经过原GimbalSetPitchReference的速度/加速度约束。 */
+static float GimbalPitchScanStep(uint32_t now_ms, uint8_t entering)
+{
+    static float start_phase;
+    static uint32_t last_ms, phase_ms;
+    const float two_pi = 6.28318530718f;
+    const float center_deg = (GIMBAL_PITCH_SCAN_MIN_DEG + GIMBAL_PITCH_SCAN_MAX_DEG) * 0.5f;
+    const float range_deg = (GIMBAL_PITCH_SCAN_MAX_DEG - GIMBAL_PITCH_SCAN_MIN_DEG) * 0.5f;
+    if (entering)
+    {
+        float ratio = fmaxf(-1.0f, fminf(1.0f, (pitch_angle_feed - center_deg) / range_deg));
+        start_phase = asinf(ratio);
+        phase_ms = 0U;
+    }
+    else
+    {
+        uint32_t elapsed_ms = (uint32_t)(now_ms - last_ms) % GIMBAL_PITCH_SCAN_PERIOD_MS;
+        phase_ms = (phase_ms + elapsed_ms) % GIMBAL_PITCH_SCAN_PERIOD_MS;
+    }
+    last_ms = now_ms;
+    return center_deg + range_deg * sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_PITCH_SCAN_PERIOD_MS);
+}
+
 /* 轮扫转视觉仅一周期：当前IMU姿态接管，不能混用编码器参考或沿用轮扫速度。
  * 后续周期仍调用原GimbalSetYawRelativeRef，不重定义视觉/IMU零位。 */
 static void GimbalSetYawIMUTakeoverRef(void)
@@ -796,7 +820,11 @@ void GimbalTask()
                 DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
                 GimbalSetYawRelativeRef(gimbal_cmd_recv.yaw);
             }
-            GimbalSetPitchReference(gimbal_cmd_recv.pitch); // pitch 重力补偿由电流前馈通道注入
+            /* 来源63ec93d旧式：GimbalSetPitchReference(gimbal_cmd_recv.pitch);
+             * 原无视觉Pitch只保持CMD捕获姿态；现仅在无视觉分支加入时间正弦。
+             * 有视觉继续执行原目标与轨迹，重力补偿仍由原电流前馈通道注入。 */
+            GimbalSetPitchReference(scanning ?
+                GimbalPitchScanStep(HAL_GetTick(), scan_entering) : gimbal_cmd_recv.pitch);
             break;
         case GIMBAL_MECHANICAL_MODE:
             DJIMotorEnable(yaw_motor);

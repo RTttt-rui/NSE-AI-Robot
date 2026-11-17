@@ -10,6 +10,7 @@ names = ("sp_protocol", "jscope_frames", "feedforward_identification", "vision_a
          "vision_timestamp", "gimbal_handoff", "yaw_mount", "yaw_profiles", "gimbal_limits", "remote_channels")
 names += ("waveform_spectrum",)
 names += ("pid_feedforward", "yaw_boundary_feedforward")
+names += ("vision_usb_reconnect",)
 for name in names:
     subprocess.run([sys.executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 with tempfile.TemporaryDirectory(prefix="nse_gimbal_headers_") as directory:
