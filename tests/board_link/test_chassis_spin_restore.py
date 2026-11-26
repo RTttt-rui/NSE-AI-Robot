@@ -11,7 +11,9 @@ source = source.split("/* ======================================================
 baseline = subprocess.run(["git", "show", "e563b96:" + PATH], cwd=ROOT,
                           capture_output=True, encoding="utf-8", check=True).stdout
 definitions = (ROOT / "NSE-AI-Roboat/application/robot_def.h").read_text(encoding="utf-8")
-definitions = definitions.split("/* 稳定性改造前完整实现")[0]
+# 来源e4bc9eb旧提取：definitions.split("/* 稳定性改造前完整实现")[0]
+# 该标记遗漏更早的历史快照；当前只读首个完整历史区之前的活动配置。
+definitions = definitions.split("/* =============================================================================")[0]
 constants = "\n".join(line for line in definitions.splitlines()
                       if re.match(r"#define CHASSIS_ROTATE_", line))
 enums = re.search(r"typedef enum\s*\{[^}]*\}\s*chassis_mode_e;", definitions).group(0)
@@ -62,11 +64,14 @@ static void compare(chassis_mode_e mode,float angle,float elapsed) {
 }
 int main(void) {
     assert(CHASSIS_ROTATE_USE_RELATIVE_PI==1);
+    assert(CHASSIS_ROTATE_TARGET_WZ_DEG_S==500);
     compare(CHASSIS_ROTATE,0,5);
     // 确认原PI确实生效，没有被备用斜坡/1000命令钳位替代。
-    assert(chassis_cmd_recv.wz>3000);
+    // 来源e4bc9eb旧预期>3000（1000目标）；减半后当前预期>1500。
+    assert(chassis_cmd_recv.wz>1500);
     float angle=0;
-    const float rates[]={1000,700,1300,-200,0};
+    // 来源e4bc9eb旧频段{1000,700,1300,-200,0}；按减半目标验证稳态及欠/超速。
+    const float rates[]={500,350,650,-100,0};
     for(unsigned r=0;r<5;r++)for(unsigned i=0;i<200;i++) {
         angle-=rates[r]*.005f;
         while(angle>180)angle-=360;

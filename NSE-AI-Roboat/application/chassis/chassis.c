@@ -269,7 +269,7 @@ void ChassisInit()
                 .Kd = 0,   // 0
                 .IntegralLimit = 3000,// 积分限幅
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,// PID优化选项
-                /* 来源7938118：.MaxOut = 15000；按用户要求放宽四轮电流目标上限。 */
+                /* 来源7938118：.MaxOut = 15000；当前四轮降额限幅见robot_def.h。 */
                 .MaxOut = CHASSIS_MOTOR_CURRENT_LIMIT_RAW,
                 .Output_LPF_RC = 0.3,// 输出滤波器RC
             },
@@ -277,7 +277,7 @@ void ChassisInit()
                 .Kp = 1,
                 .Ki = 0,   // 0
                 .Kd = 0,   // 0
-                /* 来源7938118：.MaxOut = 15000；C620协议命令上限16384。 */
+                /* 来源7938118：.MaxOut = 15000；当前与速度环共用降额限幅。 */
                 .MaxOut = CHASSIS_MOTOR_CURRENT_LIMIT_RAW,
             },
         },

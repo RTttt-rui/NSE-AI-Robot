@@ -159,7 +159,8 @@ int main(void) {
             near(invalid[2],707.10678f);near(invalid[3],707.10678f); }
     }
     assert(!ChassisNavigationToBody(NAN,0,&body));near(body.vx_mm_s,0);
-    near(CHASSIS_MOTOR_CURRENT_LIMIT_RAW,16384);
+    // 来源e4bc9eb旧预期16384；运动保护问题降额后，当前应为10000。
+    near(CHASSIS_MOTOR_CURRENT_LIMIT_RAW,10000);
     for(unsigned i=0;i<4;i++) {
         expected_refs[i]=100+(float)i*100;
         wheels[i].motor_settings.motor_reverse_flag=0;

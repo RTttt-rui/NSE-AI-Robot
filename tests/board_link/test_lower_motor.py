@@ -94,7 +94,7 @@ int main(void) {
     DJIMotorTransmit();assert(command()==30000);
     DJIMotorStop(&motor);motor.output_current=1000;
     DJIMotorTransmit();assert(command()==0);
-    // 原速度/电流串级结构及电机方向不变，只验证放宽后的正负电流端点。
+    // 来源e4bc9eb旧回归验证放宽后的±16384；现验证降额后的±10000，串级和方向保持。
     motor.motor_type=M3508;motor.motor_settings.close_loop_type=SPEED_LOOP|CURRENT_LOOP;
     motor.motor_settings.outer_loop_type=SPEED_LOOP;
     motor.motor_settings.motor_reverse_flag=MOTOR_DIRECTION_REVERSE;
@@ -104,7 +104,7 @@ int main(void) {
     DJIMotorEnable(&motor);
     for(unsigned i=0;i<2;i++) {
         motor.motor_controller.pid_ref=i?100000:-100000;
-        DJIMotorControl();DJIMotorTransmit();assert(command()==(i?-16384:16384));
+        DJIMotorControl();DJIMotorTransmit();assert(command()==(i?-10000:10000));
     }
     motor.motor_controller.pid_ref=-10263.606f;DJIMotorControl();
     assert(motor.motor_controller.pid_ref==-10263.606f); // 1m/s目标没有被误当成电流码钳位。

@@ -97,8 +97,10 @@
 #define CHASSIS_OMNI_PARALLEL_SPACING_MM 465.0f
 #define CHASSIS_OMNI_LEVER_MM (CHASSIS_OMNI_PARALLEL_SPACING_MM / 2.0f)
 /* 仅四轮M3508速度/电流PID输出限幅；16384为C620的20A协议命令端点。
- * 来源7938118原两环均为15000，当前仅放宽到协议上限，真实输出仍受总功率限制。 */
-#define CHASSIS_MOTOR_CURRENT_LIMIT_RAW 16384.0f
+ * 来源e4bc9eb旧值：CHASSIS_MOTOR_CURRENT_LIMIT_RAW 16384.0f（更早7938118为15000）。
+ * 2026-11-18因运动时触发供电保护，降至10000（约12.2A）以降低峰值力矩；
+ * 当前生效值见下方，两环共用，真实输出仍受总功率限制。 */
+#define CHASSIS_MOTOR_CURRENT_LIMIT_RAW 10000.0f
 
 
 // IMU 坐标轴到云台坐标轴的方向系数。
@@ -168,13 +170,15 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 // 该值必须小于云台电机的实际最大反旋转速，否则云台跟不上。实机若跟不上就调低。
 /* 2026-11-08用户确认原小陀螺效果良好：默认恢复e563b96相对角差分+PI。
  * 为0时才使用稳定性分支的限幅斜坡方案，旧方案留存供对照。
- * 原PI中的1000deg/s为目标，不是PI最终运动命令的硬上限。 */
+ * PI目标由下方CHASSIS_ROTATE_TARGET_WZ_DEG_S设置，不是最终运动命令的硬上限。 */
 #define CHASSIS_ROTATE_USE_RELATIVE_PI 1U
 /* 以下三个参数只供USE_RELATIVE_PI=0的备用斜坡分支使用。 */
 #define CHASSIS_ROTATE_MAX_WZ_DEG_S 1000.0f
 #define CHASSIS_ROTATE_ACCEL_DEG_S2 300.0f
 #define CHASSIS_ROTATE_DECEL_DEG_S2 500.0f
-#define CHASSIS_ROTATE_TARGET_WZ_DEG_S 1000.0f
+/* 来源e4bc9eb旧值：CHASSIS_ROTATE_TARGET_WZ_DEG_S 1000.0f；
+ * 2026-11-18按用户要求减半，当前生效值见下方，原PI及备用斜坡参数保持。 */
+#define CHASSIS_ROTATE_TARGET_WZ_DEG_S 500.0f
 
 // 单轮测试模式。
 // 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
