@@ -23,6 +23,9 @@ static uint32_t active_since, completed_cycles, last_boot;
 static uint16_t last_token;
 static uint8_t active, fault;
 static float loader_target;
+/* 连发沿参考工程走速度环；单发仍沿用上方/下方原位置状态。 */
+static uint8_t burst_active;
+static uint32_t burst_progress_since;
 
 void ShootInit()
 {
@@ -174,6 +177,7 @@ void ShootTask(void)
         DJIMotorStop(friction_r);
         DJIMotorStop(loader);
         active = 0;
+        burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
         PubPushMessage(shoot_pub, &shoot_feedback_data);
@@ -189,15 +193,74 @@ void ShootTask(void)
     if (shoot_cmd_recv.load_mode == LOAD_STOP || shoot_cmd_recv.friction_mode != FRICTION_ON)
     {
         active = 0;
+        burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
     }
 
     if (last_boot != shoot_cmd_recv.source_boot)
     {
         active = 0;
+        burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
     }
+    /* 来源2183549的连发与单发共用下方位置目标，旧实现保留于文件末
+     * NSE_STABILITY_LEGACY_E563B96。现仅连发改用YueLu/basic_framework速度公式。
+     * 每个已预留热量的新token最多放行一个射频周期；续发无需等待位置到位。 */
+    if (shoot_cmd_recv.load_mode == LOAD_BURSTFIRE)
+    {
+        active = 0;
+        uint32_t now = HAL_GetTick();
+        float rate = shoot_cmd_recv.shoot_rate;
+        if (!isfinite(rate) || rate <= 0.0f)
+            rate = 0.0f;
+        if (rate > NSE_MAX_SHOOT_RATE)
+            rate = NSE_MAX_SHOOT_RATE;
+        float period_ms = rate > 0.0f ? 1000.0f / rate : 0.0f;
+        if (shoot_cmd_recv.fire_count && shoot_cmd_recv.fire_id != last_token)
+        {
+            last_token = shoot_cmd_recv.fire_id;
+            if (rate > 0.0f && shoot_cmd_recv.friction_mode == FRICTION_ON && ShootCanAccept())
+            {
+                if (!burst_active)
+                {
+                    loader_target = loader->measure.total_angle;
+                    burst_progress_since = now;
+                }
+                burst_active = 1;
+                active_since = now;
+            }
+        }
+        float speed = 0.0f;
+        if (burst_active && period_ms && now - active_since < period_ms && ShootCanAccept())
+        {
+            float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
+            float step = ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER;
+            float travel = sign * (loader->measure.total_angle - loader_target);
+            if (travel >= step)
+            {
+                uint32_t cycles = (uint32_t)(travel / step);
+                completed_cycles += cycles;
+                loader_target += sign * (float)cycles * step;
+                burst_progress_since = now;
+            }
+            if (now - burst_progress_since > 10000u)
+            {
+                fault = 1;
+                burst_active = 0;
+                DJIMotorStop(loader);
+            }
+            else
+                speed = rate * 360.0f * REDUCTION_RATIO_LOADER / 8.0f;
+        }
+        else
+            burst_active = 0;
+        DJIMotorOuterLoop(loader, SPEED_LOOP);
+        DJIMotorSetRef(loader, speed);
+        PubPushMessage(shoot_pub, &shoot_feedback_data);
+        return;
+    }
+    burst_active = 0;
     if (shoot_cmd_recv.fire_count && shoot_cmd_recv.fire_id != last_token)
     {
         last_token = shoot_cmd_recv.fire_id;

@@ -22,13 +22,15 @@ stubs=r"""
 #include <stdlib.h>
 #include <string.h>
 #include "nse_board_config.h"
+#include "board_protocol.h"
 typedef int Bullet_Speed_e;
 #define MOTOR_DIRECTION_REVERSE 1
 #define ANGLE_LOOP 4
 #define SPEED_LOOP 2
 """
 backend=r"""
-typedef struct { struct {float speed_aps,total_angle;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop;float ref; } DJIMotorInstance;
+/* 来源2183549旧替身未记录outer_loop；现断言连发使用速度环、单发仍使用位置环。 */
+typedef struct { struct {float speed_aps,total_angle;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,outer_loop;float ref; } DJIMotorInstance;
 static DJIMotorInstance left_motor,right_motor,loader_motor;
 static DJIMotorInstance *friction_l=&left_motor,*friction_r=&right_motor,*loader=&loader_motor;
 static Shoot_Ctrl_Cmd_s shoot_cmd_recv,command;
@@ -38,6 +40,8 @@ static uint32_t active_since,completed_cycles,last_boot,tick;
 static uint16_t last_token;
 static uint8_t active,fault;
 static float loader_target;
+static uint8_t burst_active;
+static uint32_t burst_progress_since;
 static unsigned writes;
 static uint32_t HAL_GetTick(void){return tick;}
 static int DaemonIsOnline(int d){return d;}
@@ -46,21 +50,27 @@ static void PubPushMessage(void *p,void *out){(void)p;(void)out;}
 static void DJIMotorStop(DJIMotorInstance *m){m->stop=1;}
 static void DJIMotorEnable(DJIMotorInstance *m){m->stop=0;}
 static void DJIMotorSetRef(DJIMotorInstance *m,float ref){m->ref=ref;writes++;}
-static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){(void)m;(void)l;}
+/* 来源2183549：static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){(void)m;(void)l;} */
+static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){m->outer_loop=l;}
 """
 tests=r"""
 static void ResetShooter(int reverse){
     memset(&left_motor,0,sizeof(left_motor));memset(&right_motor,0,sizeof(right_motor));
     memset(&loader_motor,0,sizeof(loader_motor));memset(&command,0,sizeof(command));
     active=fault=0;active_since=completed_cycles=last_boot=tick=0;last_token=0;loader_target=0;writes=0;
+    burst_active=0;burst_progress_since=0;
     left_motor.feed_cnt=right_motor.feed_cnt=loader_motor.feed_cnt=1;
     left_motor.daemon=right_motor.daemon=loader_motor.daemon=1;
     right_motor.motor_settings.motor_reverse_flag=MOTOR_DIRECTION_REVERSE;
     loader_motor.motor_settings.motor_reverse_flag=reverse;
-    left_motor.measure.speed_aps=8000;right_motor.measure.speed_aps=-8000;
+    /* 来源0cd590d旧反馈：left_motor.measure.speed_aps=8000;right_motor.measure.speed_aps=-8000;
+     * 摩擦轮恢复bb44372降速前原值，当前到速反馈见下方。 */
+    left_motor.measure.speed_aps=30000;right_motor.measure.speed_aps=-30000;
     loader_motor.measure.total_angle=100;
     command.source_boot=11;command.shoot_mode=SHOOT_ON;command.fire_authorized=1;
-    command.friction_mode=FRICTION_ON;command.load_mode=LOAD_BURSTFIRE;command.fire_count=1;
+    /* 来源2183549旧设置为LOAD_BURSTFIRE；七槽到位回归现专测未修改的单发分支。 */
+    command.friction_mode=FRICTION_ON;command.load_mode=LOAD_1_BULLET;command.fire_count=1;
+    command.shoot_rate=8;
     /* 先用真实停止包建立本次boot；生产实现会丢弃新会话携带的首个动作token。 */
     command.shoot_mode=SHOOT_OFF;ShootTask();command.shoot_mode=SHOOT_ON;
 }
@@ -94,29 +104,126 @@ int main(void){
     left_motor.feed_cnt=right_motor.feed_cnt=loader_motor.feed_cnt=1;
     left_motor.daemon=right_motor.daemon=loader_motor.daemon=1;
     right_motor.motor_settings.motor_reverse_flag=1;loader_motor.motor_settings.motor_reverse_flag=1;
-    left_motor.measure.speed_aps=8000;right_motor.measure.speed_aps=-8000;loader_motor.measure.total_angle=100;
+    /* 来源0cd590d旧反馈：left_motor.measure.speed_aps=8000;right_motor.measure.speed_aps=-8000;loader_motor.measure.total_angle=100;
+     * 同步恢复后的摩擦轮参考值，当前反馈见下方。 */
+    left_motor.measure.speed_aps=30000;right_motor.measure.speed_aps=-30000;loader_motor.measure.total_angle=100;
     command.source_boot=11;command.shoot_mode=SHOOT_OFF;ShootTask();assert(writes==0);
-    command.shoot_mode=SHOOT_ON;command.fire_authorized=1;command.friction_mode=FRICTION_ON;command.load_mode=LOAD_BURSTFIRE;
+    /* 来源2183549旧设置为LOAD_BURSTFIRE；原位置控制断言改为单发模式。 */
+    command.shoot_mode=SHOOT_ON;command.fire_authorized=1;command.friction_mode=FRICTION_ON;command.load_mode=LOAD_1_BULLET;
     assert(ShootCanAccept());command.fire_id=1;command.fire_count=1;ShootTask();
     /* 来源acac6b4旧精确比较：assert(active&&loader_motor.ref==-(100-ONE_BULLET_DELTA_ANGLE*REDUCTION_RATIO_LOADER));
      * 七槽分度为非整数，当前以电机轴角度容差验证。 */
     assert(active&&fabsf(loader_motor.ref+(100-ONE_BULLET_DELTA_ANGLE*REDUCTION_RATIO_LOADER))<0.001f);
-    assert(left_motor.ref==8000&&right_motor.ref==8000);float ref=loader_motor.ref;
+    /* 来源0cd590d旧断言：assert(left_motor.ref==8000&&right_motor.ref==8000);float ref=loader_motor.ref;
+     * 当前核对恢复后的原始参考值。 */
+    assert(left_motor.ref==30000&&right_motor.ref==30000);float ref=loader_motor.ref;
     ShootTask();assert(loader_motor.ref==ref&&completed_cycles==0); /* 重复token不增加角度。 */
     loader_motor.measure.total_angle=loader_target;loader_motor.measure.speed_aps=0;ShootTask();assert(completed_cycles==1);
     ShootTask();assert(!active&&completed_cycles==1); /* 同一token在动作完成后也不能重复执行。 */
     command.fire_id=2;ShootTask();assert(active);
     command.load_mode=LOAD_STOP;ShootTask();assert(!active&&loader_motor.ref==0);
-    command.load_mode=LOAD_BURSTFIRE;command.fire_id=3;ShootTask();assert(active);
+    /* 来源2183549：command.load_mode=LOAD_BURSTFIRE;command.fire_id=3;ShootTask();assert(active); */
+    command.load_mode=LOAD_1_BULLET;command.fire_id=3;ShootTask();assert(active);
     writes=0;command.shoot_mode=SHOOT_OFF;ShootTask();assert(!active&&writes==0);
     assert(left_motor.stop&&right_motor.stop&&loader_motor.stop); /* STOP后不能继续写旧速度/位置。 */
     command.shoot_mode=SHOOT_ON;command.fire_id=4;ShootTask();assert(active);tick=10001;ShootTask();assert(ShootFault()&&loader_motor.stop);
     /* 来源acac6b4旧输出：real ShootTask token deduplication, signed motor mapping, original 8000 reference, encoder completion and stop/fault gating */
-    puts("PASS: real ShootTask seven-slot full turns in both directions, token deduplication, original 8000 reference, encoder completion and stop/fault gating");
+    /* 来源0cd590d旧输出沿用original 8000 reference；当前原值恢复为30000，结果见下方。 */
+    puts("PASS: real ShootTask seven-slot full turns in both directions, token deduplication, restored 30000 reference, encoder completion and stop/fault gating");
 }
 """
-parts=[stubs,constants,enums,command,backend,*[function(n) for n in ("ShootFeedbackOnline","ShootCanAccept","ShootFault","ShootCompletedCycles","ShootTask")],tests]
+# 来源2183549旧parts直接运行上方位置控制tests；当前保留单发并补充生产连发分支回归。
+burst_tests=r"""
+static void StartBurst(int reverse){
+    ResetShooter(reverse);command.load_mode=LOAD_BURSTFIRE;command.fire_id=1;
+    ShootTask();assert(burst_active&&!active&&ShootCanAccept());
+    assert(loader_motor.outer_loop==SPEED_LOOP&&loader_motor.ref==12960);
+    assert(left_motor.ref==30000&&right_motor.ref==30000);
+}
+static void TestBurst(int reverse){
+    StartBurst(reverse);
+    const float sign=reverse?-1.0f:1.0f;
+    const float origin=loader_motor.measure.total_angle;
+    /* 8个125ms许可连续转一圈；不会每发到位停顿，重复token不续期。 */
+    for(unsigned ms=5;ms<=1000;ms+=5){
+        tick=ms;loader_motor.measure.total_angle=origin+sign*12960.0f*ms/1000.0f;
+        command.fire_count=(ms%125==0);
+        if(command.fire_count)command.fire_id++;
+        ShootTask();assert(burst_active&&!active&&loader_motor.ref==12960);
+        assert(loader_motor.outer_loop==SPEED_LOOP);
+    }
+    /* 浮点七槽分度在整圈边界允许下一采样确认，避免整数转圈误差。 */
+    tick=1005;loader_motor.measure.total_angle=origin+sign*13024.8f;
+    command.fire_count=0;ShootTask();assert(completed_cycles==7);
+    tick=1124;command.fire_count=0;ShootTask();assert(loader_motor.ref==12960);
+    tick=1125;ShootTask();assert(!burst_active&&loader_motor.ref==0);
+    command.fire_count=1;ShootTask();assert(loader_motor.ref==0); /* 重复id不续期。 */
+    command.fire_id++;ShootTask();assert(loader_motor.ref==12960);
+    command.load_mode=LOAD_STOP;ShootTask();assert(!burst_active&&loader_motor.ref==0);
+    StartBurst(reverse);command.friction_mode=FRICTION_OFF;ShootTask();assert(loader_motor.ref==0);
+    StartBurst(reverse);command.fire_authorized=0;ShootTask();assert(loader_motor.stop&&!burst_active);
+    StartBurst(reverse);command.shoot_mode=SHOOT_OFF;writes=0;ShootTask();assert(writes==0&&loader_motor.stop);
+    StartBurst(reverse);loader_motor.daemon=0;ShootTask();assert(loader_motor.stop&&!burst_active);
+    StartBurst(reverse);left_motor.measure.speed_aps=0;ShootTask();assert(loader_motor.ref==0);
+    StartBurst(reverse);command.source_boot++;command.fire_id++;ShootTask();assert(loader_motor.ref==0);
+    command.fire_id++;ShootTask();assert(loader_motor.ref==12960);
+    /* 只改单发/连发分支：切回单发仍按原七槽位置分度。 */
+    command.load_mode=LOAD_1_BULLET;command.fire_id++;ShootTask();
+    assert(active&&!burst_active&&loader_motor.outer_loop==ANGLE_LOOP);
+    StartBurst(reverse);command.shoot_rate=4;ShootTask();assert(loader_motor.ref==6480);
+    command.shoot_rate=100;ShootTask();assert(loader_motor.ref==12960);
+    command.shoot_rate=NAN;ShootTask();assert(loader_motor.ref==0);
+    StartBurst(reverse);command.shoot_rate=0;ShootTask();assert(loader_motor.ref==0);
+    StartBurst(reverse);command.shoot_rate=-1;ShootTask();assert(loader_motor.ref==0);
+    /* 持续有新热量token但编码器10秒没有完成一格，仍报错停机。 */
+    StartBurst(reverse);
+    for(tick=125;tick<=10000;tick+=125){command.fire_id++;ShootTask();assert(!fault);}
+    tick=10001;ShootTask();assert(fault&&loader_motor.stop&&loader_motor.ref==0);
+    /* uint32时基跨界仍按125ms到期。 */
+    ResetShooter(reverse);tick=UINT32_MAX-50u;command.load_mode=LOAD_BURSTFIRE;command.fire_id=1;
+    ShootTask();tick+=124u;command.fire_count=0;ShootTask();assert(loader_motor.ref==12960);
+    tick++;ShootTask();assert(loader_motor.ref==0);
+}
+"""
+cmd_source=(ROOT/"NSEonLu/application/cmd/robot_cmd.c").read_text(encoding="utf-8")
+schedule=cmd_source.split("    uint8_t count = 0;",1)[1].split("    if (!gimbal_fetch_data.yaw_homed)",1)[0]
+thermal_test=r"""
+static BPThermal heat_budget;
+static BPLower input;
+static uint16_t seen_event,action_id;
+static uint8_t event_result;
+static uint32_t last_burst_ms;
+static void Schedule(uint32_t now){
+    int fire_ok=command.fire_authorized,link=1;
+    Shoot_Ctrl_Cmd_s shoot_cmd_send=command;shoot_cmd_send.fire_count=0;
+    uint8_t count=0;
+"""+schedule+r"""
+    command=shoot_cmd_send;
+}
+static void TestThermalExpiry(void){
+    ResetShooter(1);command.load_mode=LOAD_BURSTFIRE;command.fire_count=0;
+    memset(&heat_budget,0,sizeof(heat_budget));memset(&input,0,sizeof(input));
+    input.boot=11;input.ref_valid=BP_REF_STATE|BP_REF_HEAT;input.heat_limit=35;
+    BPThermalUpdate(&heat_budget,&input,0);
+    Schedule(0);ShootTask();assert(loader_motor.ref==0);
+    for(tick=125;tick<=375;tick+=125){
+        Schedule(tick);assert(command.fire_count==1);ShootTask();assert(loader_motor.ref==12960);
+    }
+    tick=499;Schedule(tick);ShootTask();assert(loader_motor.ref==12960);
+    tick=500;Schedule(tick);assert(command.fire_count==0);ShootTask();assert(loader_motor.ref==0);
+    assert(heat_budget.estimated==30); /* 第四次预算被拒后，旧token不能继续转动。 */
+}
+int main(void){
+#if defined(_WIN32)
+    _set_error_mode(_OUT_TO_STDERR);
+#endif
+    TestPositionMain();TestBurst(0);TestBurst(1);TestThermalExpiry();
+    puts("PASS: production burst speed 12960, continuous renewal, seven-slot encoder counts, real CMD/thermal expiry, stop/session/feedback gates, stall and tick wrap");
+}
+"""
+parts=[stubs,constants,enums,command,backend,*[function(n) for n in ("ShootFeedbackOnline","ShootCanAccept","ShootFault","ShootCompletedCycles","ShootTask")],tests.replace("int main(void)","static void TestPositionMain(void)"),burst_tests,thermal_test]
 with tempfile.TemporaryDirectory(prefix="nse_shoot_") as directory:
     path=Path(directory)/"test.c";path.write_text("\n".join(parts),encoding="utf-8");exe=Path(directory)/"test.exe"
-    subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-Werror","-I"+str(ROOT/"common/board_link"),str(path),"-lm","-o",str(exe)],check=True)
+    # 来源2183549旧编译仅test.c；现链接实际热量实现以核对预算中断会停止连发。
+    subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-Werror","-I"+str(ROOT/"common/board_link"),str(path),str(ROOT/"common/board_link/board_protocol.c"),"-lm","-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

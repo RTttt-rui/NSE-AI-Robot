@@ -458,8 +458,10 @@ void RobotCMDTask(void)
         shoot_cmd_send.friction_mode = FRICTION_OFF;
         shoot_cmd_send.load_mode = LOAD_STOP;
     }
-    /* 每发先预留热量，再发一次性执行token。连续发射也按机械完成情况逐发发放，
-     * 不依赖“速度转一秒等于几颗”的未校准假设。三连发暂不执行，明确拒绝。 */
+    /* 来源2183549旧说明：连续发射也按机械完成情况逐发发放，不依赖速度换算。
+     * 当前单发先预留热量再发位置动作token；连发每周期预留一发热量，
+     * token仅允许对应周期的速度控制，无新预算则到期停拨盘。三连发仍不执行。
+     * 参考公式按8槽换算；当前7槽在一个周期内转7/8发分度，热预算仍按一发预留。 */
     uint8_t count = 0;
     if (link && input.event_kind && input.fire_event != seen_event)
     {
