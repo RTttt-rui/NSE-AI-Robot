@@ -49,6 +49,7 @@ typedef struct
     float angle_zero_deg, target_acceleration;
     uint32_t vision_rx_tick_ms;
     uint8_t vision_valid;
+    uint8_t local_trajectory_valid; // 本地pitch轨迹加速度有效，不伪装成视觉帧
 } DJIMotorTraceContext;
 
 typedef struct

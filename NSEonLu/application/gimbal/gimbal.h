@@ -143,7 +143,62 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #define GIMBAL_JSCOPE_OFF   0
 #define GIMBAL_JSCOPE_PITCH 1
 #define GIMBAL_JSCOPE_YAW   2
+/* Pitch测试：默认全部关闭；只覆盖左下机械保持模式的pitch目标。
+ * 前馈独立开关作用于正常pitch轨迹，归中/重置保持原路径；详见同目录测试说明。 */
+#ifndef GIMBAL_PITCH_IDENTIFY_ENABLE
+#define GIMBAL_PITCH_IDENTIFY_ENABLE 0 // 闭环正弦辨识，输出兼容yaw辨识的前四路
+#endif
+#ifndef GIMBAL_PITCH_PID_TEST_ENABLE
+#define GIMBAL_PITCH_PID_TEST_ENABLE GIMBAL_PITCH_IDENTIFY_ENABLE
+#endif
+#ifndef GIMBAL_PITCH_SPEED_FF_ENABLE
+#define GIMBAL_PITCH_SPEED_FF_ENABLE 0 // 目标速度(rad/s)直通速度环参考
+#endif
+#ifndef GIMBAL_PITCH_VOLTAGE_FF_ENABLE
+#define GIMBAL_PITCH_VOLTAGE_FF_ENABLE 0 // 输出侧Kv*目标速度
+#endif
+#ifndef GIMBAL_PITCH_ACC_FF_ENABLE
+#define GIMBAL_PITCH_ACC_FF_ENABLE 0 // 输出侧Ka*目标加速度
+#endif
+#ifndef GIMBAL_PITCH_PID_TEST_WAVE
+#if GIMBAL_PITCH_IDENTIFY_ENABLE
+#define GIMBAL_PITCH_PID_TEST_WAVE 2
+#else
+#define GIMBAL_PITCH_PID_TEST_WAVE 1 // 1=往复阶跃(仍限速/限加速度)，2=正弦
+#endif
+#endif
+#define GIMBAL_PITCH_PID_TEST_CENTER_DEG 0.0f
+#define GIMBAL_PITCH_PID_TEST_AMPLITUDE_DEG 2.0f
+#define GIMBAL_PITCH_PID_TEST_PERIOD_MS 4000u
+#define GIMBAL_PITCH_PID_TEST_SETTLE_MS 2000u
+#define GIMBAL_PITCH_PID_TEST_GUARD_DEG 28.0f // 实际角接近±30°前锁存退出激励并回中心
+#define GIMBAL_PITCH_IDENTIFY_MOTOR_DIR 1.0f // 编码器速度符号需现场核对，仅用于诊断
+/* 未辨识pitch，系数默认0；不可借用yaw值。调试器可改以下有单位的变量。 */
+#define GIMBAL_PITCH_KV_CODE_PER_RAD_S 0.0f
+#define GIMBAL_PITCH_KA_CODE_PER_RAD_S2 0.0f
+#define GIMBAL_PITCH_FF_ENABLE (GIMBAL_PITCH_SPEED_FF_ENABLE || \
+    GIMBAL_PITCH_VOLTAGE_FF_ENABLE || GIMBAL_PITCH_ACC_FF_ENABLE)
+#if GIMBAL_PITCH_PID_TEST_WAVE != 1 && GIMBAL_PITCH_PID_TEST_WAVE != 2
+#error Invalid_GIMBAL_PITCH_PID_TEST_WAVE
+#endif
+#if GIMBAL_PITCH_PID_TEST_PERIOD_MS < 2
+#error GIMBAL_PITCH_PID_TEST_PERIOD_MS_must_be_at_least_2
+#endif
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && (!GIMBAL_PITCH_PID_TEST_ENABLE || GIMBAL_PITCH_PID_TEST_WAVE != 2)
+#error Pitch_identification_requires_sine_test
+#endif
+extern volatile float gimbal_pitch_kv_code_per_rad_s;
+extern volatile float gimbal_pitch_ka_code_per_rad_s2;
+extern volatile uint8_t gimbal_pitch_test_aborted;
+
+/* 来源2183549：原固定选择yaw；测试宏打开时自动选择pitch，关闭恢复原选择。 */
+#ifndef GIMBAL_JSCOPE_AXIS
+#if GIMBAL_PITCH_PID_TEST_ENABLE
+#define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_PITCH
+#else
 #define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_YAW
+#endif
+#endif
 
 /* Yaw角加速度前馈：速度PID输出之后相加，最终仍服从原驱动命令上限。
  * 当前倍率无量纲，名义换算系数见robot_def.h，调试器可写。

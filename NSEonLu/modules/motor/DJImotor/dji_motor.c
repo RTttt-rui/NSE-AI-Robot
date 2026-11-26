@@ -315,7 +315,10 @@ void DJIMotorControl()
         motor->trace.timestamp_us = sample_us;
         for (unsigned j = 0; j < 11; ++j) motor->trace.signal[j] = NAN;
         motor->trace.signal[4] = 0.0f;
-        motor->trace.signal[5] = context.vision_valid ? context.target_acceleration : 0.0f;
+        /* 来源2183549：原式context.vision_valid ? context.target_acceleration : 0.0f。
+         * 当前兼容显式标记的本地pitch测试轨迹；其他电机保持原口径，视觉帧龄不变。 */
+        motor->trace.signal[5] = (context.vision_valid || context.local_trajectory_valid) ?
+            context.target_acceleration : 0.0f;
         motor->trace.signal[6] = output_ff;
         motor->trace.signal[10] = context.vision_valid ?
             (float)(uint32_t)(sample_ms - context.vision_rx_tick_ms) : -1.0f;

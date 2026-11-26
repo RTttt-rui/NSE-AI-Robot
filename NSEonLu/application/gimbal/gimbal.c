@@ -51,6 +51,18 @@ volatile float gimbal_yaw_friction_ff_k = VISION_YAW_FRICTION_FF_K;
 static float pitch_gravity_comp = 0.0f; // pitch 重力补偿前馈量,每周期由 GimbalPitchGravityComp 更新
 static float pitch_angle_feed = 0.0f;   // pitch 角度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
 static float pitch_speed_feed = 0.0f;   // pitch 角速度反馈镜像,乘 GYRO2GIMBAL_DIR_PITCH 修正方向
+volatile float gimbal_pitch_kv_code_per_rad_s = GIMBAL_PITCH_KV_CODE_PER_RAD_S;
+volatile float gimbal_pitch_ka_code_per_rad_s2 = GIMBAL_PITCH_KA_CODE_PER_RAD_S2;
+volatile uint8_t gimbal_pitch_test_aborted;
+#if GIMBAL_PITCH_FF_ENABLE
+static float pitch_speed_feedforward;
+static float pitch_model_feedforward; // 原重力补偿 + Kv*速度 + Ka*加速度，方向映射前命令码
+#endif
+#if GIMBAL_PITCH_PID_TEST_ENABLE
+static uint8_t pitch_test_active;
+static uint32_t pitch_test_start_ms, pitch_test_last_ms;
+static float pitch_test_target_deg;
+#endif
 
 static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd)
 static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
@@ -71,7 +83,25 @@ void GimbalJScopeSendPitch(void)
     if (pitch_motor == NULL)
         return;
     /* 来源ef61d93旧四路读取见文件末；当前发送驱动本周期锁存的11路。 */
+#if GIMBAL_PITCH_IDENTIFY_ENABLE
+    /* 闭环辨识采用实际总命令，不把位置目标到速度的闭环传递函数当成电机对象。
+     * 前四路兼容identify_feedforward.py；4/5保留实际目标/角度以检查±30°。
+     * 输入先撤销最终方向映射，与抬枪正的IMU反馈配对，拟合出的Kv/Ka无需再反号。 */
+    float sample[11];
+    memcpy(sample, pitch_motor->trace.signal, sizeof(sample));
+    float output_dir = pitch_motor->motor_settings.feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE ? -1.0f : 1.0f;
+    sample[0] = output_dir * pitch_motor->trace.signal[9];
+    sample[1] = pitch_motor->measure.speed_aps * 0.01745329252f * GIMBAL_PITCH_IDENTIFY_MOTOR_DIR;
+    sample[2] = pitch_motor->trace.signal[3];
+    sample[3] = pitch_test_active && !gimbal_pitch_test_aborted &&
+        (uint32_t)(HAL_GetTick() - pitch_test_start_ms) >= GIMBAL_PITCH_PID_TEST_SETTLE_MS &&
+        pitch_motor->stop_flag != MOTOR_STOP ? 1000.0f / GIMBAL_PITCH_PID_TEST_PERIOD_MS : 0.0f;
+    sample[4] = pitch_motor->trace.signal[0];
+    sample[5] = pitch_motor->trace.signal[1];
+    JScopeSendSample(pitch_motor->trace.timestamp_us, sample);
+#else /* 来源2183549：默认仍发送原11路PID布局。 */
     JScopeSendSample(pitch_motor->trace.timestamp_us, pitch_motor->trace.signal);
+#endif
 }
 
 /**
@@ -107,8 +137,50 @@ int GimbalConfigurePitchLinkage(const NSELinkageTable *table)
     uint32_t mask=__get_PRIMASK();__disable_irq();
     pitch_linkage_table=*table;__set_PRIMASK(mask);return 1;
 }
+#if GIMBAL_PITCH_PID_TEST_ENABLE
+/* 每个任务周期调用，包括停机/切档；重新使能或长间隔后从准备段重启。 */
+static void GimbalUpdatePitchTest(uint8_t active)
+{
+    uint32_t now = HAL_GetTick();
+    if (!active)
+    {
+        pitch_test_active = 0u;
+        gimbal_pitch_test_aborted = 0u;
+        return;
+    }
+    if (!pitch_test_active || (uint32_t)(now - pitch_test_last_ms) > 50u)
+        pitch_test_start_ms = now;
+    pitch_test_active = 1u;
+    pitch_test_last_ms = now;
+    if (!isfinite(pitch_angle_feed) || fabsf(pitch_angle_feed) >= GIMBAL_PITCH_PID_TEST_GUARD_DEG)
+        gimbal_pitch_test_aborted = 1u;
+    uint32_t elapsed = now - pitch_test_start_ms;
+    float offset = 0.0f;
+    if (!gimbal_pitch_test_aborted && elapsed >= GIMBAL_PITCH_PID_TEST_SETTLE_MS)
+    {
+        uint32_t phase = (elapsed - GIMBAL_PITCH_PID_TEST_SETTLE_MS) % GIMBAL_PITCH_PID_TEST_PERIOD_MS;
+#if GIMBAL_PITCH_PID_TEST_WAVE == 1
+        offset = phase < GIMBAL_PITCH_PID_TEST_PERIOD_MS / 2u ?
+            GIMBAL_PITCH_PID_TEST_AMPLITUDE_DEG : -GIMBAL_PITCH_PID_TEST_AMPLITUDE_DEG;
+#else
+        offset = GIMBAL_PITCH_PID_TEST_AMPLITUDE_DEG *
+            sinf(6.28318530718f * (float)phase / GIMBAL_PITCH_PID_TEST_PERIOD_MS);
+#endif
+    }
+    pitch_test_target_deg = NSEClamp(GIMBAL_PITCH_PID_TEST_CENTER_DEG + offset,
+        GIMBAL_PITCH_ABS_MIN_ANGLE, GIMBAL_PITCH_ABS_MAX_ANGLE);
+}
+#endif
+
 static void GimbalSetPitchReference(float target)
 {
+#if GIMBAL_PITCH_PID_TEST_ENABLE
+    if (pitch_test_active && gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE)
+        target = pitch_test_target_deg;
+#endif
+#if GIMBAL_PITCH_FF_ENABLE
+    NSEPositionTrajectory previous = pitch_trajectory;
+#endif
     float applied=NSEPositionStep(&pitch_trajectory,target,pitch_angle_feed,HAL_GetTick(),1,GIMBAL_PITCH_TRAJECTORY_SPEED_DEG_S,GIMBAL_PITCH_TRAJECTORY_ACCEL_DEG_S2);
     /* 轨迹目标仍经过既有输出角边界；参数以后依据连杆有效行程标定。 */
     applied=NSEClamp(applied,GIMBAL_PITCH_ABS_MIN_ANGLE,GIMBAL_PITCH_ABS_MAX_ANGLE);
@@ -116,6 +188,50 @@ static void GimbalSetPitchReference(float target)
      * 当前将采集上下文与同一参考一起提交。Pitch输出侧前馈仍为原重力补偿。 */
     taskENTER_CRITICAL();
     nse_health.pitch_applied=applied;
+#if GIMBAL_PITCH_FF_ENABLE
+    /* 来源2183549：原参考/诊断提交保留在#else。
+     * 对限速后的同一参考求速度/加速度，不混用原视觉加速度或阶跃数值微分。
+     * 重置/归中不启用新前馈；dt=0、长间隔、初次接入及角度钳位时本次置零。 */
+    float velocity = 0.0f, acceleration = 0.0f;
+    uint32_t dt_ms = pitch_trajectory.last_ms - previous.last_ms;
+    uint8_t normal_mode = gimbal_cmd_recv.gimbal_mode == GIMBAL_GYRO_MODE ||
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_FREE_MODE ||
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE ||
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE;
+    if (normal_mode && previous.active && pitch_trajectory.active && dt_ms > 0u && dt_ms <= 50u &&
+        applied == pitch_trajectory.position && isfinite(pitch_angle_feed) && isfinite(pitch_speed_feed))
+    {
+        velocity = pitch_trajectory.velocity * 0.01745329252f;
+        acceleration = (pitch_trajectory.velocity - previous.velocity) * (17.45329252f / dt_ms);
+        if (!isfinite(velocity)) velocity = 0.0f;
+        if (!isfinite(acceleration)) acceleration = 0.0f;
+        /* 实际角到边界时不继续向外推，向内制动/返回仍放行。 */
+        if ((pitch_angle_feed >= GIMBAL_PITCH_ABS_MAX_ANGLE && velocity > 0.0f) ||
+            (pitch_angle_feed <= GIMBAL_PITCH_ABS_MIN_ANGLE && velocity < 0.0f)) velocity = 0.0f;
+        if ((pitch_angle_feed >= GIMBAL_PITCH_ABS_MAX_ANGLE && acceleration > 0.0f) ||
+            (pitch_angle_feed <= GIMBAL_PITCH_ABS_MIN_ANGLE && acceleration < 0.0f)) acceleration = 0.0f;
+    }
+#if GIMBAL_PITCH_PID_TEST_ENABLE
+    if (pitch_test_active && gimbal_pitch_test_aborted &&
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE)
+        velocity = acceleration = 0.0f;
+#endif
+    float velocity_output = GIMBAL_PITCH_VOLTAGE_FF_ENABLE ? gimbal_pitch_kv_code_per_rad_s * velocity : 0.0f;
+    float acceleration_output = GIMBAL_PITCH_ACC_FF_ENABLE ? gimbal_pitch_ka_code_per_rad_s2 * acceleration : 0.0f;
+    if (!isfinite(velocity_output)) velocity_output = 0.0f;
+    if (!isfinite(acceleration_output)) acceleration_output = 0.0f;
+    pitch_speed_feedforward = GIMBAL_PITCH_SPEED_FF_ENABLE ? velocity : 0.0f;
+    pitch_model_feedforward = pitch_gravity_comp + velocity_output + acceleration_output;
+    pitch_motor->motor_settings.voltage_feedforward_merge = normal_mode &&
+        (GIMBAL_PITCH_VOLTAGE_FF_ENABLE || GIMBAL_PITCH_ACC_FF_ENABLE);
+    pitch_motor->trace_context = (DJIMotorTraceContext){
+        .target_acceleration = acceleration,
+        .local_trajectory_valid = normal_mode,
+        .vision_rx_tick_ms = gimbal_cmd_recv.vision_rx_tick_ms,
+        .vision_valid = gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE &&
+            gimbal_cmd_recv.vision_control_valid,
+    };
+#else
     pitch_motor->trace_context = (DJIMotorTraceContext){
         .target_acceleration = gimbal_cmd_recv.vision_control_valid ?
             gimbal_cmd_recv.pitch_target_acceleration : 0.0f,
@@ -123,6 +239,7 @@ static void GimbalSetPitchReference(float target)
         .vision_valid = gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE &&
             gimbal_cmd_recv.vision_control_valid,
     };
+#endif
     DJIMotorSetRef(pitch_motor,applied);
     taskEXIT_CRITICAL();
 }
@@ -303,7 +420,12 @@ void GimbalInit()
             .other_angle_feedback_ptr = &pitch_angle_feed,
             .other_speed_feedback_ptr = &pitch_speed_feed,
             // 重力补偿电流前馈,由 GimbalPitchGravityComp 每周期更新 pitch_gravity_comp
+#if GIMBAL_PITCH_FF_ENABLE
+            .speed_feedforward_ptr = &pitch_speed_feedforward,
+            .current_feedforward_ptr = &pitch_model_feedforward,
+#else /* 来源2183549：关闭全部新前馈时保留原pitch通道。 */
             .current_feedforward_ptr = &pitch_gravity_comp,
+#endif
         },
         .controller_setting_init_config = {
             .angle_feedback_source = OTHER_FEED,
@@ -314,7 +436,13 @@ void GimbalInit()
             /* IMU角度/陀螺反馈方向保持不变；只反转最终电流输出，
              * 适配本机pitch电机安装后的正负转矩方向。 */
             .feedback_reverse_flag = FEEDBACK_DIRECTION_REVERSE,
+#if GIMBAL_PITCH_FF_ENABLE
+            .feedforward_flag = SPEED_FEEDFORWARD | CURRENT_FEEDFORWARD,
+            /* 正常轨迹有输出前馈时在提交参考处启用既有合成限幅/抗饱和；
+             * 重置/归中保持旧算法，最终20000命令上限不变。 */
+#else /* 来源2183549：原重力补偿路径，关闭新前馈后继续生效。 */
             .feedforward_flag = CURRENT_FEEDFORWARD, // 启用电流前馈通道(重力补偿)
+#endif
         },
         .motor_type = GM6020,
     };
@@ -730,6 +858,11 @@ void GimbalTask()
     }
     else
         home_controls_motors = GimbalUpdateYawHome();
+
+#if GIMBAL_PITCH_PID_TEST_ENABLE
+    GimbalUpdatePitchTest(!home_controls_motors &&
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE && GimbalFeedbackOnline());
+#endif
 
     static uint8_t was_mechanical;
     static uint8_t was_scanning;
