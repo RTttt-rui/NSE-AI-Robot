@@ -489,7 +489,9 @@ Navigation_Ctrl_s *NavigationUSARTInit(UART_HandleTypeDef *navigation_usart_hand
     NSECheckTask(navigation_daemon_instance);
 
     osThreadDef(nav_referee_tx, NavigationRefereeTxTask, osPriorityBelowNormal, 0, 256);
-    NSECheckTask(osThreadCreate(osThread(nav_referee_tx), NULL));
+    /* 来源d740767：当前仅接收导航数据，停用真假裁判回传；接收仍由上方USARTRegister注册。 */
+    // NSECheckTask(osThreadCreate(osThread(nav_referee_tx), NULL));
+    (void)osThread(nav_referee_tx); // 保留任务定义供对照，避免未使用警告；不启动发送任务。
 
     navigation_init_flag = 1;
     return navigation_ctrl;
