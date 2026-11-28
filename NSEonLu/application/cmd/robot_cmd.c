@@ -518,6 +518,21 @@ void RobotCMDTask(void)
         shoot_cmd_send.shoot_mode = SHOOT_OFF;
         shoot_cmd_send.fire_authorized = 0;
     }
+    /* 2026-11-28新增发射许可诊断；只观察最终命令，不改变授权/热量/归中条件。 */
+#if !DISABLE_LOG_SYSTEM
+    static uint32_t shoot_gate_log_ms;
+    if (now - shoot_gate_log_ms >= 500u)
+    {
+        shoot_gate_log_ms = now;
+        LOGINFO("[SHOOT_GATE] t=%u mode=%u en=%u link=%u age=%u rc=%u home=%u ready=%u permit=%u ref=%u fire=%u dial=%d bench=%u",
+                (unsigned int)now, (unsigned int)input.mode, (unsigned int)enabled,
+                (unsigned int)link, (unsigned int)age, (unsigned int)BPRemoteUsable(&input, age),
+                (unsigned int)gimbal_fetch_data.yaw_homed, (unsigned int)shooter_ok,
+                (unsigned int)!!(input.flags & BP_FIRE_PERMIT), (unsigned int)input.ref_valid,
+                (unsigned int)fire_ok, (int)rc_data[TEMP].rc.dial,
+                (unsigned int)GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE);
+    }
+#endif
     GimbalLimitCommand();
     PubPushMessage(gimbal_cmd_pub, &gimbal_cmd_send);
     PubPushMessage(shoot_cmd_pub, &shoot_cmd_send);

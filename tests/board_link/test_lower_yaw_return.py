@@ -94,7 +94,11 @@ static void step(float relative_deg) {
     motor.measure.ecd=(uint16_t)(YAW_CHASSIS_ALIGN_ECD+count);
     motor.measure.total_angle=(float)motor.measure.ecd*YAW_ENCODER_DEG_PER_COUNT;
     motor.feedback_sequence++;tick+=5;GimbalTask();LKMotorControl();
-    assert(isfinite(motor.output_current) && fabsf(motor.output_current)<=400);
+    // 来源4274436旧断言<=400；当前同时检查新限幅和实际A1命令。
+    // 本轮上一候选：assert(isfinite(motor.output_current) && fabsf(motor.output_current)<=2000);
+    assert(isfinite(motor.output_current) && fabsf(motor.output_current)<=1500);
+    int16_t sent=(int16_t)((uint16_t)motor_can.tx_buff[4] | (uint16_t)motor_can.tx_buff[5]<<8);
+    assert(sent==(int16_t)motor.output_current);
 }
 '''
 tests = r'''
@@ -107,7 +111,28 @@ int main(void) {
     motor.other_angle_feedback_ptr=&yaw_imu_control_angle;
     motor.other_speed_feedback_ptr=&imu.Gyro[2];
     motor.motor_can_ins=&motor_can;motor.daemon=&daemon;
-    motor.feedback_received=1;motor.output_limit=400;
+    // 来源4274436：motor.feedback_received=1;motor.output_limit=400;
+    motor.feedback_received=1;LKMotorSetOutputLimit(&motor,LK_YAW_STARTUP_OUTPUT_LIMIT);
+    // 真实速度PID小误差响应：1rad/s产生400码P项；正反向大误差均受1500码限制。
+    motor.motor_settings.outer_loop_type=SPEED_LOOP;
+    for(unsigned i=0;i<2;i++) {
+        LKMotorStop(&motor);LKMotorEnable(&motor);
+        LKMotorSetRef(&motor,i?-1.0f:1.0f);LKMotorControl();
+        near(motor.speed_PID.Pout,i?-400.0f:400.0f);
+        LKMotorSetRef(&motor,i?-100.0f:100.0f);LKMotorControl();
+        // 本轮上一候选：near(motor.output_current,i?-2000.0f:2000.0f);
+        near(motor.output_current,i?-1500.0f:1500.0f);
+        int16_t sent=(int16_t)((uint16_t)motor_can.tx_buff[4] | (uint16_t)motor_can.tx_buff[5]<<8);
+        // 本轮上一候选：assert(sent==(i?-2000:2000));
+        assert(sent==(i?-1500:1500));
+    }
+    // PID上限临时高于应用限制，单独验证最终驱动钳位；随后恢复真实配置。
+    motor.speed_PID.MaxOut=5000;LKMotorControl();
+    // 本轮上一候选：assert(motor.output_current_unlimited < -2000);near(motor.output_current,-2000);
+    assert(motor.output_current_unlimited < -1500);near(motor.output_current,-1500);
+    motor.speed_PID.MaxOut=cfg.controller_param_init_config.speed_PID.MaxOut;
+    LKMotorStop(&motor);
+    motor.motor_settings=cfg.controller_setting_init_config;
     yaw_home_state=YAW_HOME_DONE;yaw_feedback_stable=1;
     yaw_feedback_sample_seen=1;yaw_was_online=1;
     motor.measure.ecd=(uint16_t)(YAW_CHASSIS_ALIGN_ECD+90/YAW_ENCODER_DEG_PER_COUNT);
@@ -118,7 +143,10 @@ int main(void) {
     gimbal_cmd_recv.gimbal_mode=GIMBAL_FREE_MODE;gimbal_cmd_recv.chassis_follow_active=1;
     step(90);assert(yaw_mode_return_active);
     near(motor.angle_PID.MaxOut,1.5f);near(motor.angle_PID.Output,-1.5f);
-    near(motor.angle_PID.Kp,3);near(motor.speed_PID.Kp,90);near(motor.speed_PID.MaxOut,400);
+    // 来源4274436：near(motor.angle_PID.Kp,3);near(motor.speed_PID.Kp,90);near(motor.speed_PID.MaxOut,400);
+    // 旧测试位置P=3已落后于实际6；保持当前位置环，更新速度增益和力矩限幅预期。
+    // 本轮上一候选：near(motor.angle_PID.Kp,6);near(motor.speed_PID.Kp,400);near(motor.speed_PID.MaxOut,2000);
+    near(motor.angle_PID.Kp,6);near(motor.speed_PID.Kp,400);near(motor.speed_PID.MaxOut,1500);
     step(75);step(60);step(45);step(30);step(15);step(6);
     assert(motor.angle_PID.MaxOut>1 && motor.angle_PID.MaxOut<1.5f);
     step(2);near(motor.angle_PID.MaxOut,1);
@@ -181,7 +209,8 @@ parts = [stubs, no_includes(read("modules/algorithm/controller.h")),
 # 驱动函数需要注册数组声明在前；任务和测试共用同一实例。
 parts.append("static LKMotorInstance motor,*lkmotor_instance[]={&motor};\nstatic const uint8_t idx=1;")
 parts += [function(driver, name) for name in ("LKMotorClampOutput", "LKMotorResetPID", "LKMotorControl",
-          "LKMotorStop", "LKMotorEnable", "LKMotorSetRef", "LKMotorChangeFeed", "LKMotorOuterLoop", "LKMotorIsOnline")]
+          "LKMotorStop", "LKMotorEnable", "LKMotorSetRef", "LKMotorChangeFeed", "LKMotorOuterLoop", "LKMotorIsOnline",
+          "LKMotorSetOutputLimit")]
 parts += [function(gimbal,"GimbalTask"), state, tests]
 with tempfile.TemporaryDirectory(prefix="nse_yaw_return_") as directory:
     cfile=Path(directory)/"test.c";exe=Path(directory)/"test.exe"

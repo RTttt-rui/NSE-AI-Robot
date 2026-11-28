@@ -27,10 +27,16 @@ typedef int Bullet_Speed_e;
 #define MOTOR_DIRECTION_REVERSE 1
 #define ANGLE_LOOP 4
 #define SPEED_LOOP 2
+/* 诊断保留编译路径，打印用宿主printf替代RTT，不连接硬件。 */
+#define LOGINFO(...) ((void)printf(__VA_ARGS__))
 """
 backend=r"""
 /* 来源2183549旧替身未记录outer_loop；现断言连发使用速度环、单发仍使用位置环。 */
+/* 来源2026-11-28初版RTT替身：新增驱动观测字段以编译真实LOADER日志。
+ * 原measure仅speed_aps,total_angle；当前替身见下方。
 typedef struct { struct {float speed_aps,total_angle;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,outer_loop;float ref; } DJIMotorInstance;
+ */
+typedef struct { struct {float speed_aps,total_angle;int real_current;unsigned ecd;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,outer_loop;float ref; struct {float pid_ref;} motor_controller;float output_command; } DJIMotorInstance;
 static DJIMotorInstance left_motor,right_motor,loader_motor;
 static DJIMotorInstance *friction_l=&left_motor,*friction_r=&right_motor,*loader=&loader_motor;
 static Shoot_Ctrl_Cmd_s shoot_cmd_recv,command;
@@ -49,7 +55,7 @@ static void SubGetMessage(void *p,void *out){(void)p;*(Shoot_Ctrl_Cmd_s*)out=com
 static void PubPushMessage(void *p,void *out){(void)p;(void)out;}
 static void DJIMotorStop(DJIMotorInstance *m){m->stop=1;}
 static void DJIMotorEnable(DJIMotorInstance *m){m->stop=0;}
-static void DJIMotorSetRef(DJIMotorInstance *m,float ref){m->ref=ref;writes++;}
+static void DJIMotorSetRef(DJIMotorInstance *m,float ref){m->ref=ref;writes++;m->motor_controller.pid_ref=ref;}
 /* 来源2183549：static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){(void)m;(void)l;} */
 static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){m->outer_loop=l;}
 """

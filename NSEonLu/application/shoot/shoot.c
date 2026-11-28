@@ -7,6 +7,7 @@
 #include "bsp_dwt.h"
 #include "general_def.h"
 #include "nse_board_config.h"
+#include "bsp_log.h"
 #include <math.h>
 
 /* 对于双发射机构的机器人,将下面的数据封装成结构体即可,生成两份shoot应用实例 */
@@ -169,6 +170,39 @@ uint32_t ShootCompletedCycles(void)
 void ShootTask(void)
 {
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
+    /* 2026-11-28新增只读RTT诊断：500ms一条；窗口内短暂掉线也保留位记录。
+     * online/lost位：1=左摩擦轮，2=右摩擦轮，4=拨盘。下方原启停判定保持不变。 */
+#if !DISABLE_LOG_SYSTEM
+    static uint32_t last_log_ms;
+    static uint8_t lost_since_log;
+    uint32_t log_now = HAL_GetTick();
+    uint8_t online = (friction_l->feed_cnt && DaemonIsOnline(friction_l->daemon) ? 1u : 0u) |
+                     (friction_r->feed_cnt && DaemonIsOnline(friction_r->daemon) ? 2u : 0u) |
+                     (loader->feed_cnt && DaemonIsOnline(loader->daemon) ? 4u : 0u);
+    lost_since_log |= (uint8_t)(7u & ~online);
+    if (log_now - last_log_ms >= 500u)
+    {
+        last_log_ms = log_now;
+        LOGINFO("[SHOOT] t=%u on=%u fric=%u load=%u auth=%u online=%u lost=%u fault=%u active=%u burst=%u token=%u count=%u",
+                (unsigned int)log_now, (unsigned int)shoot_cmd_recv.shoot_mode,
+                (unsigned int)shoot_cmd_recv.friction_mode, (unsigned int)shoot_cmd_recv.load_mode,
+                (unsigned int)shoot_cmd_recv.fire_authorized, (unsigned int)online,
+                (unsigned int)lost_since_log, (unsigned int)fault, (unsigned int)active,
+                (unsigned int)burst_active, (unsigned int)shoot_cmd_recv.fire_id,
+                (unsigned int)shoot_cmd_recv.fire_count);
+        /* 此处位于本轮控制前：ref为上轮逻辑目标，cmd为最近电机环计算值，
+         * 不代表CAN已成功送达。速度单位deg/s；cur/cmd均为电调原始码值。
+         * 拨盘反向配置下，正ref对应负反馈速度。只读观察，不改变控制。 */
+        LOGINFO("[LOADER] t=%u accept=%u ref=%d spd=%d cmd=%d cur=%d ecd=%u feed=%u cycles=%u",
+                (unsigned int)log_now, (unsigned int)ShootCanAccept(),
+                isfinite(loader->motor_controller.pid_ref) ? (int)loader->motor_controller.pid_ref : 0,
+                isfinite(loader->measure.speed_aps) ? (int)loader->measure.speed_aps : 0,
+                isfinite(loader->output_command) ? (int)loader->output_command : 0,
+                (int)loader->measure.real_current, (unsigned int)loader->measure.ecd,
+                (unsigned int)loader->feed_cnt, (unsigned int)completed_cycles);
+        lost_since_log = 0;
+    }
+#endif
     /* 所有目标写入之前先处理停止；禁止旧switch-case在急停之后又设置连续拨弹速度。 */
     if (shoot_cmd_recv.shoot_mode == SHOOT_OFF || !ShootFeedbackOnline() || fault)
     {
