@@ -225,15 +225,14 @@ static void VisionAutoAimSet()
         scan_pitch = current_pitch;
 
         shoot_cmd_send.shoot_mode = SHOOT_ON;
+        shoot_cmd_send.friction_mode = FRICTION_ON;
         if (vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE)
         {
-            shoot_cmd_send.friction_mode = FRICTION_ON;
             shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
             shoot_cmd_send.shoot_rate = 8.0f;
         }
         else
         {
-            shoot_cmd_send.friction_mode = FRICTION_OFF;
             shoot_cmd_send.load_mode = LOAD_STOP;
             shoot_cmd_send.shoot_rate = 0.0f;
         }
@@ -255,7 +254,7 @@ static void VisionAutoAimSet()
         gimbal_cmd_send.yaw = hold_yaw;
         gimbal_cmd_send.pitch = scan_pitch;
         shoot_cmd_send.shoot_mode = SHOOT_ON;
-        shoot_cmd_send.friction_mode = FRICTION_OFF;
+        shoot_cmd_send.friction_mode = FRICTION_ON;
         shoot_cmd_send.load_mode = LOAD_STOP;
         shoot_cmd_send.shoot_rate = 0.0f;
     }
@@ -473,8 +472,12 @@ void RobotCMDTask(void)
     shoot_cmd_send.source_boot = input.boot;
     if (!fire_ok)
     {
-        shoot_cmd_send.shoot_mode = SHOOT_OFF;
-        shoot_cmd_send.friction_mode = FRICTION_OFF;
+        /* 视觉预转不依赖开火许可；拨盘仍由fire_authorized独立禁止。 */
+        uint8_t vision_friction = enabled && input.mode == BP_MODE_VISION &&
+                                  gimbal_fetch_data.yaw_homed && shooter_ok &&
+                                  !GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE;
+        shoot_cmd_send.shoot_mode = vision_friction ? SHOOT_ON : SHOOT_OFF;
+        shoot_cmd_send.friction_mode = vision_friction ? FRICTION_ON : FRICTION_OFF;
         shoot_cmd_send.load_mode = LOAD_STOP;
     }
     /* 来源2183549旧说明：连续发射也按机械完成情况逐发发放，不依赖速度换算。

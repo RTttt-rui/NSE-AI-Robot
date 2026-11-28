@@ -170,8 +170,7 @@ void ShootTask(void)
 {
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
     /* 所有目标写入之前先处理停止；禁止旧switch-case在急停之后又设置连续拨弹速度。 */
-    if (shoot_cmd_recv.shoot_mode == SHOOT_OFF || !shoot_cmd_recv.fire_authorized || !ShootFeedbackOnline() ||
-        fault)
+    if (shoot_cmd_recv.shoot_mode == SHOOT_OFF || !ShootFeedbackOnline() || fault)
     {
         DJIMotorStop(friction_l);
         DJIMotorStop(friction_r);
@@ -185,10 +184,21 @@ void ShootTask(void)
     }
     DJIMotorEnable(friction_l);
     DJIMotorEnable(friction_r);
-    DJIMotorEnable(loader);
     float friction = shoot_cmd_recv.friction_mode == FRICTION_ON ? NSE_FRICTION_SPEED_APS : 0.0f;
     DJIMotorSetRef(friction_l, friction);
     DJIMotorSetRef(friction_r, friction);
+    if (!shoot_cmd_recv.fire_authorized)
+    {
+        /* 未授权时允许摩擦轮预转，但拨盘不继承任何旧动作。 */
+        DJIMotorStop(loader);
+        active = 0;
+        burst_active = 0;
+        last_token = shoot_cmd_recv.fire_id;
+        last_boot = shoot_cmd_recv.source_boot;
+        PubPushMessage(shoot_pub, &shoot_feedback_data);
+        return;
+    }
+    DJIMotorEnable(loader);
     /* 松拨轮/视觉撤销开火也必须立即终止本次拨弹，不能等旧位置目标走完再停。 */
     if (shoot_cmd_recv.load_mode == LOAD_STOP || shoot_cmd_recv.friction_mode != FRICTION_ON)
     {

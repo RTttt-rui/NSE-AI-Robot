@@ -75,12 +75,14 @@ int main(void) {
     input.mode=1; input.yaw=15; input.pitch=-12;
     VisionAutoAimSet();
     close_to(gimbal_cmd_send.pitch,26); close_to(gimbal_cmd_send.yaw,370);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
 
     // Absolute targets: left-positive yaw and gun-up-negative pitch.
     id++; now=5; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw,375); close_to(gimbal_cmd_send.pitch,12);
-    assert(shoot_cmd_send.friction_mode==FRICTION_OFF);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
+    assert(shoot_cmd_send.load_mode==LOAD_STOP);
 
     // Shortest path across the signed yaw boundary.
     gimbal_fetch_data.gimbal_imu_data.Yaw=179;
@@ -97,6 +99,7 @@ int main(void) {
     input.mode=0; input.yaw=0; input.pitch=0;
     gimbal_fetch_data.gimbal_imu_data.Roll=23;
     id++; now=20; VisionAutoAimSet(); close_to(gimbal_cmd_send.pitch,23);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
     gimbal_fetch_data.gimbal_imu_data.Roll=22;
     gimbal_fetch_data.gimbal_imu_data.YawTotalAngle=538;
@@ -108,9 +111,11 @@ int main(void) {
     now=30+VISION_CONTROL_TIMEOUT_MS; VisionAutoAimSet();
     assert(shoot_cmd_send.load_mode==LOAD_BURSTFIRE);
     now+=1; VisionAutoAimSet();
-    close_to(gimbal_cmd_send.pitch,22); assert(shoot_cmd_send.load_mode==LOAD_STOP);
+    close_to(gimbal_cmd_send.pitch,22); assert(shoot_cmd_send.friction_mode==FRICTION_ON);
+    assert(shoot_cmd_send.load_mode==LOAD_STOP);
     id++; now+=5; VisionAutoAimSet(); close_to(gimbal_cmd_send.pitch,10);
     online=0; now+=5; VisionAutoAimSet(); close_to(gimbal_cmd_send.pitch,22);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
 
     // Re-entry rejects the frame cached before leaving manual control.
@@ -119,6 +124,7 @@ int main(void) {
     now+=5; VisionAutoAimSet(); close_to(gimbal_cmd_send.pitch,-8);
     id++; now+=20; VisionAutoAimSet(); close_to(gimbal_cmd_send.pitch,10);
     copy_ok=0; now+=5; VisionAutoAimSet(); close_to(gimbal_cmd_send.pitch,-8);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
     close_to(gimbal_cmd_send.yaw_speed_feedforward,0);
 
@@ -173,11 +179,13 @@ int main(void) {
     close_to(gimbal_cmd_send.yaw_speed_feedforward,expected);
     now=40u; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw_speed_feedforward,0);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
 
     // A first-observed packet is stale even across rollover; observation cannot refresh it.
     now=41u; id++; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw_speed_feedforward,0);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
     now=42u; rx_tick=now; id++; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw_speed_feedforward,expected);
@@ -187,6 +195,8 @@ int main(void) {
     close_to(gimbal_cmd_send.pitch_target_acceleration,360*VISION_PITCH_DIR*0.01745329252f);
     now+=51; VisionAutoAimSet();
     assert(!gimbal_cmd_send.vision_control_valid);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON);
+    assert(shoot_cmd_send.load_mode==LOAD_STOP);
     close_to(gimbal_cmd_send.yaw_target_acceleration,0);
     close_to(gimbal_cmd_send.pitch_target_acceleration,0);
     puts("VisionAutoAimSet: direct yaw_vel, valid zero, units, limits, receive age, tick wrap and transitions passed");

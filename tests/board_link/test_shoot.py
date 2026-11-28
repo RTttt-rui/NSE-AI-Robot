@@ -161,7 +161,9 @@ static void TestBurst(int reverse){
     command.fire_id++;ShootTask();assert(loader_motor.ref==12960);
     command.load_mode=LOAD_STOP;ShootTask();assert(!burst_active&&loader_motor.ref==0);
     StartBurst(reverse);command.friction_mode=FRICTION_OFF;ShootTask();assert(loader_motor.ref==0);
-    StartBurst(reverse);command.fire_authorized=0;ShootTask();assert(loader_motor.stop&&!burst_active);
+    StartBurst(reverse);command.fire_authorized=0;ShootTask();
+    assert(loader_motor.stop&&!burst_active);
+    assert(!left_motor.stop&&!right_motor.stop&&left_motor.ref==30000&&right_motor.ref==30000);
     StartBurst(reverse);command.shoot_mode=SHOOT_OFF;writes=0;ShootTask();assert(writes==0&&loader_motor.stop);
     StartBurst(reverse);loader_motor.daemon=0;ShootTask();assert(loader_motor.stop&&!burst_active);
     StartBurst(reverse);left_motor.measure.speed_aps=0;ShootTask();assert(loader_motor.ref==0);

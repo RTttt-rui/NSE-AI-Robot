@@ -42,10 +42,12 @@
 ## 操作入口
 
 - **左开关下：遥控。** 拨轮 `dial < -100` 开摩擦轮；`dial < -500` 设连发；射频赋值为8发/s。不是每秒1发，原注释已过时。
-- **左开关中：视觉。** 先等待归中。有效且未超时的新视觉帧 `mode=2` 设置总使能、摩擦轮开启、8发/s连发；`mode=1` 仅跟踪，停摩擦轮和拨盘。无有效控制帧同样停摩擦轮和拨盘。控制帧时效为50 ms。
+- **左开关中：视觉。** 先等待归中。视觉模式启用且归中完成后，摩擦轮持续预转，包括 `mode=1` 跟踪、无目标和控制帧超时；拨盘仍保持停止。有效且未超时的新视觉帧 `mode=2` 才请求8发/s连发，拨盘动作仍需独立开火授权和热量预算。控制帧时效为50 ms。
 - **左开关上：键鼠。** E循环停止/单发/三发/连发；F切摩擦轮；Z循环弹速15/18/30；R切弹舱。当前没有用鼠标左键触发射击，鼠标按键字段没有进入发射判断。键鼠入口也不设置shoot_rate，可能继承此前的值。
 - **急停。** `dial > 300` 或已有ROBOT_STOP时，将云台/底盘置零力矩，发射OFF、摩擦轮OFF、拨盘STOP。右开关上位可解除锁存；仍满足急停条件时，云台/底盘当周期仍被置零力矩。
 - **未归中。** CMD每周期强制发射OFF、摩擦轮OFF、拨盘STOP、射频0，并停止底盘。遥控入口本身没有恢复SHOOT_ON的赋值；右开关上位才会通过EmergencyHandler写入SHOOT_ON，视觉入口也会写入。因此不能只看拨轮模式判断发射总使能。
+
+状态：视觉模式摩擦轮持续预转已实现，已完成 `scripts/build.ps1 -Project gimbal` 编译，以及视觉、云台和发射任务离线回归（`python NSEonLu/AI/tests/test_vision_auto_aim.py`、`python scripts/test_gimbal.py`、`python tests/board_link/test_shoot.py`）。完整 `python scripts/test_board_link.py` 仍在未改动的下板云台回归 `tests/board_link/test_lower_yaw_return.py` 失败；尚未进行实机验证。
 
 ## 尚未完成的实现
 
