@@ -441,9 +441,13 @@ void RobotCMDTask(void)
         gimbal_cmd_send.reset_phase = RZ_IDLE;
     }
     was_enabled = (uint8_t)enabled;
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+    int fire_ok = 0; // 台架固件统一走已有发射失能路径。
+#else /* 来源04a05d5：普通固件沿用原授权。 */
     int fire_ok = enabled && shooter_ok && gimbal_fetch_data.yaw_homed && (input.flags & BP_FIRE_PERMIT) &&
                   BPRemoteUsable(&input, age) &&
                   ((input.ref_valid & (BP_REF_STATE | BP_REF_HEAT)) == (BP_REF_STATE | BP_REF_HEAT));
+#endif
     /* 用户要求先保留原8000兜底转速，下面弹速限制待标定/数据源确认后再开启。
     fire_ok = fire_ok && (input.ref_valid & BP_REF_SPEED_LIMIT) && input.speed_limit_mps > 0
               && NSE_SHOOT_CALIBRATED && calibrated_speed_within_limit;

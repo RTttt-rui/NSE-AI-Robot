@@ -337,7 +337,7 @@ with tempfile.TemporaryDirectory(prefix="yaw_real_pid_") as directory:
     cfile = Path(directory) / "test.c"
     exe = Path(directory) / "test.exe"
     cfile.write_text("\n".join(parts), encoding="utf-8")
-    subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+    subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-DGIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE=0",
                     str(cfile), "-lm", "-o", str(exe)], check=True)
     # 来源3c0948f无timeout；限制断言异常/Windows错误报告挂起的最长等待时间。
     subprocess.run([str(exe)], check=True, timeout=20)

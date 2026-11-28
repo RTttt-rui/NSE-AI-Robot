@@ -143,13 +143,39 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #define GIMBAL_JSCOPE_OFF   0
 #define GIMBAL_JSCOPE_PITCH 1
 #define GIMBAL_JSCOPE_YAW   2
-/* Pitch测试：默认全部关闭；只覆盖左下机械保持模式的pitch目标。
+/* Pitch开环台架测试，启用后使用同一手动机械档。 */
+#ifndef GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+/* 台架测试配置。设为 0 关闭开环扫频。 */
+#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 1
+#endif
+#ifndef GIMBAL_PITCH_OPEN_LOOP_AMPLITUDE_CODE
+#define GIMBAL_PITCH_OPEN_LOOP_AMPLITUDE_CODE 1500.0f
+#endif
+/* Pitch闭环测试只覆盖左下机械保持模式的pitch目标。
  * 前馈独立开关作用于正常pitch轨迹，归中/重置保持原路径；详见同目录测试说明。 */
 #ifndef GIMBAL_PITCH_IDENTIFY_ENABLE
-#define GIMBAL_PITCH_IDENTIFY_ENABLE 0 // 闭环正弦辨识，输出兼容yaw辨识的前四路
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+#define GIMBAL_PITCH_IDENTIFY_ENABLE 0
+#else /* 来源04a05d5及当前分姿态工作区配置：不开启开环时仍使用原默认值。 */
+#define GIMBAL_PITCH_IDENTIFY_ENABLE 1 // 闭环正弦辨识，输出兼容yaw辨识的前四路
+#endif
+#endif
+#ifndef GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#define GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE 1 // 单次运行自动扫0.25/0.5/1/2/4Hz
+#endif
+#ifndef GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+#if !GIMBAL_PITCH_IDENTIFY_ENABLE || !GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#define GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE 0
+#else /* 来源04a05d5后的工作区默认开启分姿态，仅在闭环扫频有入口时生效。 */
+#define GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE 1 // 默认一次完成下20..上10度的分姿态辨识
+#endif
 #endif
 #ifndef GIMBAL_PITCH_PID_TEST_ENABLE
-#define GIMBAL_PITCH_PID_TEST_ENABLE GIMBAL_PITCH_IDENTIFY_ENABLE
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+#define GIMBAL_PITCH_PID_TEST_ENABLE 0
+#else /* 来源04a05d5及当前分姿态工作区配置。 */
+#define GIMBAL_PITCH_PID_TEST_ENABLE 1
+#endif
 #endif
 #ifndef GIMBAL_PITCH_SPEED_FF_ENABLE
 #define GIMBAL_PITCH_SPEED_FF_ENABLE 0 // 目标速度(rad/s)直通速度环参考
@@ -168,16 +194,26 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #endif
 #endif
 #define GIMBAL_PITCH_PID_TEST_CENTER_DEG 0.0f
+#define GIMBAL_PITCH_IDENTIFY_CENTER_DEG -5.0f // 辨识中心；低频覆盖-20..+10deg
 #define GIMBAL_PITCH_PID_TEST_AMPLITUDE_DEG 2.0f
 #define GIMBAL_PITCH_PID_TEST_PERIOD_MS 4000u
 #define GIMBAL_PITCH_PID_TEST_SETTLE_MS 2000u
+/* 来源2026-11-27辨识固件：旧版13周期数据有效周期偏少，保留供对照。 */
+#if 0
+#define GIMBAL_PITCH_IDENTIFY_CYCLES_PER_FREQUENCY 13u
+#endif
+#define GIMBAL_PITCH_IDENTIFY_CYCLES_PER_FREQUENCY 20u // 前2周期稳定，分析剔除首2尾1后保留17周期
 #define GIMBAL_PITCH_PID_TEST_GUARD_DEG 28.0f // 实际角接近±30°前锁存退出激励并回中心
+#define GIMBAL_PITCH_IDENTIFY_POSITIONS_DEG {-20.0f, -15.0f, -10.0f, -5.0f, 0.0f, 5.0f, 10.0f}
 #define GIMBAL_PITCH_IDENTIFY_MOTOR_DIR 1.0f // 编码器速度符号需现场核对，仅用于诊断
 /* 未辨识pitch，系数默认0；不可借用yaw值。调试器可改以下有单位的变量。 */
 #define GIMBAL_PITCH_KV_CODE_PER_RAD_S 0.0f
 #define GIMBAL_PITCH_KA_CODE_PER_RAD_S2 0.0f
 #define GIMBAL_PITCH_FF_ENABLE (GIMBAL_PITCH_SPEED_FF_ENABLE || \
     GIMBAL_PITCH_VOLTAGE_FF_ENABLE || GIMBAL_PITCH_ACC_FF_ENABLE)
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE && (GIMBAL_PITCH_PID_TEST_ENABLE || GIMBAL_PITCH_IDENTIFY_ENABLE)
+#error Pitch_open_loop_and_closed_loop_tests_are_mutually_exclusive
+#endif
 #if GIMBAL_PITCH_PID_TEST_WAVE != 1 && GIMBAL_PITCH_PID_TEST_WAVE != 2
 #error Invalid_GIMBAL_PITCH_PID_TEST_WAVE
 #endif
@@ -187,17 +223,46 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #if GIMBAL_PITCH_IDENTIFY_ENABLE && (!GIMBAL_PITCH_PID_TEST_ENABLE || GIMBAL_PITCH_PID_TEST_WAVE != 2)
 #error Pitch_identification_requires_sine_test
 #endif
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE && \
+    (!GIMBAL_PITCH_IDENTIFY_ENABLE || !GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE)
+#error Pitch_position_identification_requires_identification
+#endif
 extern volatile float gimbal_pitch_kv_code_per_rad_s;
 extern volatile float gimbal_pitch_ka_code_per_rad_s2;
 extern volatile uint8_t gimbal_pitch_test_aborted;
+/* 调试器观察用：辨识保持中位时可直接判断是哪一层条件未满足。 */
+typedef struct
+{
+    uint8_t requested;             // 1=归中完成、机械模式、反馈在线
+    uint8_t active;                // 1=测试时序正在运行
+    uint8_t aborted;               // 1=实际角达到±28°保护阈值
+    uint8_t mode;                  // 当前 gimbal_mode，GIMBAL_MECHANICAL_MODE 通常为2
+    uint8_t home_controls_motors;  // 1=Yaw仍在上电归中，Pitch不会激励
+    uint8_t feedback_online;       // Pitch反馈在线
+    uint8_t yaw_home_state;        // 0 WAIT，1 SEEK，2 READY
+    uint8_t frequency_index;       // 当前频点0..4，完成时为5
+    uint8_t sweep_done;            // 1=全部频点已完成，保持中心
+    uint8_t position_index;        // 分姿态辨识：0..6对应下20..上10度
+    uint8_t position_count;        // 分姿态辨识总姿态数；普通辨识为0
+    uint8_t reserved[1];
+    uint32_t elapsed_ms;           // 本次测试进入后的经过时间
+    float frequency_hz;            // 当前辨识频率；0表示准备、完成或中止
+    float position_center_deg;     // 当前分姿态中心；普通辨识为原中心
+    float target_deg;               // 当前辨识目标
+    float angle_deg;                // 当前Pitch角度反馈
+} GimbalPitchTestDebug;
+extern volatile GimbalPitchTestDebug gimbal_pitch_test_debug;
 
 /* 来源2183549：原固定选择yaw；测试宏打开时自动选择pitch，关闭恢复原选择。 */
 #ifndef GIMBAL_JSCOPE_AXIS
-#if GIMBAL_PITCH_PID_TEST_ENABLE
+#if GIMBAL_PITCH_PID_TEST_ENABLE || GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
 #define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_PITCH
 #else
 #define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_YAW
 #endif
+#endif
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE && GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_PITCH
+#error Pitch_open_loop_test_requires_Pitch_JScope
 #endif
 
 /* Yaw角加速度前馈：速度PID输出之后相加，最终仍服从原驱动命令上限。

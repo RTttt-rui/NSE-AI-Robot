@@ -1,0 +1,114 @@
+{
+  "0": {
+    "status": "positive_zero_delay",
+    "candidate_points": 3,
+    "frequencies_hz": [
+      1.0,
+      2.0,
+      4.0
+    ],
+    "zero_delay_kv_code_per_rad_s": 6042.882396943939,
+    "zero_delay_ka_code_per_rad_s2": 54.69303773452913,
+    "zero_delay_relative_inverse_rms": 0.4167748011083134,
+    "positive_zero_delay": true,
+    "with_equivalent_delay": {
+      "kv": 5349.406159597413,
+      "ka": 34.53162434667876,
+      "equivalent_delay_ms": 10.0,
+      "relative_inverse_rms": 0.36066549880254156
+    },
+    "point_rows": [
+      {
+        "frequency_hz": 1.0,
+        "kv_point": 8531.854284331794,
+        "ka_point": -341.5911500904085
+      },
+      {
+        "frequency_hz": 2.0,
+        "kv_point": 5821.796929029878,
+        "ka_point": -41.8956566640613
+      },
+      {
+        "frequency_hz": 4.0,
+        "kv_point": 3774.995977470145,
+        "ka_point": 103.60797307323536
+      }
+    ]
+  },
+  "1": {
+    "status": "positive_zero_delay",
+    "candidate_points": 3,
+    "frequencies_hz": [
+      1.0,
+      2.0,
+      4.0
+    ],
+    "zero_delay_kv_code_per_rad_s": 5938.4465149852,
+    "zero_delay_ka_code_per_rad_s2": 77.35314252601178,
+    "zero_delay_relative_inverse_rms": 0.38055414296807205,
+    "positive_zero_delay": true,
+    "with_equivalent_delay": {
+      "kv": 5253.028283840809,
+      "ka": 44.2903356170237,
+      "equivalent_delay_ms": 10.0,
+      "relative_inverse_rms": 0.3172235891582534
+    },
+    "point_rows": [
+      {
+        "frequency_hz": 1.0,
+        "kv_point": 8586.85586006624,
+        "ka_point": 33.57327067504809
+      },
+      {
+        "frequency_hz": 2.0,
+        "kv_point": 5591.637286675318,
+        "ka_point": -20.415296645830182
+      },
+      {
+        "frequency_hz": 4.0,
+        "kv_point": 3636.8463982140406,
+        "ka_point": 104.53149430965748
+      }
+    ]
+  },
+  "2": {
+    "status": "positive_zero_delay",
+    "candidate_points": 3,
+    "frequencies_hz": [
+      1.0,
+      2.0,
+      4.0
+    ],
+    "zero_delay_kv_code_per_rad_s": 5660.818905996536,
+    "zero_delay_ka_code_per_rad_s2": 74.04275323337667,
+    "zero_delay_relative_inverse_rms": 0.36431590048389034,
+    "positive_zero_delay": true,
+    "with_equivalent_delay": {
+      "kv": 5222.05731558986,
+      "ka": 43.745376723598085,
+      "equivalent_delay_ms": 10.0,
+      "relative_inverse_rms": 0.3249415894400168
+    },
+    "point_rows": [
+      {
+        "frequency_hz": 1.0,
+        "kv_point": 8042.468966978416,
+        "ka_point": -311.54574688253626
+      },
+      {
+        "frequency_hz": 2.0,
+        "kv_point": 5068.834950756221,
+        "ka_point": 1.758216362618254
+      },
+      {
+        "frequency_hz": 4.0,
+        "kv_point": 3871.152800254969,
+        "ka_point": 116.21316870831082
+      }
+    ]
+  },
+  "3": {
+    "status": "insufficient_candidate_frequencies",
+    "candidate_points": 1
+  }
+}

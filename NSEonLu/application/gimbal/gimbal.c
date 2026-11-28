@@ -21,6 +21,9 @@ static float pitch_linkage_hold_command;
 #include "arm_math.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+#include "pitch_open_loop_test.h"
+#endif
 
 static attitude_t *gimba_IMU_data; // 云台IMU数据
 static DJIMotorInstance *yaw_motor, *pitch_motor;
@@ -54,6 +57,46 @@ static float pitch_speed_feed = 0.0f;   // pitch 角速度反馈镜像,乘 GYRO2
 volatile float gimbal_pitch_kv_code_per_rad_s = GIMBAL_PITCH_KV_CODE_PER_RAD_S;
 volatile float gimbal_pitch_ka_code_per_rad_s2 = GIMBAL_PITCH_KA_CODE_PER_RAD_S2;
 volatile uint8_t gimbal_pitch_test_aborted;
+volatile GimbalPitchTestDebug gimbal_pitch_test_debug;
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+static PitchOpenLoopTest pitch_open_loop_test;
+static uint32_t pitch_open_loop_trace_us, pitch_open_loop_trace_ms;
+static float pitch_open_loop_trace[11];
+static uint32_t pitch_open_loop_closed_ms;
+static float pitch_open_loop_closed_code = NAN;
+
+static float GimbalPitchOutputDirection(void)
+{
+    return pitch_motor->motor_settings.feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE ? -1.0f : 1.0f;
+}
+
+/* 电机任务在参考锁存临界区内调用。遥测元数据和本周期的命令一起锁存。 */
+uint8_t GimbalPitchOpenLoopCommand(DJIMotorInstance *motor, uint32_t now, uint32_t sample_us, float *command)
+{
+    if (motor != pitch_motor)
+        return 0u;
+
+    const float radians_per_degree = 0.01745329252f;
+    float angle = gimba_IMU_data->Roll * GYRO2GIMBAL_DIR_PITCH;
+    float speed = gimba_IMU_data->Gyro[1] * GYRO2GIMBAL_DIR_PITCH;
+    float motor_speed = motor->measure.speed_aps * radians_per_degree * GIMBAL_PITCH_IDENTIFY_MOTOR_DIR;
+    uint8_t online = GimbalFeedbackOnline() && isfinite(motor_speed);
+    uint8_t direct = PitchOpenLoopMotorStep(&pitch_open_loop_test, now, online,
+        angle, speed / radians_per_degree, GIMBAL_PITCH_OPEN_LOOP_AMPLITUDE_CODE, command,
+        &pitch_open_loop_trace[3], &pitch_open_loop_trace[7]);
+
+    uint8_t in_test = pitch_open_loop_test.phase != PITCH_OPEN_LOOP_IDLE;
+    pitch_open_loop_trace_us = sample_us;
+    pitch_open_loop_trace_ms = now;
+    pitch_open_loop_trace[1] = motor_speed;
+    pitch_open_loop_trace[2] = speed;
+    pitch_open_loop_trace[4] = in_test ? PitchOpenLoopTarget(&pitch_open_loop_test) : NAN;
+    pitch_open_loop_trace[5] = angle;
+    pitch_open_loop_trace[6] = pitch_open_loop_test.baseline_code;
+    pitch_open_loop_trace[10] = in_test ? (float)pitch_open_loop_test.position_index : -1.0f;
+    return direct;
+}
+#endif
 #if GIMBAL_PITCH_FF_ENABLE
 static float pitch_speed_feedforward;
 static float pitch_model_feedforward; // 原重力补偿 + Kv*速度 + Ka*加速度，方向映射前命令码
@@ -62,6 +105,25 @@ static float pitch_model_feedforward; // 原重力补偿 + Kv*速度 + Ka*加速
 static uint8_t pitch_test_active;
 static uint32_t pitch_test_start_ms, pitch_test_last_ms;
 static float pitch_test_target_deg;
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+/* 来源04a05d5后的工作区分姿态表：原七个角度现与开环共用定义。 */
+static const float pitch_identify_position_center_deg[] = GIMBAL_PITCH_IDENTIFY_POSITIONS_DEG;
+static const uint16_t pitch_identify_period_ms[] = {4000u, 2000u, 1000u, 500u};
+static const float pitch_identify_amplitude_deg[] = {2.0f, 2.0f, 1.0f, 0.5f};
+#define PITCH_IDENTIFY_POSITION_COUNT \
+    (sizeof(pitch_identify_position_center_deg) / sizeof(pitch_identify_position_center_deg[0]))
+#else
+static const uint16_t pitch_identify_period_ms[] = {4000u, 2000u, 1000u, 500u, 250u, 167u, 125u};
+/* 来源2026-11-27辨识固件：旧幅值信噪比不足；保留旧版供对照。 */
+#if 0
+static const float pitch_identify_amplitude_deg[] = {2.0f, 2.0f, 1.0f, 0.3f, 0.1f};
+#endif
+static const float pitch_identify_amplitude_deg[] = {15.0f, 15.0f, 4.0f, 1.0f, 0.25f, 0.10f, 0.05f};
+#endif
+#define PITCH_IDENTIFY_FREQUENCY_COUNT \
+    (sizeof(pitch_identify_period_ms) / sizeof(pitch_identify_period_ms[0]))
+#endif
 #endif
 
 static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd)
@@ -83,7 +145,24 @@ void GimbalJScopeSendPitch(void)
     if (pitch_motor == NULL)
         return;
     /* 来源ef61d93旧四路读取见文件末；当前发送驱动本周期锁存的11路。 */
-#if GIMBAL_PITCH_IDENTIFY_ENABLE
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+    float sample[11] = {0.0f, NAN, NAN, 0.0f, NAN, NAN, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};
+    float closed_code = NAN;
+    if (pitch_open_loop_trace_us == pitch_motor->trace.timestamp_us && pitch_motor->stop_flag != MOTOR_STOP)
+    {
+        memcpy(sample, pitch_open_loop_trace, sizeof(sample));
+        sample[8] = pitch_motor->trace.signal[8];
+        sample[9] = pitch_motor->trace.signal[9];
+        sample[0] = GimbalPitchOutputDirection() * sample[9];
+        if (isfinite(pitch_motor->trace.signal[1]))
+            closed_code = sample[0];
+    }
+    taskENTER_CRITICAL();
+    pitch_open_loop_closed_ms = pitch_open_loop_trace_ms;
+    pitch_open_loop_closed_code = closed_code;
+    taskEXIT_CRITICAL();
+    JScopeSendSample(pitch_motor->trace.timestamp_us, sample);
+#elif GIMBAL_PITCH_IDENTIFY_ENABLE /* 来源04a05d5及当前工作区闭环辨识布局。 */
     /* 闭环辨识采用实际总命令，不把位置目标到速度的闭环传递函数当成电机对象。
      * 前四路兼容identify_feedforward.py；4/5保留实际目标/角度以检查±30°。
      * 输入先撤销最终方向映射，与抬枪正的IMU反馈配对，拟合出的Kv/Ka无需再反号。 */
@@ -94,10 +173,14 @@ void GimbalJScopeSendPitch(void)
     sample[1] = pitch_motor->measure.speed_aps * 0.01745329252f * GIMBAL_PITCH_IDENTIFY_MOTOR_DIR;
     sample[2] = pitch_motor->trace.signal[3];
     sample[3] = pitch_test_active && !gimbal_pitch_test_aborted &&
-        (uint32_t)(HAL_GetTick() - pitch_test_start_ms) >= GIMBAL_PITCH_PID_TEST_SETTLE_MS &&
-        pitch_motor->stop_flag != MOTOR_STOP ? 1000.0f / GIMBAL_PITCH_PID_TEST_PERIOD_MS : 0.0f;
+        pitch_motor->stop_flag != MOTOR_STOP ? gimbal_pitch_test_debug.frequency_hz : 0.0f;
     sample[4] = pitch_motor->trace.signal[0];
     sample[5] = pitch_motor->trace.signal[1];
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    /* 本地机械测试没有视觉帧龄；专用模式用Data10标记姿态序号，便于一条CSV分段。 */
+    sample[10] = pitch_test_active && !gimbal_pitch_test_aborted ?
+        (float)gimbal_pitch_test_debug.position_index : -1.0f;
+#endif
     JScopeSendSample(pitch_motor->trace.timestamp_us, sample);
 #else /* 来源2183549：默认仍发送原11路PID布局。 */
     JScopeSendSample(pitch_motor->trace.timestamp_us, pitch_motor->trace.signal);
@@ -146,6 +229,16 @@ static void GimbalUpdatePitchTest(uint8_t active)
     {
         pitch_test_active = 0u;
         gimbal_pitch_test_aborted = 0u;
+        gimbal_pitch_test_debug.active = 0u;
+        gimbal_pitch_test_debug.aborted = 0u;
+        gimbal_pitch_test_debug.elapsed_ms = 0u;
+        gimbal_pitch_test_debug.target_deg = GIMBAL_PITCH_PID_TEST_CENTER_DEG;
+        gimbal_pitch_test_debug.frequency_hz = 0.0f;
+        gimbal_pitch_test_debug.frequency_index = 0u;
+        gimbal_pitch_test_debug.sweep_done = 0u;
+        gimbal_pitch_test_debug.position_index = 0u;
+        gimbal_pitch_test_debug.position_count = 0u;
+        gimbal_pitch_test_debug.position_center_deg = GIMBAL_PITCH_PID_TEST_CENTER_DEG;
         return;
     }
     if (!pitch_test_active || (uint32_t)(now - pitch_test_last_ms) > 50u)
@@ -156,6 +249,93 @@ static void GimbalUpdatePitchTest(uint8_t active)
         gimbal_pitch_test_aborted = 1u;
     uint32_t elapsed = now - pitch_test_start_ms;
     float offset = 0.0f;
+    float center_deg = GIMBAL_PITCH_PID_TEST_CENTER_DEG;
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+    float frequency_hz = 0.0f;
+    uint8_t frequency_index = 0u;
+    uint8_t sweep_done = 0u;
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    uint8_t position_index = 0u;
+    uint8_t position_count = (uint8_t)PITCH_IDENTIFY_POSITION_COUNT;
+    uint32_t position_block_ms = GIMBAL_PITCH_PID_TEST_SETTLE_MS;
+    for (uint8_t i = 0u; i < PITCH_IDENTIFY_FREQUENCY_COUNT; ++i)
+        position_block_ms += pitch_identify_period_ms[i] * GIMBAL_PITCH_IDENTIFY_CYCLES_PER_FREQUENCY;
+    uint32_t position_sweep_ms = position_block_ms * PITCH_IDENTIFY_POSITION_COUNT;
+    if (gimbal_pitch_test_aborted)
+    {
+        position_index = (uint8_t)(elapsed / position_block_ms);
+        if (position_index >= PITCH_IDENTIFY_POSITION_COUNT)
+            position_index = (uint8_t)(PITCH_IDENTIFY_POSITION_COUNT - 1u);
+        center_deg = pitch_identify_position_center_deg[position_index];
+        frequency_index = PITCH_IDENTIFY_FREQUENCY_COUNT;
+        sweep_done = 1u;
+    }
+    else if (elapsed < position_sweep_ms)
+    {
+        position_index = (uint8_t)(elapsed / position_block_ms);
+        center_deg = pitch_identify_position_center_deg[position_index];
+        uint32_t position_elapsed = elapsed % position_block_ms;
+        if (position_elapsed >= GIMBAL_PITCH_PID_TEST_SETTLE_MS)
+        {
+            uint32_t sweep_elapsed = position_elapsed - GIMBAL_PITCH_PID_TEST_SETTLE_MS;
+            for (uint8_t i = 0u; i < PITCH_IDENTIFY_FREQUENCY_COUNT; ++i)
+            {
+                uint32_t period_ms = pitch_identify_period_ms[i];
+                uint32_t segment_ms = period_ms * GIMBAL_PITCH_IDENTIFY_CYCLES_PER_FREQUENCY;
+                if (sweep_elapsed < segment_ms)
+                {
+                    uint32_t phase_ms = sweep_elapsed % period_ms;
+                    frequency_index = i;
+                    frequency_hz = 1000.0f / period_ms;
+                    offset = pitch_identify_amplitude_deg[i] *
+                        sinf(6.28318530718f * (float)phase_ms / period_ms);
+                    break;
+                }
+                sweep_elapsed -= segment_ms;
+            }
+        }
+    }
+    else
+    {
+        position_index = (uint8_t)(PITCH_IDENTIFY_POSITION_COUNT - 1u);
+        center_deg = pitch_identify_position_center_deg[position_index];
+        frequency_index = PITCH_IDENTIFY_FREQUENCY_COUNT;
+        sweep_done = 1u;
+    }
+#else
+    if (!gimbal_pitch_test_aborted && elapsed >= GIMBAL_PITCH_PID_TEST_SETTLE_MS)
+    {
+        uint32_t sweep_elapsed = elapsed - GIMBAL_PITCH_PID_TEST_SETTLE_MS;
+        uint8_t found = 0u;
+        for (uint8_t i = 0u; i < PITCH_IDENTIFY_FREQUENCY_COUNT; ++i)
+        {
+            uint32_t period_ms = pitch_identify_period_ms[i];
+            uint32_t segment_ms = period_ms * GIMBAL_PITCH_IDENTIFY_CYCLES_PER_FREQUENCY;
+            if (sweep_elapsed < segment_ms)
+            {
+                uint32_t phase_ms = sweep_elapsed % period_ms;
+                frequency_index = i;
+                frequency_hz = 1000.0f / period_ms;
+                offset = pitch_identify_amplitude_deg[i] *
+                    sinf(6.28318530718f * (float)phase_ms / period_ms);
+                found = 1u;
+                break;
+            }
+            sweep_elapsed -= segment_ms;
+        }
+        if (!found)
+        {
+            frequency_index = PITCH_IDENTIFY_FREQUENCY_COUNT;
+            sweep_done = 1u;
+        }
+    }
+    else if (gimbal_pitch_test_aborted)
+    {
+        frequency_index = PITCH_IDENTIFY_FREQUENCY_COUNT;
+        sweep_done = 1u;
+    }
+#endif
+#else /* 来源2026-11-26：原单频/阶跃测试，自动扫频关闭时保留原时序。 */
     if (!gimbal_pitch_test_aborted && elapsed >= GIMBAL_PITCH_PID_TEST_SETTLE_MS)
     {
         uint32_t phase = (elapsed - GIMBAL_PITCH_PID_TEST_SETTLE_MS) % GIMBAL_PITCH_PID_TEST_PERIOD_MS;
@@ -167,8 +347,44 @@ static void GimbalUpdatePitchTest(uint8_t active)
             sinf(6.28318530718f * (float)phase / GIMBAL_PITCH_PID_TEST_PERIOD_MS);
 #endif
     }
-    pitch_test_target_deg = NSEClamp(GIMBAL_PITCH_PID_TEST_CENTER_DEG + offset,
+#endif
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if !GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    center_deg = GIMBAL_PITCH_IDENTIFY_CENTER_DEG;
+#endif
+#endif
+    pitch_test_target_deg = NSEClamp(center_deg + offset,
         GIMBAL_PITCH_ABS_MIN_ANGLE, GIMBAL_PITCH_ABS_MAX_ANGLE);
+    gimbal_pitch_test_debug.active = pitch_test_active;
+    gimbal_pitch_test_debug.aborted = gimbal_pitch_test_aborted;
+    gimbal_pitch_test_debug.elapsed_ms = elapsed;
+    gimbal_pitch_test_debug.target_deg = pitch_test_target_deg;
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+    gimbal_pitch_test_debug.frequency_hz = frequency_hz;
+    gimbal_pitch_test_debug.frequency_index = frequency_index;
+    gimbal_pitch_test_debug.sweep_done = sweep_done;
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    gimbal_pitch_test_debug.position_index = position_index;
+    gimbal_pitch_test_debug.position_count = position_count;
+#else
+    gimbal_pitch_test_debug.position_index = 0u;
+    gimbal_pitch_test_debug.position_count = 0u;
+#endif
+    gimbal_pitch_test_debug.position_center_deg = center_deg;
+#else
+#if GIMBAL_PITCH_IDENTIFY_ENABLE
+    gimbal_pitch_test_debug.frequency_hz = pitch_test_active && !gimbal_pitch_test_aborted &&
+        elapsed >= GIMBAL_PITCH_PID_TEST_SETTLE_MS ?
+        1000.0f / GIMBAL_PITCH_PID_TEST_PERIOD_MS : 0.0f;
+#else
+    gimbal_pitch_test_debug.frequency_hz = 0.0f;
+#endif
+    gimbal_pitch_test_debug.frequency_index = 0u;
+    gimbal_pitch_test_debug.sweep_done = 0u;
+    gimbal_pitch_test_debug.position_index = 0u;
+    gimbal_pitch_test_debug.position_count = 0u;
+    gimbal_pitch_test_debug.position_center_deg = center_deg;
+#endif
 }
 #endif
 
@@ -489,6 +705,38 @@ static void GimbalResetPIDHistory(PIDInstance *pid, float measure)
     PIDInit(pid, &config);
     pid->Measure = pid->Last_Measure = measure;
 }
+
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+/* 在应用任务提交本周期使能和参考之前调用，和电机任务共用短临界区。 */
+static void GimbalUpdatePitchOpenLoop(uint8_t home_controls_motors)
+{
+    uint32_t now = HAL_GetTick();
+    uint8_t mechanical = gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE;
+    uint8_t online = GimbalFeedbackOnline() && isfinite(pitch_motor->measure.speed_aps) &&
+        isfinite(pitch_angle_feed) && isfinite(pitch_speed_feed);
+    uint8_t ready = mechanical && !home_controls_motors && online;
+    /* 失能或离线造成的 ZERO_FORCE 不清除故障。健康时选择其他档位才允许重新开始。 */
+    uint8_t left_test_mode = !mechanical && online && gimbal_cmd_recv.gimbal_mode != GIMBAL_ZERO_FORCE;
+    float last_code = NAN;
+    if (pitch_motor->stop_flag != MOTOR_STOP && now - pitch_open_loop_closed_ms <= 10u)
+        last_code = pitch_open_loop_closed_code;
+
+    uint8_t returning = pitch_open_loop_test.phase == PITCH_OPEN_LOOP_RECOVERING;
+    float baseline = pitch_open_loop_test.baseline_code;
+    PIDInstance *speed_pid = &pitch_motor->motor_controller.speed_PID;
+    uint8_t reseed = PitchOpenLoopUpdate(&pitch_open_loop_test, now, ready, left_test_mode,
+        pitch_angle_feed, pitch_speed_feed / 0.01745329252f, last_code,
+        GIMBAL_PITCH_OPEN_LOOP_AMPLITUDE_CODE, speed_pid->MaxOut);
+    if (reseed)
+    {
+        pitch_trajectory = (NSEPositionTrajectory){.position = pitch_angle_feed, .last_ms = now, .active = 1u};
+        GimbalResetPIDHistory(&pitch_motor->motor_controller.angle_PID, pitch_angle_feed);
+        GimbalResetPIDHistory(speed_pid, pitch_speed_feed);
+        if (returning && ready && isfinite(pitch_gravity_comp) && speed_pid->Ki > 0.0f)
+            speed_pid->Iout = NSEClamp(baseline - pitch_gravity_comp, -speed_pid->IntegralLimit, speed_pid->IntegralLimit);
+    }
+}
+#endif
 
 static void GimbalResetYawPID(float max_out, uint8_t home_completed)
 {
@@ -860,8 +1108,16 @@ void GimbalTask()
         home_controls_motors = GimbalUpdateYawHome();
 
 #if GIMBAL_PITCH_PID_TEST_ENABLE
-    GimbalUpdatePitchTest(!home_controls_motors &&
-        gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE && GimbalFeedbackOnline());
+    uint8_t pitch_feedback_online = GimbalFeedbackOnline();
+    uint8_t pitch_test_request = !home_controls_motors &&
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE && pitch_feedback_online;
+    gimbal_pitch_test_debug.requested = pitch_test_request;
+    gimbal_pitch_test_debug.mode = (uint8_t)gimbal_cmd_recv.gimbal_mode;
+    gimbal_pitch_test_debug.home_controls_motors = home_controls_motors;
+    gimbal_pitch_test_debug.feedback_online = pitch_feedback_online;
+    gimbal_pitch_test_debug.yaw_home_state = (uint8_t)yaw_home.state;
+    gimbal_pitch_test_debug.angle_deg = pitch_angle_feed;
+    GimbalUpdatePitchTest(pitch_test_request);
 #endif
 
     static uint8_t was_mechanical;
@@ -893,6 +1149,9 @@ void GimbalTask()
         /* 新增机械/IMU两种位置坐标，不能让电机任务在切换反馈源后读到旧坐标参考。
          * 临界区仅包围本周期电机设置与目标提交，不包含通信、日志或等待。 */
         taskENTER_CRITICAL();
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+        GimbalUpdatePitchOpenLoop(home_controls_motors);
+#endif
         if (reset_yaw)
         {
             GimbalResetYawPID(yaw_normal_max_out, 0U);
@@ -961,11 +1220,24 @@ void GimbalTask()
             break;
         case GIMBAL_MECHANICAL_MODE:
             DJIMotorEnable(yaw_motor);
-            DJIMotorEnable(pitch_motor);
             GimbalSetYawMechanicalRef(0.0f); // 来源a4d5d4a旧调用GimbalSetYawMechanicalRef(); 保持相同中心。
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+            if (pitch_open_loop_test.phase == PITCH_OPEN_LOOP_ABORTED || pitch_open_loop_test.phase == PITCH_OPEN_LOOP_IDLE)
+            {
+                DJIMotorStop(pitch_motor);
+                break;
+            }
+            DJIMotorEnable(pitch_motor);
+            DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
+            DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
+            if (pitch_open_loop_test.phase == PITCH_OPEN_LOOP_SETTLING || pitch_open_loop_test.phase == PITCH_OPEN_LOOP_DONE)
+                GimbalSetPitchReference(PitchOpenLoopTarget(&pitch_open_loop_test));
+#else /* 来源04a05d5：开环宏关闭时继续处理原闭环或摇杆参考。 */
+            DJIMotorEnable(pitch_motor);
             DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
             DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
             GimbalSetPitchReference(gimbal_cmd_recv.pitch);
+#endif
             break;
         case GIMBAL_REZERO_MODE:
             if (!GimbalFeedbackOnline())
@@ -998,6 +1270,14 @@ void GimbalTask()
         }
         taskEXIT_CRITICAL();
     }
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+    else
+    {
+        taskENTER_CRITICAL();
+        GimbalUpdatePitchOpenLoop(home_controls_motors);
+        taskEXIT_CRITICAL();
+    }
+#endif
 
     // 编码器速度为deg/s，方向由编码器定义；视觉上行改用INS快照/投影后的速度。
     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;

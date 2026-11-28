@@ -1,0 +1,2757 @@
+{
+  "source": "C:\\Users\\RTttt\\Desktop\\最终辨识.csv",
+  "rows": 649371,
+  "duration_s": 1192.0409069999998,
+  "source_sha256": "0ee3e969b87033e2ca6aa8663c9c65f0a74b52c4a138c013a96f5ee5d9ab23d2",
+  "invalid_nonfinite": 45960,
+  "invalid_range": 1,
+  "invalid_algebra": 0,
+  "excited_bad_rows": 1,
+  "max_gap_s": 0.19255999999995765,
+  "valid_excited_angle_range": [
+    -21.977158,
+    9.779173
+  ],
+  "saturation_fraction": 0.0,
+  "median_dt_s": 0.0010010000000875152,
+  "parameters_source": "working-tree code; flashed binary not independently verified",
+  "baseline": {
+    "angle": [
+      20,
+      0,
+      0
+    ],
+    "speed": [
+      70,
+      200,
+      0
+    ],
+    "integral_limit": 2500,
+    "output_limit": 20000
+  },
+  "trimming": "first 2 and final 1 cycles; real timestamps; short gaps retained; no interpolation",
+  "excited_i_at_limit_fraction": 0.7996176296184867,
+  "excited_peak_command": 6198.0,
+  "excited_i_reconstruction_p001_p999": [
+    1557.0780730079994,
+    2500.001499999997
+  ],
+  "rejected_excited_source_rows": [
+    561565
+  ],
+  "frequency_rows": [
+    {
+      "pose": 0,
+      "center_deg": -20,
+      "f_hz": 0.25,
+      "start_s": 105.133144,
+      "end_s": 173.131574,
+      "n": 37234,
+      "ref_amp_deg": 1.9999644772306908,
+      "angle_amp_deg": 1.10081256727364,
+      "tracking_gain": 0.550416059788178,
+      "tracking_phase_deg": -25.92976384547264,
+      "ref_r2": 0.9999904128309232,
+      "angle_r2": 0.986311731116096,
+      "imu_r2": 0.7115310202615659,
+      "command_r2": 0.9796266356230227,
+      "angle_thd": 0.1137325375935061,
+      "imu_thd": 0.3123080070048248,
+      "velocity_amp": 0.030618950273854275,
+      "command_amp": 1883.3301582646177,
+      "inverse_real": 43737.18283222765,
+      "inverse_imag": -43247.80121927592,
+      "apparent_ka": -27532.405367613843,
+      "kinematic_gain": 1.014564527432563,
+      "kinematic_phase_deg": -0.32520326004372047,
+      "mean_angle_deg": -20.7729613610947,
+      "mean_error_deg": 0.772675901729602,
+      "error_rms_deg": 1.1097239685225853,
+      "error_peak_deg": 1.901795,
+      "mean_command": 3365.5464629102435,
+      "peak_command": 5163.0,
+      "reconstructed_i_p01": 1570.008865629997,
+      "reconstructed_i_p99": 2500.0012320000033,
+      "i_at_limit_fraction": 0.5911532470322823,
+      "controller_phasor_relative_error": 1.4097100708146446,
+      "cycle_gain_cv": 0.008208036576614633,
+      "cycle_phase_std_deg": 0.6352454464221011
+    },
+    {
+      "pose": 0,
+      "center_deg": -20,
+      "f_hz": 0.5,
+      "start_s": 181.13356299999998,
+      "end_s": 215.09858699999998,
+      "n": 18601,
+      "ref_amp_deg": 1.9977187921544872,
+      "angle_amp_deg": 1.0711742846959376,
+      "tracking_gain": 0.5361987327258929,
+      "tracking_phase_deg": -26.970064310363004,
+      "ref_r2": 0.9998975353354337,
+      "angle_r2": 0.9847888412957774,
+      "imu_r2": 0.7394085869135034,
+      "command_r2": 0.9840909580676146,
+      "angle_thd": 0.11223795700117821,
+      "imu_thd": 0.36759077249501954,
+      "velocity_amp": 0.058962856404175826,
+      "command_amp": 1820.3786618380814,
+      "inverse_real": 22393.86649750815,
+      "inverse_imag": -21252.673638530112,
+      "apparent_ka": -6764.936126981768,
+      "kinematic_gain": 1.0039015757646021,
+      "kinematic_phase_deg": -0.21477717122404946,
+      "mean_angle_deg": -20.72598131121983,
+      "mean_error_deg": 0.7244976612547712,
+      "error_rms_deg": 1.0923961398266915,
+      "error_peak_deg": 1.8885390000000015,
+      "mean_command": 3353.37035643245,
+      "peak_command": 5141.0,
+      "reconstructed_i_p01": 1862.5121959999985,
+      "reconstructed_i_p99": 2500.0011319999985,
+      "i_at_limit_fraction": 0.5587334014300307,
+      "controller_phasor_relative_error": 0.7149383748942439,
+      "cycle_gain_cv": 0.02572571939777919,
+      "cycle_phase_std_deg": 0.9997780353299197
+    },
+    {
+      "pose": 0,
+      "center_deg": -20,
+      "f_hz": 1.0,
+      "start_s": 219.18315099999998,
+      "end_s": 236.123145,
+      "n": 9305,
+      "ref_amp_deg": 0.9954437829288499,
+      "angle_amp_deg": 0.24451122774402745,
+      "tracking_gain": 0.24563037304287835,
+      "tracking_phase_deg": -33.21983235456727,
+      "ref_r2": 0.9996246236383161,
+      "angle_r2": 0.9853225132561259,
+      "imu_r2": 0.6912958516278911,
+      "command_r2": 0.9990294316764943,
+      "angle_thd": 0.11234104002728552,
+      "imu_thd": 0.3580002193802558,
+      "velocity_amp": 0.026613760427483105,
+      "command_amp": 1135.9907796326236,
+      "inverse_real": 28718.399048957068,
+      "inverse_imag": -31578.574634219753,
+      "apparent_ka": -5025.886248832415,
+      "kinematic_gain": 0.9925449883463924,
+      "kinematic_phase_deg": 0.1278365395759923,
+      "mean_angle_deg": -20.68195676184847,
+      "mean_error_deg": 0.6789225861364857,
+      "error_rms_deg": 0.8847417055626923,
+      "error_peak_deg": 1.4893840000000012,
+      "mean_command": 3441.5799032778077,
+      "peak_command": 4584.0,
+      "reconstructed_i_p01": 2437.4453264399995,
+      "reconstructed_i_p99": 2500.0011719999984,
+      "i_at_limit_fraction": 0.7821601289629232,
+      "controller_phasor_relative_error": 0.4430855760135998,
+      "cycle_gain_cv": 0.051134901137360494,
+      "cycle_phase_std_deg": 2.5042101964468637
+    },
+    {
+      "pose": 0,
+      "center_deg": -20,
+      "f_hz": 2.0,
+      "start_s": 238.22559199999998,
+      "end_s": 246.630577,
+      "n": 4587,
+      "ref_amp_deg": 0.49228441914333737,
+      "angle_amp_deg": 0.052261429137334885,
+      "tracking_gain": 0.10616104655166436,
+      "tracking_phase_deg": -53.695758253578184,
+      "ref_r2": 0.9986889576588059,
+      "angle_r2": 0.9002380462085933,
+      "imu_r2": 0.3355716083805935,
+      "command_r2": 0.9967349594798232,
+      "angle_thd": 0.17167622609553948,
+      "imu_thd": 0.5979270634511458,
+      "velocity_amp": 0.011325295439282382,
+      "command_amp": 647.8592821860841,
+      "inverse_real": 49721.38231395798,
+      "inverse_imag": -28286.981072948787,
+      "apparent_ka": -2251.0064314533424,
+      "kinematic_gain": 0.9880547873965013,
+      "kinematic_phase_deg": -1.486842045009307,
+      "mean_angle_deg": -20.689474931981685,
+      "mean_error_deg": 0.6818877499454982,
+      "error_rms_deg": 0.7547337297555422,
+      "error_peak_deg": 1.1890500000000017,
+      "mean_command": 3454.422280357532,
+      "peak_command": 4165.0,
+      "reconstructed_i_p01": 2499.998789999997,
+      "reconstructed_i_p99": 2500.0012099799965,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.22736449158965444,
+      "cycle_gain_cv": 0.14210538783916143,
+      "cycle_phase_std_deg": 8.763290805565216
+    },
+    {
+      "pose": 1,
+      "center_deg": -15,
+      "f_hz": 0.25,
+      "start_s": 257.16770199999996,
+      "end_s": 325.131583,
+      "n": 37217,
+      "ref_amp_deg": 1.9999627002980327,
+      "angle_amp_deg": 1.0247127959911106,
+      "tracking_gain": 0.5123659535442381,
+      "tracking_phase_deg": -25.945764594282323,
+      "ref_r2": 0.9999904792725671,
+      "angle_r2": 0.9891954070666943,
+      "imu_r2": 0.6809025709358988,
+      "command_r2": 0.9900045571386039,
+      "angle_thd": 0.09799910493281792,
+      "imu_thd": 0.26017711338488747,
+      "velocity_amp": 0.027956465253813692,
+      "command_amp": 1726.765638222802,
+      "inverse_real": 45146.20170217614,
+      "inverse_imag": -42153.15427330323,
+      "apparent_ka": -26835.531478045843,
+      "kinematic_gain": 0.9951369573791008,
+      "kinematic_phase_deg": -0.1359318337021727,
+      "mean_angle_deg": -15.946253135153292,
+      "mean_error_deg": 0.9464431896982561,
+      "error_rms_deg": 1.2587617025882947,
+      "error_peak_deg": 2.1577389999999994,
+      "mean_command": 3768.218260472365,
+      "peak_command": 5521.0,
+      "reconstructed_i_p01": 2153.115052680003,
+      "reconstructed_i_p99": 2500.0012298400006,
+      "i_at_limit_fraction": 0.7257704812316952,
+      "controller_phasor_relative_error": 1.693058934422675,
+      "cycle_gain_cv": 0.024967560807597777,
+      "cycle_phase_std_deg": 0.44736615719241146
+    },
+    {
+      "pose": 1,
+      "center_deg": -15,
+      "f_hz": 0.5,
+      "start_s": 333.133564,
+      "end_s": 367.130591,
+      "n": 18597,
+      "ref_amp_deg": 1.9977118634114517,
+      "angle_amp_deg": 1.032242747421371,
+      "tracking_gain": 0.5167125281313748,
+      "tracking_phase_deg": -26.56029675020561,
+      "ref_r2": 0.9998978387479185,
+      "angle_r2": 0.9897598471668044,
+      "imu_r2": 0.8079890256415675,
+      "command_r2": 0.9915546870901176,
+      "angle_thd": 0.09347470002519839,
+      "imu_thd": 0.29665634436665994,
+      "velocity_amp": 0.05679515985535355,
+      "command_amp": 1695.6270924506864,
+      "inverse_real": 22330.07979831256,
+      "inverse_imag": -19816.5725083034,
+      "apparent_ka": -6307.8109396708915,
+      "kinematic_gain": 1.0034650381352657,
+      "kinematic_phase_deg": -0.0921160907033989,
+      "mean_angle_deg": -15.914964359520354,
+      "mean_error_deg": 0.9125700926493521,
+      "error_rms_deg": 1.2335643177404443,
+      "error_peak_deg": 2.0587219999999995,
+      "mean_command": 3737.9459590256492,
+      "peak_command": 5380.0,
+      "reconstructed_i_p01": 2262.1870561199994,
+      "reconstructed_i_p99": 2500.0012000000006,
+      "i_at_limit_fraction": 0.7402269183201592,
+      "controller_phasor_relative_error": 0.8528040398004345,
+      "cycle_gain_cv": 0.024375818529823148,
+      "cycle_phase_std_deg": 0.6995732435509101
+    },
+    {
+      "pose": 1,
+      "center_deg": -15,
+      "f_hz": 1.0,
+      "start_s": 371.229605,
+      "end_s": 388.131583,
+      "n": 9263,
+      "ref_amp_deg": 0.995504132071011,
+      "angle_amp_deg": 0.23983075661159234,
+      "tracking_gain": 0.24091387356942165,
+      "tracking_phase_deg": -31.11357203318242,
+      "ref_r2": 0.9996162085920368,
+      "angle_r2": 0.9808457928762266,
+      "imu_r2": 0.7087288860875208,
+      "command_r2": 0.9989617899741902,
+      "angle_thd": 0.10760201306937618,
+      "imu_thd": 0.33691625100921596,
+      "velocity_amp": 0.026212103562642232,
+      "command_amp": 1118.5908175496302,
+      "inverse_real": 27439.05844478708,
+      "inverse_imag": -32683.617452464092,
+      "apparent_ka": -5201.7592756842,
+      "kinematic_gain": 0.9966433232419991,
+      "kinematic_phase_deg": -0.059439704495487355,
+      "mean_angle_deg": -15.94567153913419,
+      "mean_error_deg": 0.9477896286300334,
+      "error_rms_deg": 1.1044326249473158,
+      "error_peak_deg": 1.774571,
+      "mean_command": 3826.651516787218,
+      "peak_command": 4984.0,
+      "reconstructed_i_p01": 2499.99876568,
+      "reconstructed_i_p99": 2500.0012219000005,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.4547284217863475,
+      "cycle_gain_cv": 0.0472999437544018,
+      "cycle_phase_std_deg": 2.0793956118608508
+    },
+    {
+      "pose": 1,
+      "center_deg": -15,
+      "f_hz": 2.0,
+      "start_s": 390.20059499999996,
+      "end_s": 398.52959799999996,
+      "n": 4616,
+      "ref_amp_deg": 0.49235527487985775,
+      "angle_amp_deg": 0.06254420014668549,
+      "tracking_gain": 0.12703062877095656,
+      "tracking_phase_deg": -50.33823127542483,
+      "ref_r2": 0.998754044093107,
+      "angle_r2": 0.9443618661247547,
+      "imu_r2": 0.4704130026161323,
+      "command_r2": 0.9975420245356648,
+      "angle_thd": 0.17734009016419028,
+      "imu_thd": 0.5123251170042054,
+      "velocity_amp": 0.01422061549175851,
+      "command_amp": 636.1608348447799,
+      "inverse_real": 37940.79371496156,
+      "inverse_imag": -23700.76937503923,
+      "apparent_ka": -1886.0473005592523,
+      "kinematic_gain": 1.0366785659833122,
+      "kinematic_phase_deg": -1.6417634890443955,
+      "mean_angle_deg": -15.938038526646448,
+      "mean_error_deg": 0.9334798801993066,
+      "error_rms_deg": 0.9907578419651796,
+      "error_peak_deg": 1.4256399999999996,
+      "mean_command": 3806.68219237435,
+      "peak_command": 4494.0,
+      "reconstructed_i_p01": 2499.9987910000004,
+      "reconstructed_i_p99": 2500.0012369999995,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.22736428830547212,
+      "cycle_gain_cv": 0.14704510769129664,
+      "cycle_phase_std_deg": 7.576574411245171
+    },
+    {
+      "pose": 2,
+      "center_deg": -10,
+      "f_hz": 0.25,
+      "start_s": 409.223165,
+      "end_s": 477.130588,
+      "n": 37164,
+      "ref_amp_deg": 1.9999699996023572,
+      "angle_amp_deg": 1.1960457120839012,
+      "tracking_gain": 0.5980318266382517,
+      "tracking_phase_deg": -24.223310631780247,
+      "ref_r2": 0.9999905033167831,
+      "angle_r2": 0.9831517700091886,
+      "imu_r2": 0.6554787034913097,
+      "command_r2": 0.9765301498063632,
+      "angle_thd": 0.12378256266793485,
+      "imu_thd": 0.3789443646397801,
+      "velocity_amp": 0.03282513739773416,
+      "command_amp": 1477.348731647067,
+      "inverse_real": 35397.17629880107,
+      "inverse_imag": -27796.338417302813,
+      "apparent_ka": -17695.698635875575,
+      "kinematic_gain": 1.0010632759878118,
+      "kinematic_phase_deg": -0.13041794726396536,
+      "mean_angle_deg": -10.856451717522333,
+      "mean_error_deg": 0.856130522548703,
+      "error_rms_deg": 1.1310142020134681,
+      "error_peak_deg": 1.89499,
+      "mean_command": 3677.68340329351,
+      "peak_command": 5151.0,
+      "reconstructed_i_p01": 2311.3962925200003,
+      "reconstructed_i_p99": 2500.0012554799996,
+      "i_at_limit_fraction": 0.7531213001829727,
+      "controller_phasor_relative_error": 1.7649026465462814,
+      "cycle_gain_cv": 0.01323244163928298,
+      "cycle_phase_std_deg": 0.5933941361000017
+    },
+    {
+      "pose": 2,
+      "center_deg": -10,
+      "f_hz": 0.5,
+      "start_s": 485.13314299999996,
+      "end_s": 519.038587,
+      "n": 18544,
+      "ref_amp_deg": 1.9977037107476197,
+      "angle_amp_deg": 1.2101631790779979,
+      "tracking_gain": 0.6057771092716784,
+      "tracking_phase_deg": -25.21940615903945,
+      "ref_r2": 0.9998979771375144,
+      "angle_r2": 0.9832744834631968,
+      "imu_r2": 0.7490445942961974,
+      "command_r2": 0.9784075052322746,
+      "angle_thd": 0.12148976707764625,
+      "imu_thd": 0.4072050189491175,
+      "velocity_amp": 0.06680897843828108,
+      "command_amp": 1485.4967501518024,
+      "inverse_real": 18005.585848032777,
+      "inverse_imag": -13045.823619294195,
+      "apparent_ka": -4152.614631431344,
+      "kinematic_gain": 1.0068474072419609,
+      "kinematic_phase_deg": -0.1524880335359786,
+      "mean_angle_deg": -10.824212202059966,
+      "mean_error_deg": 0.8252926552523727,
+      "error_rms_deg": 1.1106400834556596,
+      "error_peak_deg": 1.8804219999999994,
+      "mean_command": 3632.874460742019,
+      "peak_command": 5129.0,
+      "reconstructed_i_p01": 2346.450041840001,
+      "reconstructed_i_p99": 2500.0011669999994,
+      "i_at_limit_fraction": 0.7313416738567731,
+      "controller_phasor_relative_error": 0.8730480187234603,
+      "cycle_gain_cv": 0.023161598856295863,
+      "cycle_phase_std_deg": 0.7052964393900807
+    },
+    {
+      "pose": 2,
+      "center_deg": -10,
+      "f_hz": 1.0,
+      "start_s": 523.138587,
+      "end_s": 540.131583,
+      "n": 9249,
+      "ref_amp_deg": 0.9954679279950235,
+      "angle_amp_deg": 0.29167140900061767,
+      "tracking_gain": 0.29299930293894483,
+      "tracking_phase_deg": -32.024033767282255,
+      "ref_r2": 0.9996157812491969,
+      "angle_r2": 0.9876525551171654,
+      "imu_r2": 0.7701286588260334,
+      "command_r2": 0.9991378807340994,
+      "angle_thd": 0.09759535978765184,
+      "imu_thd": 0.2989577237113615,
+      "velocity_amp": 0.032663225169082884,
+      "command_amp": 1068.0382860081932,
+      "inverse_real": 22243.665739722645,
+      "inverse_imag": -23966.870299434053,
+      "apparent_ka": -3814.4458785972633,
+      "kinematic_gain": 1.0211933292819255,
+      "kinematic_phase_deg": 0.7487035530769891,
+      "mean_angle_deg": -10.837266858146826,
+      "mean_error_deg": 0.8419101457454861,
+      "error_rms_deg": 0.9991139231353656,
+      "error_peak_deg": 1.6126090000000008,
+      "mean_command": 3678.471726673154,
+      "peak_command": 4757.0,
+      "reconstructed_i_p01": 2499.9987740000015,
+      "reconstructed_i_p99": 2500.001237000001,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.4547283675368975,
+      "cycle_gain_cv": 0.055757210216973975,
+      "cycle_phase_std_deg": 2.7250165206015677
+    },
+    {
+      "pose": 2,
+      "center_deg": -10,
+      "f_hz": 2.0,
+      "start_s": 542.133574,
+      "end_s": 550.564587,
+      "n": 4609,
+      "ref_amp_deg": 0.4923378359800165,
+      "angle_amp_deg": 0.08128065360853046,
+      "tracking_gain": 0.16509121921685815,
+      "tracking_phase_deg": -51.113564124883325,
+      "ref_r2": 0.9987987165317082,
+      "angle_r2": 0.9500278903080253,
+      "imu_r2": 0.5243669281542107,
+      "command_r2": 0.9972083348996829,
+      "angle_thd": 0.1788667353977038,
+      "imu_thd": 0.5704046038405625,
+      "velocity_amp": 0.017666073299243717,
+      "command_amp": 623.0936954103679,
+      "inverse_real": 29823.738900478125,
+      "inverse_imag": -18829.83217011302,
+      "apparent_ka": -1498.430433732139,
+      "kinematic_gain": 0.9909816418623354,
+      "kinematic_phase_deg": 1.4809370331638256,
+      "mean_angle_deg": -10.862155878715557,
+      "mean_error_deg": 0.859124234758082,
+      "error_rms_deg": 0.9180353507656154,
+      "error_peak_deg": 1.3316659999999985,
+      "mean_command": 3702.5999132132783,
+      "peak_command": 4363.0,
+      "reconstructed_i_p01": 2499.9987719999995,
+      "reconstructed_i_p99": 2500.001258999999,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.22736428498148822,
+      "cycle_gain_cv": 0.12902382691692282,
+      "cycle_phase_std_deg": 8.584244827524156
+    },
+    {
+      "pose": 3,
+      "center_deg": -5,
+      "f_hz": 0.25,
+      "start_s": 561.2196349999999,
+      "end_s": 629.118601,
+      "n": 37186,
+      "ref_amp_deg": 1.9999577260298218,
+      "angle_amp_deg": 1.1995339780739296,
+      "tracking_gain": 0.5997796665708338,
+      "tracking_phase_deg": -23.856333292297375,
+      "ref_r2": 0.9999904800818372,
+      "angle_r2": 0.9857647379968978,
+      "imu_r2": 0.6873294330966413,
+      "command_r2": 0.978832860305861,
+      "angle_thd": 0.11437682431418376,
+      "imu_thd": 0.2969175105114553,
+      "velocity_amp": 0.03244267883274567,
+      "command_amp": 1711.6230749742235,
+      "inverse_real": 37874.841836751635,
+      "inverse_imag": -36727.955030695455,
+      "apparent_ka": -23381.742371168104,
+      "kinematic_gain": 0.9865223034785846,
+      "kinematic_phase_deg": 0.4681716053363312,
+      "mean_angle_deg": -5.720490770155434,
+      "mean_error_deg": 0.7189446404023019,
+      "error_rms_deg": 1.0261048686114955,
+      "error_peak_deg": 1.788878,
+      "mean_command": 3320.033050072608,
+      "peak_command": 5004.0,
+      "reconstructed_i_p01": 1717.3887603999997,
+      "reconstructed_i_p99": 2500.001222,
+      "i_at_limit_fraction": 0.5910826655192815,
+      "controller_phasor_relative_error": 1.4324188887679112,
+      "cycle_gain_cv": 0.011516973760692101,
+      "cycle_phase_std_deg": 0.6317790727537829
+    },
+    {
+      "pose": 3,
+      "center_deg": -5,
+      "f_hz": 0.5,
+      "start_s": 637.2145919999999,
+      "end_s": 671.131578,
+      "n": 18588,
+      "ref_amp_deg": 1.9977026505444244,
+      "angle_amp_deg": 1.1920227600581017,
+      "tracking_gain": 0.5966967905525106,
+      "tracking_phase_deg": -25.15040729057534,
+      "ref_r2": 0.9998971079691547,
+      "angle_r2": 0.9874556402724362,
+      "imu_r2": 0.8066957376353208,
+      "command_r2": 0.9869097512722991,
+      "angle_thd": 0.10280065289276921,
+      "imu_thd": 0.28389016147820534,
+      "velocity_amp": 0.0654627527151905,
+      "command_amp": 1654.0124172924566,
+      "inverse_real": 19043.52056257205,
+      "inverse_imag": -16605.37954720593,
+      "apparent_ka": -5285.656473709765,
+      "kinematic_gain": 1.001572693182288,
+      "kinematic_phase_deg": 0.17529249791381965,
+      "mean_angle_deg": -5.6844462467721115,
+      "mean_error_deg": 0.6846853329567464,
+      "error_rms_deg": 1.0139959359865025,
+      "error_peak_deg": 1.7032429999999996,
+      "mean_command": 3323.273671185711,
+      "peak_command": 4884.0,
+      "reconstructed_i_p01": 1956.6251135799998,
+      "reconstructed_i_p99": 2500.0011800000007,
+      "i_at_limit_fraction": 0.5762857757693135,
+      "controller_phasor_relative_error": 0.7297781857751531,
+      "cycle_gain_cv": 0.035629918088329986,
+      "cycle_phase_std_deg": 0.5439246675645766
+    },
+    {
+      "pose": 3,
+      "center_deg": -5,
+      "f_hz": 1.0,
+      "start_s": 675.237704,
+      "end_s": 692.131582,
+      "n": 9250,
+      "ref_amp_deg": 0.9954354878772527,
+      "angle_amp_deg": 0.2640203785402499,
+      "tracking_gain": 0.26523102878647453,
+      "tracking_phase_deg": -30.654919170795488,
+      "ref_r2": 0.9996184358514104,
+      "angle_r2": 0.9889677724557036,
+      "imu_r2": 0.7377455514431505,
+      "command_r2": 0.9987116449518563,
+      "angle_thd": 0.09396951176881005,
+      "imu_thd": 0.31207376101862977,
+      "velocity_amp": 0.028603271306746513,
+      "command_amp": 1112.070711453416,
+      "inverse_real": 24493.780286276855,
+      "inverse_imag": -30193.41957622604,
+      "apparent_ka": -4805.431974403974,
+      "kinematic_gain": 0.9879182769070193,
+      "kinematic_phase_deg": 0.8260633304420454,
+      "mean_angle_deg": -5.633217277297297,
+      "mean_error_deg": 0.6292785308108108,
+      "error_rms_deg": 0.8354851106159253,
+      "error_peak_deg": 1.425942,
+      "mean_command": 3367.3985945945947,
+      "peak_command": 4497.0,
+      "reconstructed_i_p01": 2420.2363153599986,
+      "reconstructed_i_p99": 2500.0012380000007,
+      "i_at_limit_fraction": 0.7472432432432432,
+      "controller_phasor_relative_error": 0.4353328652524322,
+      "cycle_gain_cv": 0.03896652164599304,
+      "cycle_phase_std_deg": 1.5973204633576286
+    },
+    {
+      "pose": 3,
+      "center_deg": -5,
+      "f_hz": 2.0,
+      "start_s": 694.2245859999999,
+      "end_s": 702.554586,
+      "n": 4617,
+      "ref_amp_deg": 0.4922874639135756,
+      "angle_amp_deg": 0.07378618789852916,
+      "tracking_gain": 0.14988435275589881,
+      "tracking_phase_deg": -48.64951698194337,
+      "ref_r2": 0.9988163652452023,
+      "angle_r2": 0.970051510157179,
+      "imu_r2": 0.5027412255316455,
+      "command_r2": 0.9977894243602331,
+      "angle_thd": 0.14503349907162438,
+      "imu_thd": 0.4832845297555017,
+      "velocity_amp": 0.01634299567294567,
+      "command_amp": 624.8046346025653,
+      "inverse_real": 32298.068750235707,
+      "inverse_imag": -20455.39968023412,
+      "apparent_ka": -1627.7889860148177,
+      "kinematic_gain": 1.009879044916563,
+      "kinematic_phase_deg": -1.9393533472919822,
+      "mean_angle_deg": -5.647767670565302,
+      "mean_error_deg": 0.6481154141217241,
+      "error_rms_deg": 0.7256516105197334,
+      "error_peak_deg": 1.1185960000000001,
+      "mean_command": 3407.1669915529565,
+      "peak_command": 4065.0,
+      "reconstructed_i_p01": 2499.998806000001,
+      "reconstructed_i_p99": 2500.00118812,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.22736405328832673,
+      "cycle_gain_cv": 0.1531181479552212,
+      "cycle_phase_std_deg": 7.051645999800427
+    },
+    {
+      "pose": 4,
+      "center_deg": 0,
+      "f_hz": 0.25,
+      "start_s": 713.227703,
+      "end_s": 781.083136,
+      "n": 36879,
+      "ref_amp_deg": 1.9999694259854013,
+      "angle_amp_deg": 0.9948774881975041,
+      "tracking_gain": 0.4974463485647136,
+      "tracking_phase_deg": -25.229993677672443,
+      "ref_r2": 0.9999905366448976,
+      "angle_r2": 0.9875313484758423,
+      "imu_r2": 0.6864627684474274,
+      "command_r2": 0.9899472223883927,
+      "angle_thd": 0.10788557544722134,
+      "imu_thd": 0.35357839971137794,
+      "velocity_amp": 0.0276623150265985,
+      "command_amp": 1704.9862675146746,
+      "inverse_real": 43661.378891933164,
+      "inverse_imag": -43504.528846492525,
+      "apparent_ka": -27695.843251212948,
+      "kinematic_gain": 1.0141954886421949,
+      "kinematic_phase_deg": 0.1429475650068435,
+      "mean_angle_deg": -0.9923419764364543,
+      "mean_error_deg": 0.9891398124135686,
+      "error_rms_deg": 1.2964100807348589,
+      "error_peak_deg": 2.237604,
+      "mean_command": 3851.003687735568,
+      "peak_command": 5633.0,
+      "reconstructed_i_p01": 2241.0261269000002,
+      "reconstructed_i_p99": 2500.001253,
+      "i_at_limit_fraction": 0.7687844030478049,
+      "controller_phasor_relative_error": 1.741785553688551,
+      "cycle_gain_cv": 0.011452197146224499,
+      "cycle_phase_std_deg": 0.689396578829872
+    },
+    {
+      "pose": 4,
+      "center_deg": 0,
+      "f_hz": 0.5,
+      "start_s": 789.1835639999999,
+      "end_s": 823.057704,
+      "n": 18475,
+      "ref_amp_deg": 1.9976879531815348,
+      "angle_amp_deg": 0.9988749047254125,
+      "tracking_gain": 0.5000154819648364,
+      "tracking_phase_deg": -25.649468968458457,
+      "ref_r2": 0.9998982121015703,
+      "angle_r2": 0.9838621865150083,
+      "imu_r2": 0.7613029036325435,
+      "command_r2": 0.9887982476217627,
+      "angle_thd": 0.12086033680540757,
+      "imu_thd": 0.40165633111527227,
+      "velocity_amp": 0.05495039304708022,
+      "command_amp": 1688.9075600226302,
+      "inverse_real": 22234.447696625095,
+      "inverse_imag": -21219.746655803574,
+      "apparent_ka": -6754.455142857709,
+      "kinematic_gain": 1.0033038080990022,
+      "kinematic_phase_deg": -0.17062254325194878,
+      "mean_angle_deg": -0.9607327831664411,
+      "mean_error_deg": 0.962576357564276,
+      "error_rms_deg": 1.2784795807322813,
+      "error_peak_deg": 2.143697,
+      "mean_command": 3821.798592692828,
+      "peak_command": 5499.0,
+      "reconstructed_i_p01": 2323.1660451000002,
+      "reconstructed_i_p99": 2500.0012129999996,
+      "i_at_limit_fraction": 0.7803518267929634,
+      "controller_phasor_relative_error": 0.8722181319706219,
+      "cycle_gain_cv": 0.04414102519305781,
+      "cycle_phase_std_deg": 0.4577312948890912
+    },
+    {
+      "pose": 4,
+      "center_deg": 0,
+      "f_hz": 1.0,
+      "start_s": 827.156586,
+      "end_s": 844.069582,
+      "n": 9178,
+      "ref_amp_deg": 0.9954549001970593,
+      "angle_amp_deg": 0.24983878723535893,
+      "tracking_gain": 0.25097951417578146,
+      "tracking_phase_deg": -31.51275167233951,
+      "ref_r2": 0.9996157788412905,
+      "angle_r2": 0.9900767387798012,
+      "imu_r2": 0.7284111144371271,
+      "command_r2": 0.9995743550824923,
+      "angle_thd": 0.08739948438721985,
+      "imu_thd": 0.28669235224583334,
+      "velocity_amp": 0.0271154535748914,
+      "command_amp": 1109.3429837262233,
+      "inverse_real": 26800.670458801127,
+      "inverse_imag": -30911.201363875574,
+      "apparent_ka": -4919.670493969735,
+      "kinematic_gain": 0.9896913499491347,
+      "kinematic_phase_deg": -0.01176604422988844,
+      "mean_angle_deg": -0.9611047887339289,
+      "mean_error_deg": 0.956621824798431,
+      "error_rms_deg": 1.1086140594639313,
+      "error_peak_deg": 1.771585,
+      "mean_command": 3839.075506646328,
+      "peak_command": 4980.0,
+      "reconstructed_i_p01": 2499.998677,
+      "reconstructed_i_p99": 2500.0013089999998,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.454728369175636,
+      "cycle_gain_cv": 0.03614349764312342,
+      "cycle_phase_std_deg": 2.04828040840934
+    },
+    {
+      "pose": 4,
+      "center_deg": 0,
+      "f_hz": 2.0,
+      "start_s": 846.173147,
+      "end_s": 854.6295819999999,
+      "n": 4647,
+      "ref_amp_deg": 0.49236589467052666,
+      "angle_amp_deg": 0.0705665755691443,
+      "tracking_gain": 0.14332141265869944,
+      "tracking_phase_deg": -47.58596702878446,
+      "ref_r2": 0.9986488486538936,
+      "angle_r2": 0.9555833429958075,
+      "imu_r2": 0.4392134442674229,
+      "command_r2": 0.9975313774586423,
+      "angle_thd": 0.1561419657603822,
+      "imu_thd": 0.4650043843607331,
+      "velocity_amp": 0.014936660710688028,
+      "command_amp": 626.1028768752165,
+      "inverse_real": 33281.022820967686,
+      "inverse_imag": -25483.808909361742,
+      "apparent_ka": -2027.9370783671018,
+      "kinematic_gain": 0.9650887247952216,
+      "kinematic_phase_deg": 1.6502629934542485,
+      "mean_angle_deg": -0.9615878971379385,
+      "mean_error_deg": 0.9633086081342801,
+      "error_rms_deg": 1.01107552113068,
+      "error_peak_deg": 1.432221,
+      "mean_command": 3848.39918226813,
+      "peak_command": 4503.0,
+      "reconstructed_i_p01": 2499.998786,
+      "reconstructed_i_p99": 2500.001255,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.22736393588807602,
+      "cycle_gain_cv": 0.11745303606249805,
+      "cycle_phase_std_deg": 6.398827756748536
+    },
+    {
+      "pose": 5,
+      "center_deg": 5,
+      "f_hz": 0.25,
+      "start_s": 865.203166,
+      "end_s": 932.977721,
+      "n": 36767,
+      "ref_amp_deg": 1.9999698867540259,
+      "angle_amp_deg": 0.9067222646353543,
+      "tracking_gain": 0.4533679585081028,
+      "tracking_phase_deg": -25.51123599560664,
+      "ref_r2": 0.9999905342710194,
+      "angle_r2": 0.990450682998504,
+      "imu_r2": 0.6872738224183713,
+      "command_r2": 0.9953326385190335,
+      "angle_thd": 0.09320394078524513,
+      "imu_thd": 0.2836389578116763,
+      "velocity_amp": 0.025000296594646955,
+      "command_amp": 1744.5902557430354,
+      "inverse_real": 48664.456132668616,
+      "inverse_imag": -50014.072226378,
+      "apparent_ka": -31839.947275932533,
+      "kinematic_gain": 1.005712009976084,
+      "kinematic_phase_deg": -0.5022607849351898,
+      "mean_angle_deg": 3.8280835674925884,
+      "mean_error_deg": 1.1675441680583132,
+      "error_rms_deg": 1.4647030821359297,
+      "error_peak_deg": 2.492507,
+      "mean_command": 4132.403187641091,
+      "peak_command": 5990.0,
+      "reconstructed_i_p01": 2457.6125199000003,
+      "reconstructed_i_p99": 2500.0012870200003,
+      "i_at_limit_fraction": 0.9394837762123643,
+      "controller_phasor_relative_error": 1.8145032623138972,
+      "cycle_gain_cv": 0.011308919217961793,
+      "cycle_phase_std_deg": 0.7068630081235623
+    },
+    {
+      "pose": 5,
+      "center_deg": 5,
+      "f_hz": 0.5,
+      "start_s": 941.165574,
+      "end_s": 975.1005769999999,
+      "n": 18446,
+      "ref_amp_deg": 1.997688250843507,
+      "angle_amp_deg": 0.944594108480036,
+      "tracking_gain": 0.47284360213921733,
+      "tracking_phase_deg": -25.72033343959566,
+      "ref_r2": 0.999897478086454,
+      "angle_r2": 0.9879943190542002,
+      "imu_r2": 0.7897590461966377,
+      "command_r2": 0.9944383332997397,
+      "angle_thd": 0.10285944543737155,
+      "imu_thd": 0.3396995700750989,
+      "velocity_amp": 0.051393520378357066,
+      "command_amp": 1710.7845886593022,
+      "inverse_real": 23745.37643535096,
+      "inverse_imag": -23329.043321934332,
+      "apparent_ka": -7425.865124581639,
+      "kinematic_gain": 0.992283784660641,
+      "kinematic_phase_deg": -0.3053767322230763,
+      "mean_angle_deg": 3.8672264215548084,
+      "mean_error_deg": 1.1272080255339911,
+      "error_rms_deg": 1.4198574705587172,
+      "error_peak_deg": 2.3485879999999995,
+      "mean_command": 4073.2045972026453,
+      "peak_command": 5785.0,
+      "reconstructed_i_p01": 2453.2953893999997,
+      "reconstructed_i_p99": 2500.001226649999,
+      "i_at_limit_fraction": 0.8633850157215657,
+      "controller_phasor_relative_error": 0.9030928432750966,
+      "cycle_gain_cv": 0.018876334033779234,
+      "cycle_phase_std_deg": 0.9469358377531975
+    },
+    {
+      "pose": 5,
+      "center_deg": 5,
+      "f_hz": 1.0,
+      "start_s": 979.133159,
+      "end_s": 996.095572,
+      "n": 8949,
+      "ref_amp_deg": 0.9954384384136986,
+      "angle_amp_deg": 0.2364416661205221,
+      "tracking_gain": 0.23752515172842692,
+      "tracking_phase_deg": -30.969832593030958,
+      "ref_r2": 0.9996176344998854,
+      "angle_r2": 0.9877993285440697,
+      "imu_r2": 0.7223451493972872,
+      "command_r2": 0.9994354830262636,
+      "angle_thd": 0.08767482328273243,
+      "imu_thd": 0.27837994557190787,
+      "velocity_amp": 0.026332482496542506,
+      "command_amp": 1121.622301471904,
+      "inverse_real": 26722.610784725355,
+      "inverse_imag": -33169.32957082866,
+      "apparent_ka": -5279.062760241557,
+      "kinematic_gain": 1.0155716226799714,
+      "kinematic_phase_deg": 0.7666964701027023,
+      "mean_angle_deg": 3.832856312437144,
+      "mean_error_deg": 1.1641231680634707,
+      "error_rms_deg": 1.2957501240210598,
+      "error_peak_deg": 1.9900830000000003,
+      "mean_command": 4129.589339591016,
+      "peak_command": 5285.0,
+      "reconstructed_i_p01": 2499.998745080001,
+      "reconstructed_i_p99": 2500.0013065199996,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.4547283250082758,
+      "cycle_gain_cv": 0.05561971030353788,
+      "cycle_phase_std_deg": 2.629961015836964
+    },
+    {
+      "pose": 5,
+      "center_deg": 5,
+      "f_hz": 2.0,
+      "start_s": 998.219572,
+      "end_s": 1006.631581,
+      "n": 4588,
+      "ref_amp_deg": 0.49233018477504065,
+      "angle_amp_deg": 0.06843668918476152,
+      "tracking_gain": 0.13900567403973443,
+      "tracking_phase_deg": -39.82085268049738,
+      "ref_r2": 0.9986882045148523,
+      "angle_r2": 0.607125149821035,
+      "imu_r2": 0.23252842641227445,
+      "command_r2": 0.9834899145473197,
+      "angle_thd": 0.2021626618644665,
+      "imu_thd": 0.5571562026846015,
+      "velocity_amp": 0.014801913473210093,
+      "command_amp": 617.9827723305528,
+      "inverse_real": 29036.6436298767,
+      "inverse_imag": -29999.201664558066,
+      "apparent_ka": -2387.2606168625157,
+      "kinematic_gain": 0.9861469556960608,
+      "kinematic_phase_deg": 1.3772297237799391,
+      "mean_angle_deg": 3.858036300130776,
+      "mean_error_deg": 1.145165966652136,
+      "error_rms_deg": 1.1869815243732467,
+      "error_peak_deg": 1.6314160000000002,
+      "mean_command": 4103.01176983435,
+      "peak_command": 4785.0,
+      "reconstructed_i_p01": 2499.998696999999,
+      "reconstructed_i_p99": 2500.0013019999997,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.227364071740313,
+      "cycle_gain_cv": 0.3720169670724664,
+      "cycle_phase_std_deg": 7.679755179409426
+    },
+    {
+      "pose": 6,
+      "center_deg": 10,
+      "f_hz": 0.25,
+      "start_s": 1017.155579,
+      "end_s": 1085.038584,
+      "n": 35920,
+      "ref_amp_deg": 1.9999684207843673,
+      "angle_amp_deg": 0.986707564419921,
+      "tracking_gain": 0.49336157219569715,
+      "tracking_phase_deg": -25.279498847248124,
+      "ref_r2": 0.9999904940695336,
+      "angle_r2": 0.9854883437108893,
+      "imu_r2": 0.7052355764128981,
+      "command_r2": 0.9906004207120233,
+      "angle_thd": 0.11657218665804135,
+      "imu_thd": 0.34571307122879785,
+      "velocity_amp": 0.027776191110335382,
+      "command_amp": 1657.856483007614,
+      "inverse_real": 43163.196174075194,
+      "inverse_imag": -41223.61046628815,
+      "apparent_ka": -26243.765511218207,
+      "kinematic_gain": 1.0268026700804838,
+      "kinematic_phase_deg": -0.2583616759909506,
+      "mean_angle_deg": 8.813368447327393,
+      "mean_error_deg": 1.1825864243318487,
+      "error_rms_deg": 1.4533536573682462,
+      "error_peak_deg": 2.4586059999999996,
+      "mean_command": 4155.3888363028955,
+      "peak_command": 5940.0,
+      "reconstructed_i_p01": 2499.998719999999,
+      "reconstructed_i_p99": 2500.0012710000024,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 1.8189136503951848,
+      "cycle_gain_cv": 0.012806009336796573,
+      "cycle_phase_std_deg": 0.4999587037940922
+    },
+    {
+      "pose": 6,
+      "center_deg": 10,
+      "f_hz": 0.5,
+      "start_s": 1093.158594,
+      "end_s": 1127.076585,
+      "n": 18569,
+      "ref_amp_deg": 1.997712932933974,
+      "angle_amp_deg": 1.002548547298079,
+      "tracking_gain": 0.5018481538414379,
+      "tracking_phase_deg": -25.818286447180512,
+      "ref_r2": 0.9998981564806398,
+      "angle_r2": 0.9840355811485504,
+      "imu_r2": 0.7913215168027414,
+      "command_r2": 0.9909190694427038,
+      "angle_thd": 0.12327992945586384,
+      "imu_thd": 0.39274167494025103,
+      "velocity_amp": 0.05525077682939268,
+      "command_amp": 1648.3264377462415,
+      "inverse_real": 21961.326408861427,
+      "inverse_imag": -20192.583852308802,
+      "apparent_ka": -6427.499067785065,
+      "kinematic_gain": 1.005091814962944,
+      "kinematic_phase_deg": 0.05585898342076088,
+      "mean_angle_deg": 8.868638454144003,
+      "mean_error_deg": 1.129545553880123,
+      "error_rms_deg": 1.405485798860058,
+      "error_peak_deg": 2.292630000000001,
+      "mean_command": 4080.9097958963866,
+      "peak_command": 5709.0,
+      "reconstructed_i_p01": 2493.435766440001,
+      "reconstructed_i_p99": 2500.00122896,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.9091273098424906,
+      "cycle_gain_cv": 0.020635755761249354,
+      "cycle_phase_std_deg": 0.8162347808657393
+    },
+    {
+      "pose": 6,
+      "center_deg": 10,
+      "f_hz": 1.0,
+      "start_s": 1131.153134,
+      "end_s": 1148.101581,
+      "n": 9294,
+      "ref_amp_deg": 0.9954393128807774,
+      "angle_amp_deg": 0.2631772922004518,
+      "tracking_gain": 0.26438306061956,
+      "tracking_phase_deg": -35.47265340642499,
+      "ref_r2": 0.9996229341024214,
+      "angle_r2": 0.9909634453680954,
+      "imu_r2": 0.7504179685309833,
+      "command_r2": 0.9991744659371924,
+      "angle_thd": 0.07313633058514851,
+      "imu_thd": 0.264990043734364,
+      "velocity_amp": 0.028887060556744643,
+      "command_amp": 1112.7857539314023,
+      "inverse_real": 27770.921460315418,
+      "inverse_imag": -26696.744315250937,
+      "apparent_ka": -4248.918822232643,
+      "kinematic_gain": 1.0009161614122757,
+      "kinematic_phase_deg": 0.3351238281360124,
+      "mean_angle_deg": 8.860900627071228,
+      "mean_error_deg": 1.1426987709274798,
+      "error_rms_deg": 1.2750366527528687,
+      "error_peak_deg": 1.9596300000000006,
+      "mean_command": 4099.539703034216,
+      "peak_command": 5240.0,
+      "reconstructed_i_p01": 2499.998777000001,
+      "reconstructed_i_p99": 2500.001338,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.454728386219376,
+      "cycle_gain_cv": 0.06490227834506687,
+      "cycle_phase_std_deg": 1.3221173777462154
+    },
+    {
+      "pose": 6,
+      "center_deg": 10,
+      "f_hz": 2.0,
+      "start_s": 1150.2131399999998,
+      "end_s": 1158.6315809999999,
+      "n": 4614,
+      "ref_amp_deg": 0.4922718267198908,
+      "angle_amp_deg": 0.06477960685153705,
+      "tracking_gain": 0.1315931632390523,
+      "tracking_phase_deg": -45.90047421570908,
+      "ref_r2": 0.9987008953857088,
+      "angle_r2": 0.9639364969163329,
+      "imu_r2": 0.43870005809056223,
+      "command_r2": 0.9975676011805218,
+      "angle_thd": 0.13153073356443337,
+      "imu_thd": 0.4516540345854835,
+      "velocity_amp": 0.01341727193788354,
+      "command_amp": 628.6667752752293,
+      "inverse_real": 37833.10707480652,
+      "inverse_imag": -27641.46372046304,
+      "apparent_ka": -2199.6377927034923,
+      "kinematic_gain": 0.9443623896960286,
+      "kinematic_phase_deg": -2.0573070201308457,
+      "mean_angle_deg": 8.843115541395752,
+      "mean_error_deg": 1.1595827256176852,
+      "error_rms_deg": 1.2015483399189393,
+      "error_peak_deg": 1.6339179999999995,
+      "mean_command": 4123.187039445167,
+      "peak_command": 4786.0,
+      "reconstructed_i_p01": 2499.9987290000013,
+      "reconstructed_i_p99": 2500.001231000001,
+      "i_at_limit_fraction": 1.0,
+      "controller_phasor_relative_error": 0.22736431029016071,
+      "cycle_gain_cv": 0.1103021821423924,
+      "cycle_phase_std_deg": 5.855654826482257
+    }
+  ],
+  "local_model_diagnostics": [
+    {
+      "pose": 0,
+      "velocity_source": "imu",
+      "J": -2248.8759648054947,
+      "B": 30380.276525144378,
+      "K": 56984.294616177445,
+      "relative_rmse": 0.19117765363680425,
+      "condition": 1.7490361223801185,
+      "leave_one_frequency_out": [
+        [
+          -2423.7014837457205,
+          28561.11010486304,
+          48763.54220192517
+        ],
+        [
+          -2261.081994072532,
+          37920.01000191449,
+          67609.11323043644
+        ],
+        [
+          -1757.507975357903,
+          30936.250198657162,
+          57268.37255821644
+        ],
+        [
+          -3214.1833574000284,
+          27234.198617288774,
+          49437.67502496693
+        ]
+      ]
+    },
+    {
+      "pose": 0,
+      "velocity_source": "angle_derivative",
+      "J": -2294.4753607399853,
+      "B": 30312.380065983776,
+      "K": 56898.28587991416,
+      "relative_rmse": 0.1864132567779481,
+      "condition": 1.7389629098443644,
+      "leave_one_frequency_out": [
+        [
+          -2474.91816730868,
+          28456.588093967406,
+          48276.613142182374
+        ],
+        [
+          -2304.801046065953,
+          37620.32789550274,
+          67555.52274150365
+        ],
+        [
+          -1835.6171400389576,
+          30913.584874095737,
+          57119.80078849557
+        ],
+        [
+          -3176.632864912325,
+          27262.46491093334,
+          50043.89764123961
+        ]
+      ]
+    },
+    {
+      "pose": 1,
+      "velocity_source": "imu",
+      "J": -1897.5088370789,
+      "B": 29097.918760512937,
+      "K": 56204.072112324684,
+      "relative_rmse": 0.1819196928342496,
+      "condition": 1.6608256921917126,
+      "leave_one_frequency_out": [
+        [
+          -1998.2720659124163,
+          27175.109710385706,
+          50357.107970648394
+        ],
+        [
+          -1889.5878623783483,
+          34900.69580976451,
+          67626.64407560028
+        ],
+        [
+          -1470.8862867671319,
+          29585.37361772831,
+          55130.88528997172
+        ],
+        [
+          -3423.7022459353548,
+          26850.638059204866,
+          44308.51264415314
+        ]
+      ]
+    },
+    {
+      "pose": 1,
+      "velocity_source": "angle_derivative",
+      "J": -2043.0243115933838,
+      "B": 29143.967995233103,
+      "K": 55138.926024590946,
+      "relative_rmse": 0.17934477903223042,
+      "condition": 1.6784200028994563,
+      "leave_one_frequency_out": [
+        [
+          -2166.555631612292,
+          27196.892430264914,
+          48252.92501031759
+        ],
+        [
+          -2035.130679840304,
+          35024.35396664005,
+          66778.7246120201
+        ],
+        [
+          -1610.8347650051235,
+          29692.884768727086,
+          54376.743793948655
+        ],
+        [
+          -3424.1332424839675,
+          26864.928314888602,
+          44437.071602464195
+        ]
+      ]
+    },
+    {
+      "pose": 2,
+      "velocity_source": "imu",
+      "J": -1542.8745277995652,
+      "B": 23196.70027098332,
+      "K": 35473.10497250032,
+      "relative_rmse": 0.18302064368004634,
+      "condition": 1.674486801727202,
+      "leave_one_frequency_out": [
+        [
+          -1643.1610349394452,
+          21599.561891172652,
+          29953.96061937022
+        ],
+        [
+          -1543.797927682147,
+          27937.259879945803,
+          44037.51894778533
+        ],
+        [
+          -1204.4702690378813,
+          23444.901588332887,
+          35091.5226244293
+        ],
+        [
+          -2606.7049618239053,
+          21637.385415601602,
+          27454.332806768456
+        ]
+      ]
+    },
+    {
+      "pose": 2,
+      "velocity_source": "angle_derivative",
+      "J": -1466.3300666811072,
+      "B": 23496.54656172057,
+      "K": 36250.7871872408,
+      "relative_rmse": 0.18331616318525376,
+      "condition": 1.6668941341485957,
+      "leave_one_frequency_out": [
+        [
+          -1553.225436431627,
+          21920.026998619534,
+          31406.921655098835
+        ],
+        [
+          -1468.4971287488788,
+          28378.583129466126,
+          44497.30649394462
+        ],
+        [
+          -1132.649931180307,
+          23622.29533360314,
+          35737.39287566322
+        ],
+        [
+          -2605.6383076339794,
+          21917.23262697377,
+          27692.202555808235
+        ]
+      ]
+    },
+    {
+      "pose": 3,
+      "velocity_source": "imu",
+      "J": -1644.5529311701807,
+      "B": 25031.42741508557,
+      "K": 47728.804872072666,
+      "relative_rmse": 0.18924383428701305,
+      "condition": 1.6552528833877804,
+      "leave_one_frequency_out": [
+        [
+          -1745.1774324337123,
+          23413.453716874857,
+          41907.6237301449
+        ],
+        [
+          -1642.716390707256,
+          30500.257718258483,
+          58602.071096014806
+        ],
+        [
+          -1257.1557471436945,
+          25139.047152561205,
+          46804.813926365845
+        ],
+        [
+          -3146.794316945642,
+          23121.591912113858,
+          36310.24526526772
+        ]
+      ]
+    },
+    {
+      "pose": 3,
+      "velocity_source": "angle_derivative",
+      "J": -1732.996354930386,
+      "B": 24961.189538483508,
+      "K": 46587.187279500205,
+      "relative_rmse": 0.1820373203551313,
+      "condition": 1.6615138814870452,
+      "leave_one_frequency_out": [
+        [
+          -1846.350259874651,
+          23350.494605803222,
+          40111.7138878004
+        ],
+        [
+          -1730.236209162115,
+          30266.908776895918,
+          57369.22612964262
+        ],
+        [
+          -1359.7550509867388,
+          25048.686003923893,
+          45836.10675714671
+        ],
+        [
+          -3082.664664527606,
+          23176.793828574642,
+          36367.96673324423
+        ]
+      ]
+    },
+    {
+      "pose": 4,
+      "velocity_source": "imu",
+      "J": -1906.0954067903606,
+      "B": 28141.680851932124,
+      "K": 59588.18989922467,
+      "relative_rmse": 0.1558635838191295,
+      "condition": 1.6631776726085843,
+      "leave_one_frequency_out": [
+        [
+          -1998.983976376573,
+          26293.875942542672,
+          53897.483044697976
+        ],
+        [
+          -1880.1932793837786,
+          32569.648017583728,
+          70032.35816232265
+        ],
+        [
+          -1583.3829075503093,
+          28565.461069435256,
+          58263.297938193056
+        ],
+        [
+          -3144.3113211697323,
+          26578.816118072187,
+          49803.33797585302
+        ]
+      ]
+    },
+    {
+      "pose": 4,
+      "velocity_source": "angle_derivative",
+      "J": -1774.677259062217,
+      "B": 28071.067743349402,
+      "K": 60771.98922696759,
+      "relative_rmse": 0.15801814007721032,
+      "condition": 1.6443739227920702,
+      "leave_one_frequency_out": [
+        [
+          -1846.2757249585886,
+          26233.343611399574,
+          56197.95580948996
+        ],
+        [
+          -1750.0738273120007,
+          32219.887133953696,
+          70762.32388402
+        ],
+        [
+          -1454.0081174523334,
+          28564.783759978858,
+          59213.548355413215
+        ],
+        [
+          -3118.8566491194297,
+          26559.598997962923,
+          50102.46239479847
+        ]
+      ]
+    },
+    {
+      "pose": 5,
+      "velocity_source": "imu",
+      "J": -2189.2221805970557,
+      "B": 28119.772146958723,
+      "K": 65615.24093921944,
+      "relative_rmse": 0.1491916107324531,
+      "condition": 1.6491595554030012,
+      "leave_one_frequency_out": [
+        [
+          -2319.768821362691,
+          26072.54934738186,
+          57031.649611348366
+        ],
+        [
+          -2138.111120068432,
+          31175.57921759834,
+          79767.69963458995
+        ],
+        [
+          -1901.7514187025868,
+          28534.22535141676,
+          63918.55261366005
+        ],
+        [
+          -3335.415896194554,
+          27767.315888764108,
+          56250.72734308687
+        ]
+      ]
+    },
+    {
+      "pose": 5,
+      "velocity_source": "angle_derivative",
+      "J": -2096.752481188903,
+      "B": 28244.780478217937,
+      "K": 66685.78446553348,
+      "relative_rmse": 0.15099748934878043,
+      "condition": 1.6437542326888481,
+      "leave_one_frequency_out": [
+        [
+          -2217.6973821288384,
+          26229.813901045716,
+          58600.64614723677
+        ],
+        [
+          -2049.496696379735,
+          31563.573466643622,
+          80618.91777656689
+        ],
+        [
+          -1815.8783371902466,
+          28450.393538980134,
+          64837.838639678084
+        ],
+        [
+          -3297.282716990912,
+          27855.15668871984,
+          56851.01099203576
+        ]
+      ]
+    },
+    {
+      "pose": 6,
+      "velocity_source": "imu",
+      "J": -2004.4749492217109,
+      "B": 28683.249030095554,
+      "K": 54813.85848096161,
+      "relative_rmse": 0.1521740336893191,
+      "condition": 1.7183447119050603,
+      "leave_one_frequency_out": [
+        [
+          -2153.5315545567673,
+          26899.628941482246,
+          46832.08406897679
+        ],
+        [
+          -1987.739917047335,
+          34015.14497584687,
+          64534.683702004906
+        ],
+        [
+          -1740.3791386915796,
+          28995.72374096148,
+          54440.53138171908
+        ],
+        [
+          -2580.204430854388,
+          26713.638333511637,
+          50107.62105562515
+        ]
+      ]
+    },
+    {
+      "pose": 6,
+      "velocity_source": "angle_derivative",
+      "J": -1981.0459143597266,
+      "B": 28448.50748663934,
+      "K": 55077.09217818835,
+      "relative_rmse": 0.14600993192566694,
+      "condition": 1.6844804826137931,
+      "leave_one_frequency_out": [
+        [
+          -2120.0325008320433,
+          26629.91090456954,
+          47128.45051757185
+        ],
+        [
+          -1961.6421787778502,
+          33324.613046115315,
+          64911.94093579168
+        ],
+        [
+          -1748.403820834438,
+          28625.225903006103,
+          54484.146250632504
+        ],
+        [
+          -2546.2055714668795,
+          26874.8425167755,
+          50525.35043002883
+        ]
+      ]
+    }
+  ],
+  "moving_friction_models": [
+    {
+      "pose": 0,
+      "threshold": 0.01,
+      "angle_origin_rad": -0.36203001472595386,
+      "J": 610.1580626754373,
+      "B": 10166.858840622206,
+      "K": 66119.82425205447,
+      "Fs": 539.6359666589688,
+      "bias": 3485.2511065532244,
+      "rmse": 473.58466132899383,
+      "condition": 3.312359132886659,
+      "n": 47965,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            549.9972779180813,
+            10351.572641907484,
+            69517.92095809667,
+            377.5899663999294,
+            3449.815218174413
+          ],
+          "test_rmse": 548.8331498251044
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -286.0537515781115,
+            18296.266053389816,
+            61734.99303697049,
+            351.8964971799574,
+            3514.4689132459644
+          ],
+          "test_rmse": 618.6417268855132
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            1104.6799137770097,
+            9537.238262051913,
+            68356.86100061543,
+            597.8703959477779,
+            3488.259447888849
+          ],
+          "test_rmse": 641.990591353296
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            723.8329459038176,
+            9532.487860841751,
+            66888.18705455263,
+            580.8669046386692,
+            3482.4013010706917
+          ],
+          "test_rmse": 606.3897812889195
+        }
+      ]
+    },
+    {
+      "pose": 0,
+      "threshold": 0.02,
+      "angle_origin_rad": -0.36203001472595386,
+      "J": 711.7545894707077,
+      "B": 6139.802695114397,
+      "K": 60947.25206099015,
+      "Fs": 773.486764647745,
+      "bias": 3453.918987642697,
+      "rmse": 360.51749475721385,
+      "condition": 4.129931067613835,
+      "n": 31453,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            765.466563547859,
+            7399.367885140273,
+            65530.12704406751,
+            583.8683485386363,
+            3436.842779926013
+          ],
+          "test_rmse": 430.6880129811147
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -315.59437926471,
+            12662.344317676427,
+            54090.491733338,
+            576.1240010703119,
+            3477.6427086235494
+          ],
+          "test_rmse": 489.97031028949283
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            1114.7550258669362,
+            5589.573538619267,
+            63647.65596225269,
+            834.283947580976,
+            3455.453431238459
+          ],
+          "test_rmse": 586.295204147513
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            772.7042643569591,
+            5743.11711139276,
+            61421.814541352695,
+            801.8144073363375,
+            3448.338406341064
+          ],
+          "test_rmse": 622.3629912656262
+        }
+      ]
+    },
+    {
+      "pose": 0,
+      "threshold": 0.04,
+      "angle_origin_rad": -0.36203001472595386,
+      "J": 904.6490229085356,
+      "B": 3508.777674913463,
+      "K": 56904.084541396005,
+      "Fs": 954.5064228792836,
+      "bias": 3393.1492713168586,
+      "rmse": 212.97895661686994,
+      "condition": 5.939135784566199,
+      "n": 12420,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            1208.7835234163474,
+            5966.354176859873,
+            65902.5876512646,
+            702.2602957221878,
+            3404.2442916829673
+          ],
+          "test_rmse": 302.5411723910313
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -702.7958909470517,
+            7944.9120496587475,
+            34402.499298214025,
+            794.6043145349305,
+            3396.870687648997
+          ],
+          "test_rmse": 415.1478678792429
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            1004.2217099362374,
+            2762.5559716024686,
+            57934.27174043948,
+            1029.3915922427834,
+            3390.6066528514693
+          ],
+          "test_rmse": 542.7225952364851
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            910.3650631029421,
+            3472.123466726169,
+            56962.990427763245,
+            957.8161594170309,
+            3392.123018052767
+          ],
+          "test_rmse": 721.1381829139017
+        }
+      ]
+    },
+    {
+      "pose": 1,
+      "threshold": 0.01,
+      "angle_origin_rad": -0.27815805523818404,
+      "J": 336.7563351053884,
+      "B": 11235.05109182414,
+      "K": 62856.64730229332,
+      "Fs": 469.05434526660014,
+      "bias": 3846.5361269565533,
+      "rmse": 446.3078457549583,
+      "condition": 3.5310692223615483,
+      "n": 47627,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            194.93208862744143,
+            12250.451482017734,
+            62284.637281159594,
+            300.88478565822476,
+            3834.644633999514
+          ],
+          "test_rmse": 522.9856939067969
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -509.5523102277366,
+            16191.382944398014,
+            59691.66256734825,
+            367.9254986898711,
+            3884.5310606521566
+          ],
+          "test_rmse": 479.162064198646
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            893.3187497722838,
+            10525.362369907389,
+            65790.39383653263,
+            527.4422462831002,
+            3839.307738983645
+          ],
+          "test_rmse": 606.7243223973984
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            516.8641676191176,
+            10588.877038228235,
+            64249.374618671376,
+            508.0286487021817,
+            3840.4900368868616
+          ],
+          "test_rmse": 512.7769620590996
+        }
+      ]
+    },
+    {
+      "pose": 1,
+      "threshold": 0.02,
+      "angle_origin_rad": -0.27815805523818404,
+      "J": 455.6385843292736,
+      "B": 7208.681315018601,
+      "K": 57201.430994453396,
+      "Fs": 681.2834029467722,
+      "bias": 3812.3625437309547,
+      "rmse": 343.90759441261434,
+      "condition": 4.521481141275679,
+      "n": 30531,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            451.976964639635,
+            8855.59875942823,
+            59284.609306276856,
+            506.7489391762593,
+            3816.624155246763
+          ],
+          "test_rmse": 409.2180119251693
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -553.1216023083851,
+            10960.889722081769,
+            50694.23777606559,
+            574.2382355913998,
+            3850.263096495388
+          ],
+          "test_rmse": 373.44491987441756
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            927.6301964679587,
+            6367.884044044092,
+            61042.7920036902,
+            752.2986531050573,
+            3803.7277651727936
+          ],
+          "test_rmse": 550.5013830818345
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            548.2161715897181,
+            6648.985777127377,
+            58188.83630466921,
+            717.0041152886404,
+            3804.108973262301
+          ],
+          "test_rmse": 572.3178380941966
+        }
+      ]
+    },
+    {
+      "pose": 1,
+      "threshold": 0.04,
+      "angle_origin_rad": -0.27815805523818404,
+      "J": 623.4482840797011,
+      "B": 4140.867865173584,
+      "K": 49484.717047711885,
+      "Fs": 881.7509078609531,
+      "bias": 3770.586642882932,
+      "rmse": 199.1432869782721,
+      "condition": 7.078002535897504,
+      "n": 11253,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            997.1993324721275,
+            6211.197521468104,
+            60543.016103786256,
+            697.7280182054409,
+            3794.845613687546
+          ],
+          "test_rmse": 244.3629976144225
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -812.5474272494508,
+            6459.814523033971,
+            31322.046953432076,
+            791.0954457709789,
+            3771.855321787577
+          ],
+          "test_rmse": 271.9880859449258
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            660.706795348094,
+            2993.65017588177,
+            49048.22209584539,
+            977.1983127552237,
+            3756.210875883293
+          ],
+          "test_rmse": 577.5233319578978
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            634.7869255273163,
+            4074.8419661387798,
+            49644.22469371151,
+            886.8159331639071,
+            3769.9439940649163
+          ],
+          "test_rmse": 571.9699678767456
+        }
+      ]
+    },
+    {
+      "pose": 2,
+      "threshold": 0.01,
+      "angle_origin_rad": -0.18929291228478917,
+      "J": 423.332057922121,
+      "B": 8207.762731864867,
+      "K": 40635.257775081605,
+      "Fs": 472.156571172999,
+      "bias": 3737.439370170377,
+      "rmse": 434.73787778984257,
+      "condition": 3.116973215868906,
+      "n": 47764,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            349.99586748947877,
+            8065.545358846145,
+            42953.63465206634,
+            376.9705365141711,
+            3719.345667308484
+          ],
+          "test_rmse": 489.224829008092
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -240.52781618850275,
+            12795.395027375173,
+            37067.26468635106,
+            348.64363644744833,
+            3766.045112138984
+          ],
+          "test_rmse": 501.1969530674235
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            725.5873365337955,
+            7741.741504939216,
+            41778.68112581024,
+            518.1621240936087,
+            3734.9547329943916
+          ],
+          "test_rmse": 571.2018014463562
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            577.4180340158827,
+            7745.154060545538,
+            41837.266767850226,
+            506.9688440648563,
+            3731.964478537232
+          ],
+          "test_rmse": 534.6222507669768
+        }
+      ]
+    },
+    {
+      "pose": 2,
+      "threshold": 0.02,
+      "angle_origin_rad": -0.18929291228478917,
+      "J": 479.38147347751175,
+      "B": 5126.257823896848,
+      "K": 34834.92198352617,
+      "Fs": 675.3986216056949,
+      "bias": 3702.580104353386,
+      "rmse": 336.4981545132963,
+      "condition": 3.84941085852694,
+      "n": 31991,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            526.6239316887192,
+            5773.50939230316,
+            39965.629340239786,
+            551.2953552648283,
+            3692.476604881125
+          ],
+          "test_rmse": 390.0029661313123
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -353.23292914004656,
+            8075.72207068579,
+            26439.59982944652,
+            571.6370753173485,
+            3724.9353148572477
+          ],
+          "test_rmse": 407.30500901727254
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            729.847738066759,
+            4689.842382827735,
+            36499.625679719364,
+            727.9636014509414,
+            3701.1077477955096
+          ],
+          "test_rmse": 510.73209453578784
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            557.8343368911816,
+            4791.948860124317,
+            35725.2027739896,
+            703.3151118058523,
+            3696.1088160973272
+          ],
+          "test_rmse": 531.5832485584353
+        }
+      ]
+    },
+    {
+      "pose": 2,
+      "threshold": 0.04,
+      "angle_origin_rad": -0.18929291228478917,
+      "J": 501.28174284346045,
+      "B": 3133.7147897395166,
+      "K": 26015.079678101676,
+      "Fs": 838.3814030690666,
+      "bias": 3674.606369867642,
+      "rmse": 206.44847905269057,
+      "condition": 5.5280604695755535,
+      "n": 14561,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            786.4797486405447,
+            4908.492880221537,
+            37249.125865584334,
+            629.9000170049727,
+            3669.245045401861
+          ],
+          "test_rmse": 278.13507593434247
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -1079.6952251361583,
+            5611.187121944878,
+            71.60978368135018,
+            720.0049899687318,
+            3681.3428605105373
+          ],
+          "test_rmse": 472.57590197633374
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            576.0625414001103,
+            2285.0711312719372,
+            26401.66645041344,
+            929.04978194395,
+            3666.8425963159607
+          ],
+          "test_rmse": 459.9726069972906
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            503.52053979067995,
+            3063.6838831613186,
+            26050.083140245984,
+            845.0201417172681,
+            3672.703276383617
+          ],
+          "test_rmse": 452.35020648392606
+        }
+      ]
+    },
+    {
+      "pose": 3,
+      "threshold": 0.01,
+      "angle_origin_rad": -0.09938701870752055,
+      "J": 308.67533791575363,
+      "B": 10344.63461642062,
+      "K": 52556.041986618984,
+      "Fs": 444.6034023730004,
+      "bias": 3410.129742968309,
+      "rmse": 442.7038682057194,
+      "condition": 3.382396087122986,
+      "n": 49299,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            145.62075807718742,
+            11196.942192021948,
+            51968.403683701996,
+            267.11837318827287,
+            3388.245284213328
+          ],
+          "test_rmse": 523.9646173409417
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -417.85738666256407,
+            15031.766994298165,
+            50075.77028714954,
+            350.2169622560924,
+            3436.740950477419
+          ],
+          "test_rmse": 498.9452298035348
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            855.948151755175,
+            9749.093536953013,
+            55313.62434387499,
+            497.31697519161366,
+            3416.0212192035306
+          ],
+          "test_rmse": 588.2921461048547
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            485.49297639043266,
+            9790.246030754925,
+            53755.909160439835,
+            482.3631251745669,
+            3406.760902936468
+          ],
+          "test_rmse": 502.00412454611745
+        }
+      ]
+    },
+    {
+      "pose": 3,
+      "threshold": 0.02,
+      "angle_origin_rad": -0.09938701870752055,
+      "J": 333.8563926271792,
+      "B": 6619.227282181901,
+      "K": 46165.171202820726,
+      "Fs": 664.2265586458352,
+      "bias": 3375.785760686889,
+      "rmse": 340.4989893190042,
+      "condition": 4.281357971399617,
+      "n": 33205,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            311.8476708144707,
+            8113.19746134893,
+            47647.04457758472,
+            476.4492079017134,
+            3372.6399555433995
+          ],
+          "test_rmse": 407.92601073652935
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -457.99334045967413,
+            10505.836223068267,
+            42074.19168810756,
+            544.7832036981882,
+            3399.4509421587945
+          ],
+          "test_rmse": 378.80962351596474
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            770.471555057659,
+            5882.936900225569,
+            49354.159335993536,
+            732.6861001438937,
+            3379.518403472065
+          ],
+          "test_rmse": 522.3982768608146
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            423.1417623432224,
+            6036.71497202685,
+            46925.89240714988,
+            705.6728534302755,
+            3369.582996077557
+          ],
+          "test_rmse": 551.9823910538901
+        }
+      ]
+    },
+    {
+      "pose": 3,
+      "threshold": 0.04,
+      "angle_origin_rad": -0.09938701870752055,
+      "J": 290.23977114987616,
+      "B": 3276.833194448504,
+      "K": 36325.02371616287,
+      "Fs": 900.1289532585429,
+      "bias": 3323.645215045056,
+      "rmse": 203.7823703024217,
+      "condition": 6.561322560940955,
+      "n": 15052,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            830.612368048296,
+            5356.340888947236,
+            48911.45157936053,
+            694.615733635023,
+            3363.2587867460834
+          ],
+          "test_rmse": 278.0811847730716
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -734.2802428476991,
+            7133.902009314985,
+            23432.069458306516,
+            715.934201601977,
+            3334.991762434219
+          ],
+          "test_rmse": 267.11723472367805
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            278.219309737558,
+            2097.8551631532773,
+            35285.4978425372,
+            1001.3440986722703,
+            3302.802360391243
+          ],
+          "test_rmse": 529.1222989425655
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            286.50611194857885,
+            3174.0538572796236,
+            36229.29171775335,
+            908.4264272844117,
+            3321.585520700219
+          ],
+          "test_rmse": 522.0814651171378
+        }
+      ]
+    },
+    {
+      "pose": 4,
+      "threshold": 0.01,
+      "angle_origin_rad": -0.017063914639176947,
+      "J": 594.2475859217138,
+      "B": 10799.417677538695,
+      "K": 67445.04034957202,
+      "Fs": 452.6194869089137,
+      "bias": 3918.4384358055436,
+      "rmse": 439.04419186495915,
+      "condition": 3.398716182971802,
+      "n": 46731,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            518.8019255092496,
+            10439.469952588272,
+            70124.59452957484,
+            347.1465601271208,
+            3892.2524444768273
+          ],
+          "test_rmse": 506.1639404762779
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -368.04866466728754,
+            17977.618086635575,
+            62859.17233103205,
+            290.786921346698,
+            3943.545782605393
+          ],
+          "test_rmse": 549.4820204207215
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            995.3195593294789,
+            10397.952240139133,
+            69188.83901603351,
+            492.9832678920818,
+            3920.137678495956
+          ],
+          "test_rmse": 548.5076714728984
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            744.7274059631341,
+            10161.840455398022,
+            68568.53565400699,
+            493.5400028925345,
+            3917.088302247282
+          ],
+          "test_rmse": 562.2508442908273
+        }
+      ]
+    },
+    {
+      "pose": 4,
+      "threshold": 0.02,
+      "angle_origin_rad": -0.017063914639176947,
+      "J": 724.9641815517244,
+      "B": 6908.754209502785,
+      "K": 61957.51461160306,
+      "Fs": 662.0114066331716,
+      "bias": 3885.355819910235,
+      "rmse": 340.63786626615087,
+      "condition": 4.270684829726043,
+      "n": 29687,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            776.52285079597,
+            7931.143474619776,
+            67022.78184295286,
+            504.88175846107777,
+            3874.309884308392
+          ],
+          "test_rmse": 407.58640588671733
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -419.0144708478513,
+            12197.587048728386,
+            52920.31328312158,
+            508.72054347745467,
+            3906.798792574484
+          ],
+          "test_rmse": 451.13566900271485
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            1036.3946380970003,
+            6368.600645749819,
+            64102.68174602417,
+            717.9117357671954,
+            3884.753341201827
+          ],
+          "test_rmse": 514.4873903691408
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            786.5605389704804,
+            6436.215725646762,
+            62591.452257865654,
+            695.2016577014572,
+            3881.7592653854085
+          ],
+          "test_rmse": 580.8998391735541
+        }
+      ]
+    },
+    {
+      "pose": 4,
+      "threshold": 0.04,
+      "angle_origin_rad": -0.017063914639176947,
+      "J": 766.2222774767174,
+      "B": 3766.8099806282394,
+      "K": 52404.2533031954,
+      "Fs": 873.0778507534433,
+      "bias": 3833.256870840774,
+      "rmse": 196.5934050298553,
+      "condition": 6.290202190650243,
+      "n": 10351,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            1079.86672893366,
+            6230.361961225509,
+            64279.72846765861,
+            636.5916004465289,
+            3851.9580386205325
+          ],
+          "test_rmse": 282.5029793275099
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -1041.5980228775559,
+            8024.429375426326,
+            25253.848649559437,
+            690.0044723621041,
+            3851.7900890970345
+          ],
+          "test_rmse": 433.7002706313673
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            793.180433692685,
+            2684.5494867861275,
+            52199.29539579503,
+            969.061125748607,
+            3819.6021633040486
+          ],
+          "test_rmse": 545.7712243072448
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            760.5249685489957,
+            3663.542220956182,
+            52288.584422281034,
+            881.742260466762,
+            3832.250245712897
+          ],
+          "test_rmse": 559.6860209655782
+        }
+      ]
+    },
+    {
+      "pose": 5,
+      "threshold": 0.01,
+      "angle_origin_rad": 0.0670416910037411,
+      "J": 381.23658633904256,
+      "B": 11421.329083758272,
+      "K": 75684.97740502139,
+      "Fs": 441.58021847927137,
+      "bias": 4188.458958780781,
+      "rmse": 450.3483093470668,
+      "condition": 3.583741493065227,
+      "n": 46177,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            217.76564573644933,
+            11548.797320644608,
+            72715.61807282144,
+            307.14505083168916,
+            4147.243968988751
+          ],
+          "test_rmse": 515.7036531243797
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -506.7854110810482,
+            15925.654473946886,
+            74721.47879399003,
+            348.50887963837147,
+            4231.546420269579
+          ],
+          "test_rmse": 481.70271519729164
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            835.9826135311303,
+            10853.337683427546,
+            77674.34292888347,
+            491.5450669973334,
+            4183.2246837575285
+          ],
+          "test_rmse": 564.2004818507501
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            634.2426071551972,
+            11665.20847635319,
+            77575.12071268295,
+            461.1049617961668,
+            4191.018039682258
+          ],
+          "test_rmse": 668.9039042676482
+        }
+      ]
+    },
+    {
+      "pose": 5,
+      "threshold": 0.02,
+      "angle_origin_rad": 0.0670416910037411,
+      "J": 395.83522772640015,
+      "B": 6375.503102480444,
+      "K": 66919.4586269757,
+      "Fs": 690.7441922830257,
+      "bias": 4148.9020706568,
+      "rmse": 359.69224042495904,
+      "condition": 4.625615524682977,
+      "n": 28692,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            378.68722696030613,
+            7942.253118833268,
+            67583.89437579148,
+            516.6826933540841,
+            4127.560122620031
+          ],
+          "test_rmse": 408.17316410630053
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -647.1131423867758,
+            5967.591631293941,
+            63260.460085471525,
+            705.644562638409,
+            4183.0954150140815
+          ],
+          "test_rmse": 365.87092482990204
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            738.2994704155725,
+            5719.803751915209,
+            69402.03283667826,
+            753.0155551818464,
+            4142.777239864196
+          ],
+          "test_rmse": 510.0423806283091
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            604.4091979893257,
+            6747.888965963434,
+            69114.95034483689,
+            703.4448381460004,
+            4149.6185937084165
+          ],
+          "test_rmse": 813.2772960270208
+        }
+      ]
+    },
+    {
+      "pose": 5,
+      "threshold": 0.04,
+      "angle_origin_rad": 0.0670416910037411,
+      "J": 426.6954409951126,
+      "B": 2630.022092553163,
+      "K": 54237.236002847465,
+      "Fs": 917.9486728265832,
+      "bias": 4094.5045454396513,
+      "rmse": 270.0466359160706,
+      "condition": 6.924367418358145,
+      "n": 8879,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            688.0025443977872,
+            4864.773769181529,
+            62805.1671429564,
+            729.6039682603003,
+            4099.440641380199
+          ],
+          "test_rmse": 248.55139307562465
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -619.2844786139884,
+            -16637.648794765508,
+            38655.54323174037,
+            1760.2812618829614,
+            4064.759071358272
+          ],
+          "test_rmse": 625.1162618723879
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            523.0199695397474,
+            1433.4780526491422,
+            55359.66792283478,
+            1020.249744492523,
+            4079.7134764304897
+          ],
+          "test_rmse": 559.1319186544691
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            679.4430442723202,
+            3932.341841285113,
+            59313.686217527866,
+            870.5209332240817,
+            4108.1705241572145
+          ],
+          "test_rmse": 1161.5186725779542
+        }
+      ]
+    },
+    {
+      "pose": 6,
+      "threshold": 0.01,
+      "angle_origin_rad": 0.15423193870718058,
+      "J": 479.8257977730651,
+      "B": 11899.882417621633,
+      "K": 63460.47722872246,
+      "Fs": 418.9360582544435,
+      "bias": 4195.828598751613,
+      "rmse": 443.53731251977086,
+      "condition": 3.475451146604043,
+      "n": 46333,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            429.9791673515001,
+            11657.11403223656,
+            66819.99073885934,
+            311.66189475966627,
+            4132.446804472217
+          ],
+          "test_rmse": 523.7223731771655
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -409.7516528804162,
+            19706.519721589775,
+            59215.769014857964,
+            247.62268102979664,
+            4244.090861623863
+          ],
+          "test_rmse": 561.6109915773452
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            1018.8385999378808,
+            11335.67564907771,
+            66360.73401112227,
+            464.2961988839101,
+            4204.472291312152
+          ],
+          "test_rmse": 558.2000892878452
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            587.152652817149,
+            11302.329799434367,
+            64332.90030743417,
+            455.82342513716674,
+            4193.619398761852
+          ],
+          "test_rmse": 501.3117840812967
+        }
+      ]
+    },
+    {
+      "pose": 6,
+      "threshold": 0.02,
+      "angle_origin_rad": 0.15423193870718058,
+      "J": 564.3915118166643,
+      "B": 7410.875663221891,
+      "K": 57258.660177439524,
+      "Fs": 654.235725639335,
+      "bias": 4155.841485325161,
+      "rmse": 338.0443621389341,
+      "condition": 4.404582194944615,
+      "n": 29837,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            688.949988259459,
+            8244.550512675658,
+            65263.138718574955,
+            521.8847696487874,
+            4110.770229626506
+          ],
+          "test_rmse": 417.94791395266986
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -334.8616575571472,
+            13555.269886396418,
+            49353.236743142195,
+            471.72134623586123,
+            4196.966162872821
+          ],
+          "test_rmse": 416.2456729826012
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            919.5001175031159,
+            6873.710720222269,
+            60332.14523701805,
+            707.0279219243413,
+            4164.283841501289
+          ],
+          "test_rmse": 444.72538047003275
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            617.0413593331139,
+            6855.535909935398,
+            57866.86644388586,
+            690.2174366835998,
+            4150.438580095438
+          ],
+          "test_rmse": 565.2082414717163
+        }
+      ]
+    },
+    {
+      "pose": 6,
+      "threshold": 0.04,
+      "angle_origin_rad": 0.15423193870718058,
+      "J": 523.9008724116203,
+      "B": 3428.9394833885835,
+      "K": 43861.878776476486,
+      "Fs": 904.9508787050518,
+      "bias": 4089.502012841897,
+      "rmse": 185.7020595224294,
+      "condition": 6.519207784143408,
+      "n": 10304,
+      "folds": [
+        {
+          "held_f": 0.25,
+          "coef": [
+            1033.5673660219534,
+            5300.06446202696,
+            63894.1263624327,
+            738.6226120702069,
+            4079.082135161112
+          ],
+          "test_rmse": 260.56115179885524
+        },
+        {
+          "held_f": 0.5,
+          "coef": [
+            -555.4227292637481,
+            5843.439686059137,
+            26563.021401920523,
+            790.6811548652659,
+            4110.212188525743
+          ],
+          "test_rmse": 233.46750176158218
+        },
+        {
+          "held_f": 1,
+          "coef": [
+            561.6467272152021,
+            2405.7786981582885,
+            43609.643439703796,
+            993.3608496337663,
+            4082.881780689841
+          ],
+          "test_rmse": 474.3368425418248
+        },
+        {
+          "held_f": 2,
+          "coef": [
+            523.5900382693198,
+            3384.1145645302645,
+            43835.615872960705,
+            908.6519153078909,
+            4088.4758996681253
+          ],
+          "test_rmse": 896.556218442455
+        }
+      ]
+    }
+  ]
+}

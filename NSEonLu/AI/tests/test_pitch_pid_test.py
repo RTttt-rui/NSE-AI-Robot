@@ -40,6 +40,7 @@ static NSEHealthSnapshot nse_health;
 static float pitch_angle_feed, pitch_speed_feed, pitch_gravity_comp=123;
 volatile float gimbal_pitch_kv_code_per_rad_s=100, gimbal_pitch_ka_code_per_rad_s2=10;
 volatile uint8_t gimbal_pitch_test_aborted;
+volatile GimbalPitchTestDebug gimbal_pitch_test_debug;
 static struct {
     int gimbal_mode, vision_control_valid;
     float pitch_target_acceleration;
@@ -62,6 +63,18 @@ static void DJIMotorSetRef(void *m,float ref) { assert(m==pitch_motor && depth==
 static float pitch_speed_feedforward, pitch_model_feedforward;
 #endif
 #if GIMBAL_PITCH_PID_TEST_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+static const float pitch_identify_position_center_deg[] = {-20,-15,-10,-5,0,5,10};
+static const uint16_t pitch_identify_period_ms[] = {4000u,2000u,1000u,500u};
+static const float pitch_identify_amplitude_deg[] = {2,2,1,.5f};
+#define PITCH_IDENTIFY_POSITION_COUNT 7u
+#else
+static const uint16_t pitch_identify_period_ms[] = {4000u,2000u,1000u,500u,250u,167u,125u};
+static const float pitch_identify_amplitude_deg[] = {15.0f,15.0f,4.0f,1.0f,.25f,.10f,.05f};
+#endif
+#define PITCH_IDENTIFY_FREQUENCY_COUNT (sizeof(pitch_identify_period_ms)/sizeof(pitch_identify_period_ms[0]))
+#endif
 static uint8_t pitch_test_active;
 static uint32_t pitch_test_start_ms,pitch_test_last_ms;
 static float pitch_test_target_deg;
@@ -124,24 +137,85 @@ int main(void) {
     }
 #endif
 #if GIMBAL_PITCH_PID_TEST_ENABLE
-    now=0;GimbalUpdatePitchTest(1);near(pitch_test_target_deg,0);
+    now=0;GimbalUpdatePitchTest(1);
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    near(pitch_test_target_deg,-20);
+#else
+    near(pitch_test_target_deg,-5);
+#endif
+#else
+    near(pitch_test_target_deg,0);
+#endif
     for(now=5;now<=2500;now+=5) GimbalUpdatePitchTest(1);
 #if GIMBAL_PITCH_PID_TEST_WAVE == 1
     near(pitch_test_target_deg,2);
 #else
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    near(pitch_test_target_deg,-20+2*sinf(6.28318530718f*500/4000));
+#else
+    near(pitch_test_target_deg,-5+15*sinf(6.28318530718f*500/4000));
+#endif
+    near(gimbal_pitch_test_debug.frequency_hz,.25f);
+#else
     near(pitch_test_target_deg,2*sinf(6.28318530718f*500/4000));
 #endif
+#endif
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    now=250500;pitch_test_start_ms=0;pitch_test_last_ms=now;GimbalUpdatePitchTest(1);
+    assert(gimbal_pitch_test_debug.position_index==1);
+    near(gimbal_pitch_test_debug.position_center_deg,-15);
+    now=84000;pitch_test_start_ms=0;pitch_test_last_ms=now;GimbalUpdatePitchTest(1);
+    near(gimbal_pitch_test_debug.frequency_hz,.5f);
+    assert(gimbal_pitch_test_debug.frequency_index==1);
+    now=1065000;pitch_test_start_ms=0;pitch_test_last_ms=now;GimbalUpdatePitchTest(1);
+    assert(gimbal_pitch_test_debug.sweep_done);
+    assert(gimbal_pitch_test_debug.position_index==6);
+    near(gimbal_pitch_test_debug.position_center_deg,10);
+    near(gimbal_pitch_test_debug.frequency_hz,0);
+    near(pitch_test_target_deg,10);
+#else
+    for(now=2505;now<3000;now+=5) GimbalUpdatePitchTest(1);
+    now=3000;GimbalUpdatePitchTest(1);near(pitch_test_target_deg,10);
+    for(now=3005;now<5000;now+=5) GimbalUpdatePitchTest(1);
+    now=5000;GimbalUpdatePitchTest(1);near(pitch_test_target_deg,-20);
+#endif
+#else
     for(now=2505;now<=4500;now+=5) GimbalUpdatePitchTest(1);
+#endif
+#if !GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
     assert(pitch_test_target_deg<0);
-    prepare(0,0,5,GIMBAL_MECHANICAL_MODE);GimbalSetPitchReference(29);assert(motor.reference<0);
+#endif
+    prepare(0,0,5,GIMBAL_MECHANICAL_MODE);GimbalSetPitchReference(29);
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    assert(motor.reference>0);
+#else
+    assert(motor.reference<0);
+#endif
     prepare(0,0,5,GIMBAL_VISION_MODE);GimbalSetPitchReference(29);assert(motor.reference>0);
-    pitch_angle_feed=28;GimbalUpdatePitchTest(1);assert(gimbal_pitch_test_aborted);near(pitch_test_target_deg,0);
+    pitch_angle_feed=28;GimbalUpdatePitchTest(1);assert(gimbal_pitch_test_aborted);
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    near(pitch_test_target_deg,10);
+#else
+    near(pitch_test_target_deg,-5);
+#endif
+#else
+    near(pitch_test_target_deg,0);
+#endif
     pitch_angle_feed=0;now+=5;GimbalUpdatePitchTest(1);assert(gimbal_pitch_test_aborted);
     GimbalUpdatePitchTest(0);assert(!pitch_test_active&&!gimbal_pitch_test_aborted);
     now=UINT32_MAX-1000;GimbalUpdatePitchTest(1);
     for(unsigned i=0;i<500;i++){now+=5;GimbalUpdatePitchTest(1);}
+#if GIMBAL_PITCH_IDENTIFY_ENABLE && GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+    assert(isfinite(pitch_test_target_deg)); // tick回绕后相位仍可计算
+    now+=1600;GimbalUpdatePitchTest(1);assert(isfinite(pitch_test_target_deg));
+#else
     assert(pitch_test_target_deg>0); // tick回绕后相位仍正确
     now+=100;GimbalUpdatePitchTest(1);near(pitch_test_target_deg,0);
+#endif
 #endif
     motor.trace.timestamp_us=42;motor.trace.signal[0]=2;motor.trace.signal[1]=1;
     motor.trace.signal[3]=.3f;motor.trace.signal[9]=-900;
@@ -152,6 +226,24 @@ int main(void) {
     for(now=5;now<=2500;now+=5) GimbalUpdatePitchTest(1);
     GimbalJScopeSendPitch();near(sent[0],900);near(sent[1],3.14159265f);
     near(sent[2],.3f);near(sent[3],.25f);near(sent[4],2);near(sent[5],1);
+#if GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
+    GimbalUpdatePitchTest(0);now=0;GimbalUpdatePitchTest(1);
+#if GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
+    for(now=5;now<=84000;now+=5) GimbalUpdatePitchTest(1);
+    near(gimbal_pitch_test_debug.frequency_hz,.5f);
+    assert(gimbal_pitch_test_debug.frequency_index==1);
+    for(;now<=1064000;now+=5) GimbalUpdatePitchTest(1);
+    assert(gimbal_pitch_test_debug.sweep_done);
+    near(gimbal_pitch_test_debug.frequency_hz,0);near(gimbal_pitch_test_debug.target_deg,10);
+#else
+    for(now=5;now<=84000;now+=5) GimbalUpdatePitchTest(1);
+    near(gimbal_pitch_test_debug.frequency_hz,.5f);
+    assert(gimbal_pitch_test_debug.frequency_index==1);
+    for(;now<=163000;now+=5) GimbalUpdatePitchTest(1);
+    assert(gimbal_pitch_test_debug.sweep_done);
+    near(gimbal_pitch_test_debug.frequency_hz,0);near(gimbal_pitch_test_debug.target_deg,-5);
+#endif
+#endif
     gimbal_pitch_test_aborted=1;GimbalJScopeSendPitch();near(sent[3],0);
     gimbal_pitch_test_aborted=0;motor.stop_flag=MOTOR_STOP;GimbalJScopeSendPitch();near(sent[3],0);
 #else
@@ -167,14 +259,16 @@ with tempfile.TemporaryDirectory(prefix="nse_pitch_test_") as directory:
         function(source, "GimbalSetPitchReference"), function(source, "GimbalJScopeSendPitch"),
         "#if !GIMBAL_PITCH_FF_ENABLE\n" + legacy + "\n#endif"))
     (tmp/"test.c").write_text("#include <stdint.h>\n"+context+stubs+constants+"\n"+bodies+cases, encoding="utf-8")
-    variants = [(test, wave, *ff, 0) for test, wave in ((0, 1), (1, 1), (1, 2))
+    variants = [(test, wave, *ff, 0, 0, 0) for test, wave in ((0, 1), (1, 1), (1, 2))
                 for ff in itertools.product((0, 1), repeat=3)]
-    variants += [(1, 2, 0, 0, 0, 1), (1, 2, 1, 1, 1, 1)]
-    keys = ("PID_TEST_ENABLE", "PID_TEST_WAVE", "SPEED_FF_ENABLE", "VOLTAGE_FF_ENABLE", "ACC_FF_ENABLE", "IDENTIFY_ENABLE")
+    variants += [(1, 2, 0, 0, 0, 1, 0, 0), (1, 2, 1, 1, 1, 1, 0, 0),
+                 (1, 2, 0, 0, 0, 1, 1, 0), (1, 2, 0, 0, 0, 1, 1, 1)]
+    keys = ("PID_TEST_ENABLE", "PID_TEST_WAVE", "SPEED_FF_ENABLE", "VOLTAGE_FF_ENABLE", "ACC_FF_ENABLE", "IDENTIFY_ENABLE", "IDENTIFY_SWEEP_ENABLE", "IDENTIFY_POSITION_SWEEP_ENABLE")
     for values in variants:
         print("Checking pitch macros:", values, flush=True)
-        flags = [f"-DGIMBAL_PITCH_{key}={value}" for key, value in zip(keys, values)]
+        flags = ["-DGIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE=0"]
+        flags += [f"-DGIMBAL_PITCH_{key}={value}" for key, value in zip(keys, values)]
         subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I"+str(ROOT),
                         *flags, str(tmp/"test.c"), "-lm", "-o", str(tmp/"test.exe")], check=True, timeout=60)
-        subprocess.run([str(tmp/"test.exe")], check=True, timeout=20, capture_output=True)
+        subprocess.run([str(tmp/"test.exe")], check=True, timeout=20)
 print(f"PASS: {len(variants)} pitch macro combinations; production functions exercised without hardware")

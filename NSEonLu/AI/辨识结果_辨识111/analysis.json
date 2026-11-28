@@ -1,0 +1,369 @@
+{
+  "source": "C:\\Users\\RTttt\\Desktop\\辨识111.csv",
+  "sha256": "4f1b76896f24dc5e99e506ebd01064fd260f7b4b099badd9597a23d55e3e9cae",
+  "rows": 81422,
+  "timestamp_unit": "us",
+  "columns": "Data0 final command code; Data1 encoder speed rad/s; Data2 IMU pitch angular speed rad/s; Data3 frequency Hz; Data4 angle reference deg; Data5 angle feedback deg",
+  "full_angle_feedback_range_deg": [
+    -33.31525,
+    8.208815
+  ],
+  "active_angle_feedback_range_deg": [
+    -21.40349,
+    8.208815
+  ],
+  "active_rows_over_28deg": 0,
+  "full_record_gaps_over_3ms": 635,
+  "full_record_max_gap_ms": 20409.219,
+  "ff_channel_data6_range": [
+    0.0,
+    0.0
+  ],
+  "results": [
+    {
+      "frequency_hz": 0.25,
+      "rows": 28462,
+      "duration_s": 51.873005,
+      "trimmed_rows": 21886,
+      "max_gap_ms": 127.991,
+      "gaps_over_3ms": 170,
+      "angle_ref_range_deg": [
+        -20.003275,
+        10.003274
+      ],
+      "angle_feedback_range_deg": [
+        -20.564932,
+        7.57514
+      ],
+      "fits": {
+        "command": {
+          "amp": 2821.797595799968,
+          "phase_deg": -21.136664112516222,
+          "r2": 0.9038647252008043,
+          "bias": 3620.266532823108,
+          "phasor_real": 2631.9554581540447,
+          "phasor_imag": -1017.5225491140786,
+          "n": 21886
+        },
+        "encoder_speed": {
+          "amp": 0.40470352041049906,
+          "phase_deg": 179.07472492467716,
+          "r2": 0.9145414504053934,
+          "bias": -0.04286729802156669,
+          "phasor_real": -0.40465074957013764,
+          "phasor_imag": 0.006535312156046344,
+          "n": 21886
+        },
+        "imu_speed": {
+          "amp": 0.3996657343325849,
+          "phase_deg": -2.3294964994202823,
+          "r2": 0.9338860401954978,
+          "bias": -0.006106955963440042,
+          "phasor_real": 0.399335451535868,
+          "phasor_imag": -0.016244886772419385,
+          "n": 21886
+        },
+        "angle_ref": {
+          "amp": 14.91416343368356,
+          "phase_deg": -86.24987961478531,
+          "r2": 0.9997252075360743,
+          "bias": -4.999693614891292,
+          "phasor_real": 0.9754642277395611,
+          "phasor_imag": -14.882229015407077,
+          "n": 21886
+        },
+        "angle_feedback": {
+          "amp": 14.479391086179449,
+          "phase_deg": -92.1390624584141,
+          "r2": 0.9984600347928951,
+          "bias": -6.107772159936262,
+          "phasor_real": -0.5404434282477398,
+          "phasor_imag": -14.46930154248631,
+          "n": 21886
+        }
+      },
+      "closed_loop_angle_gain": 0.9708483583784404,
+      "closed_loop_angle_phase_deg": -5.889182843628788,
+      "command_to_imu_gain_rad_s_per_code": 0.00014163515304125893,
+      "command_to_imu_phase_deg": 18.807167613095935,
+      "inverse_command_per_rad_s_real": 6683.432166690789,
+      "inverse_command_per_rad_s_imag": -2276.1589205745727
+    },
+    {
+      "frequency_hz": 0.5,
+      "rows": 14236,
+      "duration_s": 25.9,
+      "trimmed_rows": 10907,
+      "max_gap_ms": 127.884,
+      "gaps_over_3ms": 85,
+      "angle_ref_range_deg": [
+        -20.112936,
+        10.112937
+      ],
+      "angle_feedback_range_deg": [
+        -21.40349,
+        7.949996
+      ],
+      "fits": {
+        "command": {
+          "amp": 3047.8286301745497,
+          "phase_deg": -22.434289493548963,
+          "r2": 0.8650502962803542,
+          "bias": 3570.391034088672,
+          "phasor_real": 2817.162287571459,
+          "phasor_imag": -1163.1233831356058,
+          "n": 10907
+        },
+        "encoder_speed": {
+          "amp": 0.8236343054675125,
+          "phase_deg": 168.40524613798743,
+          "r2": 0.9472099265971067,
+          "bias": -0.0476963019961036,
+          "phasor_real": -0.806826941048734,
+          "phasor_imag": 0.1655407996262383,
+          "n": 10907
+        },
+        "imu_speed": {
+          "amp": 0.8006785614366106,
+          "phase_deg": -12.274905671009769,
+          "r2": 0.9462897676855959,
+          "bias": -0.005234441452439009,
+          "phasor_real": 0.782374075484943,
+          "phasor_imag": -0.1702262164100495,
+          "n": 10907
+        },
+        "angle_ref": {
+          "amp": 14.616997361126407,
+          "phase_deg": -95.26324582709417,
+          "r2": 0.998878895112745,
+          "bias": -5.001914447239498,
+          "phasor_real": -1.340843912370351,
+          "phasor_imag": -14.55536840680564,
+          "n": 10907
+        },
+        "angle_feedback": {
+          "amp": 14.438305390905365,
+          "phase_deg": -102.32881421975348,
+          "r2": 0.9977981742979398,
+          "bias": -6.089721634820879,
+          "phasor_real": -3.0828917788871557,
+          "phasor_imag": -14.105333772751246,
+          "n": 10907
+        }
+      },
+      "closed_loop_angle_gain": 0.987775056271388,
+      "closed_loop_angle_phase_deg": -7.065568392659316,
+      "command_to_imu_gain_rad_s_per_code": 0.00026270458696713386,
+      "command_to_imu_phase_deg": 10.159383822539194,
+      "inverse_command_per_rad_s_real": 3746.8736459141796,
+      "inverse_command_per_rad_s_imag": -671.4272308927207
+    },
+    {
+      "frequency_hz": 1.0,
+      "rows": 7094,
+      "duration_s": 12.920017,
+      "trimmed_rows": 5400,
+      "max_gap_ms": 124.0,
+      "gaps_over_3ms": 42,
+      "angle_ref_range_deg": [
+        -9.065613,
+        -0.934384
+      ],
+      "angle_feedback_range_deg": [
+        -9.374949,
+        -2.494177
+      ],
+      "fits": {
+        "command": {
+          "amp": 2128.4242618564126,
+          "phase_deg": -25.94955648831624,
+          "r2": 0.9333034937591395,
+          "bias": 3296.64446650875,
+          "phasor_real": 1913.8357662793644,
+          "phasor_imag": -931.3551944177334,
+          "n": 5400
+        },
+        "encoder_speed": {
+          "amp": 0.37742538863490943,
+          "phase_deg": 166.1252323597069,
+          "r2": 0.9037277798024264,
+          "bias": -0.04409458466463452,
+          "phasor_real": -0.3664129389336605,
+          "phasor_imag": 0.09050680730315257,
+          "n": 5400
+        },
+        "imu_speed": {
+          "amp": 0.38450425024767987,
+          "phase_deg": -12.784380159854583,
+          "r2": 0.9352491775711346,
+          "bias": -0.0072479609632120495,
+          "phasor_real": 0.3749722807219239,
+          "phasor_imag": -0.08508411807575562,
+          "n": 5400
+        },
+        "angle_ref": {
+          "amp": 3.960117868828235,
+          "phase_deg": -82.14988186180888,
+          "r2": 0.9991135369654205,
+          "bias": -5.000858607477727,
+          "phasor_real": 0.5408814279043689,
+          "phasor_imag": -3.9230066041189393,
+          "n": 5400
+        },
+        "angle_feedback": {
+          "amp": 3.5530450144804635,
+          "phase_deg": -102.15336836272976,
+          "r2": 0.9909308759696651,
+          "bias": -5.726055649084463,
+          "phasor_real": -0.7480198367383918,
+          "phasor_imag": -3.4734126156807728,
+          "n": 5400
+        }
+      },
+      "closed_loop_angle_gain": 0.8972068842819012,
+      "closed_loop_angle_phase_deg": -20.00348650092087,
+      "command_to_imu_gain_rad_s_per_code": 0.00018065207070714137,
+      "command_to_imu_phase_deg": 13.165176328461655,
+      "inverse_command_per_rad_s_real": 5390.015780534826,
+      "inverse_command_per_rad_s_imag": -1260.7610738755102
+    },
+    {
+      "frequency_hz": 2.0,
+      "rows": 3550,
+      "duration_s": 6.400417999999999,
+      "trimmed_rows": 2679,
+      "max_gap_ms": 132.448,
+      "gaps_over_3ms": 21,
+      "angle_ref_range_deg": [
+        -6.035565,
+        -3.964422
+      ],
+      "angle_feedback_range_deg": [
+        -5.986344,
+        -5.187473
+      ],
+      "fits": {
+        "command": {
+          "amp": 1158.6525709015652,
+          "phase_deg": -91.08143154311188,
+          "r2": 0.9988121889575611,
+          "bias": 3287.415471981715,
+          "phasor_real": -21.867737081673805,
+          "phasor_imag": -1158.4461930239718,
+          "n": 2679
+        },
+        "encoder_speed": {
+          "amp": 0.04476408977650799,
+          "phase_deg": 108.24480262301454,
+          "r2": 0.33624588885573714,
+          "bias": -0.02377220251739661,
+          "phasor_real": -0.01401463633217638,
+          "phasor_imag": 0.04251368840733663,
+          "n": 2679
+        },
+        "imu_speed": {
+          "amp": 0.08371492280480146,
+          "phase_deg": -67.40087244721813,
+          "r2": 0.9078870486022188,
+          "bias": -0.004059600506829932,
+          "phasor_real": 0.032170076419959184,
+          "phasor_imag": -0.07728696192339204,
+          "n": 2679
+        },
+        "angle_ref": {
+          "amp": 1.01432940393804,
+          "phase_deg": -110.08835429078331,
+          "r2": 0.9990707979433282,
+          "bias": -4.999274665171543,
+          "phasor_real": -0.34839051430799206,
+          "phasor_imag": -0.9526217450979755,
+          "n": 2679
+        },
+        "angle_feedback": {
+          "amp": 0.3748671215220849,
+          "phase_deg": -158.3278697176671,
+          "r2": 0.9926142584260854,
+          "bias": -5.575356083626346,
+          "phasor_real": -0.348368631848546,
+          "phasor_imag": -0.13843646608544224,
+          "n": 2679
+        }
+      },
+      "closed_loop_angle_gain": 0.36957138387854876,
+      "closed_loop_angle_phase_deg": -48.2395154268838,
+      "command_to_imu_gain_rad_s_per_code": 7.22519631054386e-05,
+      "command_to_imu_phase_deg": 23.68055909589375,
+      "inverse_command_per_rad_s_real": 12675.073247501408,
+      "inverse_command_per_rad_s_imag": -5558.839439286352
+    },
+    {
+      "frequency_hz": 4.0,
+      "rows": 1793,
+      "duration_s": 3.157969,
+      "trimmed_rows": 1350,
+      "max_gap_ms": 123.451,
+      "gaps_over_3ms": 10,
+      "angle_ref_range_deg": [
+        -5.269497,
+        -4.731063
+      ],
+      "angle_feedback_range_deg": [
+        -5.657506,
+        -5.564419
+      ],
+      "fits": {
+        "command": {
+          "amp": 371.20672511008814,
+          "phase_deg": -78.55293258269816,
+          "r2": 0.9898978126564512,
+          "bias": 3359.6105322013987,
+          "phasor_real": 73.67063255020749,
+          "phasor_imag": -363.82285616300805,
+          "n": 1350
+        },
+        "encoder_speed": {
+          "amp": 0.0001845044788186107,
+          "phase_deg": 149.70535582583597,
+          "r2": 0.0009406448527690126,
+          "bias": -8.673352391992274e-05,
+          "phasor_real": -0.0001593090469141105,
+          "phasor_imag": 9.307271498911431e-05,
+          "n": 1350
+        },
+        "imu_speed": {
+          "amp": 0.0053593497297034064,
+          "phase_deg": -45.81062539766118,
+          "r2": 0.1277583589243485,
+          "bias": -0.0035978719330886275,
+          "phasor_real": 0.0037356390170227125,
+          "phasor_imag": -0.0038428675048418665,
+          "n": 1350
+        },
+        "angle_ref": {
+          "amp": 0.2648494489964499,
+          "phase_deg": -84.20250232422643,
+          "r2": 0.9980302902129965,
+          "bias": -5.000170373048396,
+          "phasor_real": 0.026753196834754103,
+          "phasor_imag": -0.26349477621547646,
+          "n": 1350
+        },
+        "angle_feedback": {
+          "amp": 0.026283868541791388,
+          "phase_deg": -172.51310659639077,
+          "r2": 0.5489425173295315,
+          "bias": -5.61437740863751,
+          "phasor_real": -0.02605979051239243,
+          "phasor_imag": -0.0034247721051761104,
+          "n": 1350
+        }
+      },
+      "closed_loop_angle_gain": 0.09924078997099858,
+      "closed_loop_angle_phase_deg": -88.31060427216434,
+      "command_to_imu_gain_rad_s_per_code": 1.4437641796802017e-05,
+      "command_to_imu_phase_deg": 32.742307185036985,
+      "inverse_command_per_rad_s_real": 58258.242663979574,
+      "inverse_command_per_rad_s_imag": -37461.90354654338
+    }
+  ]
+}

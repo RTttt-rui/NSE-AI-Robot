@@ -12,6 +12,7 @@ names += ("waveform_spectrum",)
 names += ("pid_feedforward", "yaw_boundary_feedforward")
 names += ("vision_usb_reconnect",)
 names += ("pitch_pid_test",)
+names += ("pitch_open_loop",)
 for name in names:
     subprocess.run([sys.executable, str(TESTS / ("test_" + name + ".py"))], check=True)
 with tempfile.TemporaryDirectory(prefix="nse_gimbal_headers_") as directory:

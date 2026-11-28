@@ -1,0 +1,34 @@
+{
+  "axis": "Pitch",
+  "status": "unverified coordinated closed-loop trial",
+  "angle_pid": {
+    "kp": 2.0,
+    "ki": 0.0,
+    "kd": 0.0,
+    "units": {
+      "kp": "(rad/s)/deg",
+      "ki": "(rad/s)/(deg*s)",
+      "kd": "(rad/s)*s/deg"
+    }
+  },
+  "speed_pid": {
+    "kp": 1800.0,
+    "ki": 3000.0,
+    "kd": 0.0,
+    "units": {
+      "kp": "code/(rad/s)",
+      "ki": "code/rad",
+      "kd": "code*s/rad"
+    }
+  },
+  "speed_integral_limit_code": 6000.0,
+  "speed_reference_feedforward": {
+    "enable": true,
+    "gain": 1.0,
+    "unit": "dimensionless",
+    "implementation": "add trajectory angular velocity to speed-loop reference"
+  },
+  "provenance": "PID and dimensionless speed-reference feedforward candidate from the prior closed-loop analysis; the new direct-command open-loop CSV bypasses both loops and does not identify these gains.",
+  "source_open_loop_csv": "C:\\Users\\RTttt\\Desktop\\开环数据.csv",
+  "source_open_loop_sha256": "37335ffbba6101ef24be578dbe94e5e699e120bb98d6fba87610bf822a4b26d7"
+}

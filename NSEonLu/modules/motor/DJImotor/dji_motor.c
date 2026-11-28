@@ -4,6 +4,11 @@
 #include "bsp_log.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "gimbal.h"
+
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+uint8_t GimbalPitchOpenLoopCommand(DJIMotorInstance *motor, uint32_t now, uint32_t sample_us, float *command);
+#endif
 
 static DJIMotorInstance motor_pool[DJI_MOTOR_CNT];
 static uint8_t idx = 0; // register idx,是该文件的全局电机索引,在注册时使用
@@ -311,6 +316,9 @@ void DJIMotorControl()
             (motor_setting->outer_loop_type & (ANGLE_LOOP | SPEED_LOOP)) && motor_setting->speed_feedback_source == OTHER_FEED ?
             *motor_controller->other_speed_feedback_ptr : measure->speed_aps;
         uint32_t sample_ms = HAL_GetTick();
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+        uint8_t pitch_open_loop = GimbalPitchOpenLoopCommand(motor, sample_ms, sample_us, &pid_ref);
+#endif
         taskEXIT_CRITICAL();
         motor->trace.timestamp_us = sample_us;
         for (unsigned j = 0; j < 11; ++j) motor->trace.signal[j] = NAN;
@@ -322,6 +330,14 @@ void DJIMotorControl()
         motor->trace.signal[6] = output_ff;
         motor->trace.signal[10] = context.vision_valid ?
             (float)(uint32_t)(sample_ms - context.vision_rx_tick_ms) : -1.0f;
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+        if (pitch_open_loop)
+        {
+            motor->trace.signal[6] = 0.0f;
+            goto finalize_command;
+        }
+#endif
+        /* 来源04a05d5：常规控制继续执行原PID与前馈，台架直接命令走共同的方向映射和限幅。 */
         if (motor_setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
             pid_ref *= -1; // 反转进入PID的目标值，不是反转电机安装后的最终转矩方向
 
@@ -364,7 +380,9 @@ void DJIMotorControl()
         {
             pid_ref = PIDCalculate(&motor_controller->current_PID, measure->real_current, pid_ref);
         }
-
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+finalize_command:
+#endif
         if (motor_setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE)
             pid_ref *= -1; // 历史字段名：实际反转最终驱动命令，不修改IMU/编码器反馈
 
@@ -380,7 +398,11 @@ void DJIMotorControl()
         PIDInstance *speed_pid = &motor_controller->speed_PID;
         float output_dir = motor_setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE ? -1.0f : 1.0f;
         float delta_i = speed_pid->Iout - speed_i_before;
-        if (!merged_voltage_pid && motor->motor_type == GM6020 && !(motor_setting->close_loop_type & CURRENT_LOOP) &&
+        if (
+#if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
+            !pitch_open_loop &&
+#endif
+            !merged_voltage_pid && motor->motor_type == GM6020 && !(motor_setting->close_loop_type & CURRENT_LOOP) &&
             (motor_setting->close_loop_type & SPEED_LOOP) && !(speed_pid->Improve & PID_OutputFilter) &&
             speed_pid->Ki > 0.0f && speed_pid->dt > 0.0f && speed_pid->dt <= 0.05f &&
             isfinite(speed_pid->Err) && speed_pid->Err != 0.0f &&

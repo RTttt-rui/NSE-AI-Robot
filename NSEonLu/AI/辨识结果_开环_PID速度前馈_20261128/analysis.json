@@ -1,0 +1,2341 @@
+{
+  "source": "C:\\Users\\RTttt\\Desktop\\开环数据.csv",
+  "sha256": "37335ffbba6101ef24be578dbe94e5e699e120bb98d6fba87610bf822a4b26d7",
+  "discard_first_cycles": 1,
+  "discard_last_cycles": 1,
+  "units": {
+    "command": "code",
+    "motor_speed": "rad/s",
+    "imu_speed": "rad/s",
+    "angle": "deg",
+    "timestamp": "us"
+  },
+  "blocks": [
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 20912,
+      "source_last_row": 24757,
+      "raw_samples": 3846,
+      "fit_samples": 2687,
+      "raw_duration_s": 6.9099879999999985,
+      "total_cycles": 6.9099879999999985,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 29,
+      "gap_count_gt_20ms": 29,
+      "status": "ok",
+      "r2_command": 0.9999990057232873,
+      "r2_requested_sine": 0.999999080619494,
+      "r2_motor": 0.6698203438580259,
+      "r2_imu": 0.8707362011579626,
+      "r2_angle": 0.979335234602268,
+      "thd_command": 2.1703781976858614e-05,
+      "thd_requested_sine": 1.2974980141193235e-05,
+      "thd_motor": 0.5237214090165424,
+      "thd_imu": 0.36402672044577083,
+      "thd_angle": 0.11941710458884731,
+      "command_amp_code": 1500.0031441267272,
+      "requested_sine_amp_code": 1499.996033992574,
+      "imu_amp_rad_s": 0.16180228062453736,
+      "motor_amp_rad_s": 0.13957945866039323,
+      "gain_rad_s_per_code": [
+        0.00010385005735383794,
+        2.9166120656721103e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00010786796098266548,
+      "phase_deg": 15.687311401695192,
+      "inverse_kv_point_code_per_rad_s": 8925.279022916457,
+      "inverse_ka_point_code_per_rad_s2": -398.945766623942,
+      "motor_to_imu_mag": 0.8626544577841133,
+      "motor_to_imu_phase_deg": 176.7209445078883,
+      "imu_from_angle_mag": 1.044935950327821,
+      "imu_from_angle_phase_deg": -1.44427311826147,
+      "cycle_count": 5,
+      "cycle_gain_cv": 0.24015090834020925,
+      "cycle_phase_sd_deg": 10.443512392462376,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999952599205001,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9698396219185,
+          "imu_amp_rad_s": 0.17393133248210205,
+          "gain": [
+            0.0001147400785002184,
+            1.6752212152838145e-05
+          ],
+          "phase_deg": 8.306573751829932
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.0144559292353,
+          "imu_amp_rad_s": 0.14176168044638657,
+          "gain": [
+            7.883412442015972e-05,
+            5.212226463958821e-05
+          ],
+          "phase_deg": 33.47123204697347
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.9639820659568,
+          "imu_amp_rad_s": 0.1302610424005205,
+          "gain": [
+            7.978194714099961e-05,
+            3.430028255030046e-05
+          ],
+          "phase_deg": 23.26409562264884
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.968411306336,
+          "imu_amp_rad_s": 0.19151723293742084,
+          "gain": [
+            0.00012724960924757778,
+            1.0484984806150643e-05
+          ],
+          "phase_deg": 4.710359057205779
+        },
+        {
+          "id": 4,
+          "command_amp_code": 1499.9724738898572,
+          "imu_amp_rad_s": 0.250879453909652,
+          "gain": [
+            0.00016196048099945045,
+            4.175386238730592e-05
+          ],
+          "phase_deg": 14.456233238377422
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 74354,
+      "source_last_row": 78166,
+      "raw_samples": 3813,
+      "fit_samples": 2719,
+      "raw_duration_s": 6.9984719999999925,
+      "total_cycles": 6.9984719999999925,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 30,
+      "gap_count_gt_20ms": 30,
+      "status": "ok",
+      "r2_command": 0.9999989622465825,
+      "r2_requested_sine": 0.9999990285908612,
+      "r2_motor": 0.7411355551200096,
+      "r2_imu": 0.867092253444904,
+      "r2_angle": 0.9865975993232656,
+      "thd_command": 2.2768567628296203e-05,
+      "thd_requested_sine": 6.4253619051816756e-06,
+      "thd_motor": 0.45206671972013057,
+      "thd_imu": 0.3737243700784926,
+      "thd_angle": 0.11234863055876397,
+      "command_amp_code": 1499.9947143670295,
+      "requested_sine_amp_code": 1499.993893636111,
+      "imu_amp_rad_s": 0.17931176928698817,
+      "motor_amp_rad_s": 0.17229436223506686,
+      "gain_rad_s_per_code": [
+        0.00011661397827178692,
+        2.6293999009141857e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00011954160076000968,
+      "phase_deg": 12.706501087985554,
+      "inverse_kv_point_code_per_rad_s": 8160.419356348076,
+      "inverse_ka_point_code_per_rad_s2": -292.8455572060637,
+      "motor_to_imu_mag": 0.9608647715661655,
+      "motor_to_imu_phase_deg": 175.37272131471298,
+      "imu_from_angle_mag": 0.9813781036395006,
+      "imu_from_angle_phase_deg": 1.9573244787094228,
+      "cycle_count": 5,
+      "cycle_gain_cv": 0.12289321631867792,
+      "cycle_phase_sd_deg": 6.849082813151998,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999994528441263,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0714492232396,
+          "imu_amp_rad_s": 0.1848352958159125,
+          "gain": [
+            0.00011687483381643153,
+            3.90239066013963e-05
+          ],
+          "phase_deg": 18.463899884829676
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.9553409094376,
+          "imu_amp_rad_s": 0.1721027982943637,
+          "gain": [
+            0.00011462951061769177,
+            5.0025048627243055e-06
+          ],
+          "phase_deg": 2.4988387699259156
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.9476594944424,
+          "imu_amp_rad_s": 0.23393013853795272,
+          "gain": [
+            0.00015582499708041627,
+            6.460548705404467e-06
+          ],
+          "phase_deg": 2.374139593625402
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.959166534234,
+          "imu_amp_rad_s": 0.23420691990912226,
+          "gain": [
+            0.00015219684407132337,
+            3.4878451626860354e-05
+          ],
+          "phase_deg": 12.907411601994793
+        },
+        {
+          "id": 4,
+          "command_amp_code": 1499.9889851965952,
+          "imu_amp_rad_s": 0.21824811950570763,
+          "gain": [
+            0.0001395806381076012,
+            4.107848054731757e-05
+          ],
+          "phase_deg": 16.399117813812556
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 26172,
+      "source_last_row": 28088,
+      "raw_samples": 1917,
+      "fit_samples": 1323,
+      "raw_duration_s": 3.388014999999996,
+      "total_cycles": 6.776029999999992,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 14,
+      "gap_count_gt_20ms": 14,
+      "status": "ok",
+      "r2_command": 0.9999960940595958,
+      "r2_requested_sine": 0.9999961191420019,
+      "r2_motor": 0.8798340140931068,
+      "r2_imu": 0.9657673017944106,
+      "r2_angle": 0.97576662851105,
+      "thd_command": 5.745902995138448e-05,
+      "thd_requested_sine": 4.6337277628712134e-05,
+      "thd_motor": 0.16909855684080455,
+      "thd_imu": 0.17669788698460995,
+      "thd_angle": 0.137062455641785,
+      "command_amp_code": 1499.9966167847922,
+      "requested_sine_amp_code": 1499.9791871071768,
+      "imu_amp_rad_s": 0.2397205647064789,
+      "motor_amp_rad_s": 0.22593130614811155,
+      "gain_rad_s_per_code": [
+        0.00015864976045096532,
+        1.925592278542874e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00015981407026124787,
+      "phase_deg": 6.9203557852384705,
+      "inverse_kv_point_code_per_rad_s": 6211.684590611572,
+      "inverse_ka_point_code_per_rad_s2": -59.99629703716075,
+      "motor_to_imu_mag": 0.942477782099123,
+      "motor_to_imu_phase_deg": -179.3790064241561,
+      "imu_from_angle_mag": 0.939254206997151,
+      "imu_from_angle_phase_deg": 1.8669481343603587,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.017120727430731925,
+      "cycle_phase_sd_deg": 8.947003283845508,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999883801887148,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0051826723206,
+          "imu_amp_rad_s": 0.22930145816884429,
+          "gain": [
+            0.00015275029344215791,
+            -5.9750613637708325e-06
+          ],
+          "phase_deg": -2.240070004406781
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.9947237618674,
+          "imu_amp_rad_s": 0.23825880295673635,
+          "gain": [
+            0.00015785914021046956,
+            1.762275312411712e-05
+          ],
+          "phase_deg": 6.369893662904837
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.9893260833787,
+          "imu_amp_rad_s": 0.23043103885316635,
+          "gain": [
+            0.00014482201849763427,
+            5.124681463296389e-05
+          ],
+          "phase_deg": 19.486868079501523
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 79425,
+      "source_last_row": 81334,
+      "raw_samples": 1910,
+      "fit_samples": 1361,
+      "raw_duration_s": 3.4988249999999823,
+      "total_cycles": 6.997649999999965,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 15,
+      "gap_count_gt_20ms": 15,
+      "status": "ok",
+      "r2_command": 0.9999964609711646,
+      "r2_requested_sine": 0.9999965162143489,
+      "r2_motor": 0.9151914314904596,
+      "r2_imu": 0.9707484294824539,
+      "r2_angle": 0.9857643372705234,
+      "thd_command": 6.0056542997177525e-05,
+      "thd_requested_sine": 3.1253243613110174e-05,
+      "thd_motor": 0.1708841993069714,
+      "thd_imu": 0.1766077400233073,
+      "thd_angle": 0.09291398152389965,
+      "command_amp_code": 1499.9990423616657,
+      "requested_sine_amp_code": 1500.0043793956102,
+      "imu_amp_rad_s": 0.2736997686122184,
+      "motor_amp_rad_s": 0.262889001675042,
+      "gain_rad_s_per_code": [
+        0.00018210015361781493,
+        1.15587505517573e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00018246662889950463,
+      "phase_deg": 3.631959229582912,
+      "inverse_kv_point_code_per_rad_s": 5469.446961495456,
+      "inverse_ka_point_code_per_rad_s2": -27.627025619020934,
+      "motor_to_imu_mag": 0.9605013661794752,
+      "motor_to_imu_phase_deg": 178.7372402753291,
+      "imu_from_angle_mag": 0.9830511468041037,
+      "imu_from_angle_phase_deg": 2.2953871388723943,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.08682465014380043,
+      "cycle_phase_sd_deg": 11.92113158117661,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 1.0000035580249012,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0234281715748,
+          "imu_amp_rad_s": 0.28864510215106015,
+          "gain": [
+            0.00018729360713552683,
+            -4.4150641631515066e-05
+          ],
+          "phase_deg": -13.264158416095997
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.051616080729,
+          "imu_amp_rad_s": 0.2892446671010785,
+          "gain": [
+            0.00019145189976794278,
+            -2.295505406119784e-05
+          ],
+          "phase_deg": -6.837116629075583
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.0923811039813,
+          "imu_amp_rad_s": 0.2507256058710315,
+          "gain": [
+            0.00016357584591929086,
+            3.433306082623008e-05
+          ],
+          "phase_deg": 11.85378510235148
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9584178100083,
+          "imu_amp_rad_s": 0.236781482095488,
+          "gain": [
+            0.00015280313948124764,
+            3.9630404133389194e-05
+          ],
+          "phase_deg": 14.539646268012515
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 4.0,
+      "source_first_row": 29376,
+      "source_last_row": 30322,
+      "raw_samples": 947,
+      "fit_samples": 649,
+      "raw_duration_s": 1.6799989999999951,
+      "total_cycles": 6.7199959999999805,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 7,
+      "gap_count_gt_20ms": 7,
+      "status": "ok",
+      "r2_command": 0.9999705963767102,
+      "r2_requested_sine": 0.9999709528443146,
+      "r2_motor": 0.8780803609588625,
+      "r2_imu": 0.9904677997026621,
+      "r2_angle": 0.9988577697061143,
+      "thd_command": 0.000608227361587873,
+      "thd_requested_sine": 0.0006585710583692403,
+      "thd_motor": 0.27777685892110654,
+      "thd_imu": 0.07366490548867141,
+      "thd_angle": 0.021451001484713413,
+      "command_amp_code": 1500.0982772345353,
+      "requested_sine_amp_code": 1500.083303254411,
+      "imu_amp_rad_s": 0.3189807583757589,
+      "motor_amp_rad_s": 0.261233518756005,
+      "gain_rad_s_per_code": [
+        0.0001762347082914414,
+        -0.00011898343457388008
+      ],
+      "gain_mag_rad_s_per_code": 0.00021263990714248874,
+      "phase_deg": -34.02493476404397,
+      "inverse_kv_point_code_per_rad_s": 3897.6415478505255,
+      "inverse_ka_point_code_per_rad_s2": 104.70251012532968,
+      "motor_to_imu_mag": 0.818963250592916,
+      "motor_to_imu_phase_deg": -173.12794396474627,
+      "imu_from_angle_mag": 1.0064694155630265,
+      "imu_from_angle_phase_deg": 0.034475048601426875,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.011896963667779622,
+      "cycle_phase_sd_deg": 1.7266240917241156,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.999990018000586,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.7146135528135,
+          "imu_amp_rad_s": 0.3127116094955879,
+          "gain": [
+            0.00017447198231071057,
+            -0.00011418252054520294
+          ],
+          "phase_deg": -33.20258771758528
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.9833053720497,
+          "imu_amp_rad_s": 0.3178070693562527,
+          "gain": [
+            0.00017784647483238278,
+            -0.00011515690211713305
+          ],
+          "phase_deg": -32.92335421403146
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.4999114233426,
+          "imu_amp_rad_s": 0.30743893526888205,
+          "gain": [
+            0.00016450279905617994,
+            -0.00012214398530386848
+          ],
+          "phase_deg": -36.5940339003803
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1500.334427220168,
+          "imu_amp_rad_s": 0.3119841490708875,
+          "gain": [
+            0.0001673240306497951,
+            -0.00012346250342219937
+          ],
+          "phase_deg": -36.42230827913439
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 4.0,
+      "source_first_row": 82645,
+      "source_last_row": 83580,
+      "raw_samples": 936,
+      "fit_samples": 634,
+      "raw_duration_s": 1.6699910000000102,
+      "total_cycles": 6.679964000000041,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 7,
+      "gap_count_gt_20ms": 7,
+      "status": "ok",
+      "r2_command": 0.9999762543566869,
+      "r2_requested_sine": 0.9999760976812924,
+      "r2_motor": 0.8785654866719347,
+      "r2_imu": 0.9901929295145304,
+      "r2_angle": 0.9976057374464137,
+      "thd_command": 0.0003015526942495664,
+      "thd_requested_sine": 0.00016253606376960195,
+      "thd_motor": 0.34282035256189164,
+      "thd_imu": 0.0669221873580087,
+      "thd_angle": 0.02659147441585282,
+      "command_amp_code": 1499.92088686841,
+      "requested_sine_amp_code": 1499.9093368881877,
+      "imu_amp_rad_s": 0.33522201614118013,
+      "motor_amp_rad_s": 0.2726141976995988,
+      "gain_rad_s_per_code": [
+        0.00018275599970418848,
+        -0.00012864456630322566
+      ],
+      "gain_mag_rad_s_per_code": 0.00022349313158847269,
+      "phase_deg": -35.14226325843131,
+      "inverse_kv_point_code_per_rad_s": 3658.838847604715,
+      "inverse_ka_point_code_per_rad_s2": 102.47625027827111,
+      "motor_to_imu_mag": 0.8132347655375541,
+      "motor_to_imu_phase_deg": -173.09690025674365,
+      "imu_from_angle_mag": 1.0180501809750053,
+      "imu_from_angle_phase_deg": -0.3429385368488403,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.01165469576890437,
+      "cycle_phase_sd_deg": 1.2218568137782928,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999922996070504,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9568940644137,
+          "imu_amp_rad_s": 0.3287056869748111,
+          "gain": [
+            0.00017834368065067465,
+            -0.0001273474423856576
+          ],
+          "phase_deg": -35.52897598141865
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.945962921139,
+          "imu_amp_rad_s": 0.3396160387919682,
+          "gain": [
+            0.000188089595252228,
+            -0.00012604681444792115
+          ],
+          "phase_deg": -33.827716310446036
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.8334429453723,
+          "imu_amp_rad_s": 0.333140379143367,
+          "gain": [
+            0.00018671546945784736,
+            -0.0001203073160765553
+          ],
+          "phase_deg": -32.79510130587159
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9103128102151,
+          "imu_amp_rad_s": 0.3345626969487695,
+          "gain": [
+            0.0001884284633089969,
+            -0.00011936627395085906
+          ],
+          "phase_deg": -32.353573342387485
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 8.0,
+      "source_first_row": 31502,
+      "source_last_row": 31951,
+      "raw_samples": 450,
+      "fit_samples": 385,
+      "raw_duration_s": 0.873502000000002,
+      "total_cycles": 6.988016000000016,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 4,
+      "gap_count_gt_20ms": 4,
+      "status": "ok",
+      "r2_command": 0.9999367796366381,
+      "r2_requested_sine": 0.9999365670862745,
+      "r2_motor": 0.7767078492722447,
+      "r2_imu": 0.9534144418887087,
+      "r2_angle": 0.9820714491941686,
+      "thd_command": 0.0003616453285117896,
+      "thd_requested_sine": 0.0003565513550398839,
+      "thd_motor": 0.24627552582458037,
+      "thd_imu": 0.07678207598568991,
+      "thd_angle": 0.048580765868290306,
+      "command_amp_code": 1499.9880833472403,
+      "requested_sine_amp_code": 1499.9613641504613,
+      "imu_amp_rad_s": 0.10705424298844948,
+      "motor_amp_rad_s": 0.1567659678815822,
+      "gain_rad_s_per_code": [
+        3.485693637977588e-05,
+        -6.227904769538078e-05
+      ],
+      "gain_mag_rad_s_per_code": 7.13700623204664e-05,
+      "phase_deg": -60.76471352584731,
+      "inverse_kv_point_code_per_rad_s": 6843.165789632977,
+      "inverse_ka_point_code_per_rad_s2": 243.24277864480933,
+      "motor_to_imu_mag": 1.464360155239212,
+      "motor_to_imu_phase_deg": -111.97612367798507,
+      "imu_from_angle_mag": 1.0543049048849777,
+      "imu_from_angle_phase_deg": 2.2277044943874653,
+      "cycle_count": 2,
+      "cycle_gain_cv": 0.05475131258241959,
+      "cycle_phase_sd_deg": 2.4497058319566802,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999821870606337,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0208284551381,
+          "imu_amp_rad_s": 0.09848929291153527,
+          "gain": [
+            2.5003378929497563e-05,
+            -6.0711489973495115e-05
+          ],
+          "phase_deg": -67.61620958192805
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1498.0956699008307,
+          "imu_amp_rad_s": 0.08815100890221388,
+          "gain": [
+            2.6971864409936387e-05,
+            -5.229631423020398e-05
+          ],
+          "phase_deg": -62.717544238631305
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 0,
+      "pose_center_deg": -20.0,
+      "frequency_hz": 8.0,
+      "source_first_row": 84777,
+      "source_last_row": 85231,
+      "raw_samples": 455,
+      "fit_samples": 377,
+      "raw_duration_s": 0.873486999999983,
+      "total_cycles": 6.987895999999864,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 4,
+      "gap_count_gt_20ms": 4,
+      "status": "ok",
+      "r2_command": 0.9999399818224508,
+      "r2_requested_sine": 0.9999400764654727,
+      "r2_motor": 0.7058179710700806,
+      "r2_imu": 0.9537518521973295,
+      "r2_angle": 0.9113619929600124,
+      "thd_command": 0.00023412321762681542,
+      "thd_requested_sine": 0.0002275541160885643,
+      "thd_motor": 0.37703128830487204,
+      "thd_imu": 0.06124993196735672,
+      "thd_angle": 0.08102481284264666,
+      "command_amp_code": 1499.895239094092,
+      "requested_sine_amp_code": 1499.8838698064208,
+      "imu_amp_rad_s": 0.0973290689925344,
+      "motor_amp_rad_s": 0.134985653396147,
+      "gain_rad_s_per_code": [
+        3.0374288885689124e-05,
+        -5.734273874561518e-05
+      ],
+      "gain_mag_rad_s_per_code": 6.489057799217983e-05,
+      "phase_deg": -62.08995592017546,
+      "inverse_kv_point_code_per_rad_s": 7213.44681567481,
+      "inverse_ka_point_code_per_rad_s2": 270.92263508876533,
+      "motor_to_imu_mag": 1.3868996672155676,
+      "motor_to_imu_phase_deg": -96.96895797304272,
+      "imu_from_angle_mag": 1.0708107828451598,
+      "imu_from_angle_phase_deg": 5.600861689162498,
+      "cycle_count": 2,
+      "cycle_gain_cv": 0.056100587264319206,
+      "cycle_phase_sd_deg": 2.088144267982082,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999924199454903,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.1763137875132,
+          "imu_amp_rad_s": 0.10099382075160405,
+          "gain": [
+            2.1708993937492613e-05,
+            -6.372501167268232e-05
+          ],
+          "phase_deg": -71.18772925597142
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1490.2159458315712,
+          "imu_amp_rad_s": 0.08966483143465982,
+          "gain": [
+            1.5203799126530963e-05,
+            -5.821645239547343e-05
+          ],
+          "phase_deg": -75.36355554870363
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 33349,
+      "source_last_row": 37067,
+      "raw_samples": 3719,
+      "fit_samples": 2631,
+      "raw_duration_s": 6.809998000000007,
+      "total_cycles": 6.809998000000007,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 28,
+      "gap_count_gt_20ms": 28,
+      "status": "ok",
+      "r2_command": 0.9999990815660773,
+      "r2_requested_sine": 0.9999991470243333,
+      "r2_motor": 0.6509854006213207,
+      "r2_imu": 0.7430090591725506,
+      "r2_angle": 0.9280854424486051,
+      "thd_command": 2.3559712231005313e-05,
+      "thd_requested_sine": 1.644192744466101e-05,
+      "thd_motor": 0.406589078443962,
+      "thd_imu": 0.3627667451180391,
+      "thd_angle": 0.7136205152088623,
+      "command_amp_code": 1500.0006052421181,
+      "requested_sine_amp_code": 1500.0058020371257,
+      "imu_amp_rad_s": 0.1702651381575821,
+      "motor_amp_rad_s": 0.16502789930775097,
+      "gain_rad_s_per_code": [
+        0.00011347968749553265,
+        -2.6250976993942713e-06
+      ],
+      "gain_mag_rad_s_per_code": 0.0001135100463043475,
+      "phase_deg": -1.3251728313411342,
+      "inverse_kv_point_code_per_rad_s": 8807.436678345915,
+      "inverse_ka_point_code_per_rad_s2": 32.42627050520221,
+      "motor_to_imu_mag": 0.96924068598832,
+      "motor_to_imu_phase_deg": 174.60093829036677,
+      "imu_from_angle_mag": 1.0515737274578736,
+      "imu_from_angle_phase_deg": -8.27801528932802,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.3360613878783419,
+      "cycle_phase_sd_deg": 16.92598691666677,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 1.0000034645286071,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.995440872859,
+          "imu_amp_rad_s": 0.24274593240034875,
+          "gain": [
+            0.0001616275578576778,
+            -8.114297798315815e-06
+          ],
+          "phase_deg": -2.8740458699454705
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.1372740388647,
+          "imu_amp_rad_s": 0.2580724758154893,
+          "gain": [
+            0.00016522160135276805,
+            -4.792732813465727e-05
+          ],
+          "phase_deg": -16.17633775126759
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1500.0412653408523,
+          "imu_amp_rad_s": 0.10666044502828463,
+          "gain": [
+            6.481771951851282e-05,
+            2.9233290793776336e-05
+          ],
+          "phase_deg": 24.275741451671916
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 86788,
+      "source_last_row": 90607,
+      "raw_samples": 3820,
+      "fit_samples": 2722,
+      "raw_duration_s": 6.998495999999989,
+      "total_cycles": 6.998495999999989,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 30,
+      "gap_count_gt_20ms": 30,
+      "status": "ok",
+      "r2_command": 0.9999989590308536,
+      "r2_requested_sine": 0.9999990309730246,
+      "r2_motor": 0.6307547479989342,
+      "r2_imu": 0.6697096858961269,
+      "r2_angle": 0.8654399114327277,
+      "thd_command": 1.412302858639218e-05,
+      "thd_requested_sine": 1.028955608507975e-05,
+      "thd_motor": 0.4828020103444681,
+      "thd_imu": 0.4524364088023211,
+      "thd_angle": 0.8680448233399616,
+      "command_amp_code": 1500.0083235753968,
+      "requested_sine_amp_code": 1500.0016701694688,
+      "imu_amp_rad_s": 0.17900207354469047,
+      "motor_amp_rad_s": 0.1787721438881606,
+      "gain_rad_s_per_code": [
+        0.00011929395592127638,
+        -3.0932841410869404e-06
+      ],
+      "gain_mag_rad_s_per_code": 0.00011933405350579914,
+      "phase_deg": -1.4853428191105944,
+      "inverse_kv_point_code_per_rad_s": 8377.021976389271,
+      "inverse_ka_point_code_per_rad_s2": 34.57093781387755,
+      "motor_to_imu_mag": 0.9987154916589697,
+      "motor_to_imu_phase_deg": 172.68186166409936,
+      "imu_from_angle_mag": 1.0096061350228815,
+      "imu_from_angle_phase_deg": -3.0363546230219876,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.20170819804440696,
+      "cycle_phase_sd_deg": 19.269406626987433,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999955644206612,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9982038917246,
+          "imu_amp_rad_s": 0.2287959335617644,
+          "gain": [
+            0.00014667878909086244,
+            -4.184470467797665e-05
+          ],
+          "phase_deg": -15.922453387964598
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.9950898667278,
+          "imu_amp_rad_s": 0.2121352361489481,
+          "gain": [
+            0.00014141509303494955,
+            -1.583080487676823e-06
+          ],
+          "phase_deg": -0.6413745517683802
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9671410265846,
+          "imu_amp_rad_s": 0.20586471067036943,
+          "gain": [
+            0.0001343824611583598,
+            2.7890123484791286e-05
+          ],
+          "phase_deg": 11.724876571127131
+        },
+        {
+          "id": 4,
+          "command_amp_code": 1500.0026153053414,
+          "imu_amp_rad_s": 0.12752604027197062,
+          "gain": [
+            6.840382134189774e-05,
+            5.048607286856995e-05
+          ],
+          "phase_deg": 36.42952319241965
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 38345,
+      "source_last_row": 40268,
+      "raw_samples": 1924,
+      "fit_samples": 1332,
+      "raw_duration_s": 3.3970139999999986,
+      "total_cycles": 6.794027999999997,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 14,
+      "gap_count_gt_20ms": 14,
+      "status": "ok",
+      "r2_command": 0.9999950406130231,
+      "r2_requested_sine": 0.9999951251785303,
+      "r2_motor": 0.8491816838621498,
+      "r2_imu": 0.9626133663526248,
+      "r2_angle": 0.9846447059932335,
+      "thd_command": 6.516331869150775e-05,
+      "thd_requested_sine": 6.388986899805106e-05,
+      "thd_motor": 0.20699651751695247,
+      "thd_imu": 0.16097400426788955,
+      "thd_angle": 0.15078160379109032,
+      "command_amp_code": 1499.9784755726619,
+      "requested_sine_amp_code": 1500.0121675268133,
+      "imu_amp_rad_s": 0.24292467812402627,
+      "motor_amp_rad_s": 0.22031164843453754,
+      "gain_rad_s_per_code": [
+        0.00016078364418287632,
+        1.9419204197939287e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00016195210936695775,
+      "phase_deg": 6.886739814801534,
+      "inverse_kv_point_code_per_rad_s": 6130.115396205962,
+      "inverse_ka_point_code_per_rad_s2": -58.91804755746055,
+      "motor_to_imu_mag": 0.9069134109217856,
+      "motor_to_imu_phase_deg": -178.8620441621235,
+      "imu_from_angle_mag": 1.0646558634906993,
+      "imu_from_angle_phase_deg": 0.7221646937094358,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.1571705829611669,
+      "cycle_phase_sd_deg": 2.089812894774499,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 1.0000224616250835,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9493058452852,
+          "imu_amp_rad_s": 0.19364999140987893,
+          "gain": [
+            0.00012564068446832286,
+            2.970443622014724e-05
+          ],
+          "phase_deg": 13.301829903801886
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.8227501820256,
+          "imu_amp_rad_s": 0.2301868464116578,
+          "gain": [
+            0.00015143224594237978,
+            2.496332707706396e-05
+          ],
+          "phase_deg": 9.360915661753472
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.8093216850793,
+          "imu_amp_rad_s": 0.2839112636105127,
+          "gain": [
+            0.00018721765729374243,
+            2.7988785813541977e-05
+          ],
+          "phase_deg": 8.502670040905796
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 92061,
+      "source_last_row": 93971,
+      "raw_samples": 1911,
+      "fit_samples": 1329,
+      "raw_duration_s": 3.4984839999999906,
+      "total_cycles": 6.996967999999981,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 15,
+      "gap_count_gt_20ms": 15,
+      "status": "ok",
+      "r2_command": 0.999997692611159,
+      "r2_requested_sine": 0.9999977462406427,
+      "r2_motor": 0.9449159185165161,
+      "r2_imu": 0.9859718379133116,
+      "r2_angle": 0.9941604769571425,
+      "thd_command": 8.252282680144707e-05,
+      "thd_requested_sine": 6.227495272595907e-05,
+      "thd_motor": 0.1304712853397132,
+      "thd_imu": 0.13741806165017542,
+      "thd_angle": 0.06608030930109374,
+      "command_amp_code": 1499.9551747465246,
+      "requested_sine_amp_code": 1499.9817033538498,
+      "imu_amp_rad_s": 0.2942396448659994,
+      "motor_amp_rad_s": 0.2818814802248534,
+      "gain_rad_s_per_code": [
+        0.00019614201661017117,
+        -3.0433358249890275e-06
+      ],
+      "gain_mag_rad_s_per_code": 0.00019616562535991957,
+      "phase_deg": -0.888928902038875,
+      "inverse_kv_point_code_per_rad_s": 5097.119574648122,
+      "inverse_ka_point_code_per_rad_s2": 6.293528455652299,
+      "motor_to_imu_mag": 0.9579996616473142,
+      "motor_to_imu_phase_deg": -179.17564415101543,
+      "imu_from_angle_mag": 1.0318524574536638,
+      "imu_from_angle_phase_deg": -2.300325464859344,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.07452891228690606,
+      "cycle_phase_sd_deg": 1.5847916288255683,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 1.0000176862667445,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.8317913295687,
+          "imu_amp_rad_s": 0.34215616718143393,
+          "gain": [
+            0.00022755989536669445,
+            1.6113695281485644e-05
+          ],
+          "phase_deg": 4.050398475394644
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.9359912945147,
+          "imu_amp_rad_s": 0.3027976840971894,
+          "gain": [
+            0.00020170626594165022,
+            8.221194798377878e-06
+          ],
+          "phase_deg": 2.333983954598961
+        },
+        {
+          "id": 4,
+          "command_amp_code": 1500.0778106207204,
+          "imu_amp_rad_s": 0.2871637148306723,
+          "gain": [
+            0.00019143163281439246,
+            5.913664049900458e-07
+          ],
+          "phase_deg": 0.17699630344687467
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 4.0,
+      "source_first_row": 41669,
+      "source_last_row": 42587,
+      "raw_samples": 919,
+      "fit_samples": 645,
+      "raw_duration_s": 1.7488519999999994,
+      "total_cycles": 6.995407999999998,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 8,
+      "gap_count_gt_20ms": 8,
+      "status": "ok",
+      "r2_command": 0.9999841759297492,
+      "r2_requested_sine": 0.9999844556042288,
+      "r2_motor": 0.8534492334881993,
+      "r2_imu": 0.9923453704194033,
+      "r2_angle": 0.9959126899000279,
+      "thd_command": 0.001904354842219127,
+      "thd_requested_sine": 0.0014714845104412363,
+      "thd_motor": 0.7474244011631785,
+      "thd_imu": 0.05240797459309103,
+      "thd_angle": 0.02793078278616221,
+      "command_amp_code": 1499.9800947894619,
+      "requested_sine_amp_code": 1499.948675922594,
+      "imu_amp_rad_s": 0.33816471966684364,
+      "motor_amp_rad_s": 0.24973613578118015,
+      "gain_rad_s_per_code": [
+        0.00018174477857812774,
+        -0.00013339713889262995
+      ],
+      "gain_mag_rad_s_per_code": 0.00022544613814645903,
+      "phase_deg": -36.2779461237598,
+      "inverse_kv_point_code_per_rad_s": 3575.8257053819193,
+      "inverse_ka_point_code_per_rad_s2": 104.42898444843374,
+      "motor_to_imu_mag": 0.7385044070452341,
+      "motor_to_imu_phase_deg": -172.71960099706624,
+      "imu_from_angle_mag": 1.0187054150527537,
+      "imu_from_angle_phase_deg": -0.6158735111804794,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.02531789028355269,
+      "cycle_phase_sd_deg": 1.9749329216960274,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999790538107959,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9730704609558,
+          "imu_amp_rad_s": 0.328469157929434,
+          "gain": [
+            0.0001887038340922779,
+            -0.00011110616252134205
+          ],
+          "phase_deg": -30.488978095713442
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.8901151497996,
+          "imu_amp_rad_s": 0.3352821871850524,
+          "gain": [
+            0.00018807921983620332,
+            -0.00012081129987675821
+          ],
+          "phase_deg": -32.714362127852475
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.9119372039322,
+          "imu_amp_rad_s": 0.34881345680877685,
+          "gain": [
+            0.00018809442827696774,
+            -0.00013675803247622346
+          ],
+          "phase_deg": -36.019818685732176
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.8427081140765,
+          "imu_amp_rad_s": 0.3276283986773244,
+          "gain": [
+            0.00018384037856362508,
+            -0.0001179811511775274
+          ],
+          "phase_deg": -32.69066912093408
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 4.0,
+      "source_first_row": 95246,
+      "source_last_row": 96234,
+      "raw_samples": 989,
+      "fit_samples": 712,
+      "raw_duration_s": 1.7428510000000017,
+      "total_cycles": 6.971404000000007,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 7,
+      "gap_count_gt_20ms": 7,
+      "status": "ok",
+      "r2_command": 0.9999835834255701,
+      "r2_requested_sine": 0.9999832871654899,
+      "r2_motor": 0.8359275877011827,
+      "r2_imu": 0.9861344903011204,
+      "r2_angle": 0.9885777784466206,
+      "thd_command": 0.0006257527445503852,
+      "thd_requested_sine": 0.0006031161745058262,
+      "thd_motor": 0.4533092142995486,
+      "thd_imu": 0.07977224811375029,
+      "thd_angle": 0.049483182320310404,
+      "command_amp_code": 1499.9233320636627,
+      "requested_sine_amp_code": 1499.9053964942466,
+      "imu_amp_rad_s": 0.33050701303116553,
+      "motor_amp_rad_s": 0.2253603716143509,
+      "gain_rad_s_per_code": [
+        0.0001796156427668525,
+        -0.00012764020596433607
+      ],
+      "gain_mag_rad_s_per_code": 0.0002203492711700397,
+      "phase_deg": -35.39873099139968,
+      "inverse_kv_point_code_per_rad_s": 3699.3116489055524,
+      "inverse_ka_point_code_per_rad_s2": 104.59824550508252,
+      "motor_to_imu_mag": 0.6818626011820823,
+      "motor_to_imu_phase_deg": -174.6155496798347,
+      "imu_from_angle_mag": 0.9940568659546242,
+      "imu_from_angle_phase_deg": 2.2753200911518445,
+      "cycle_count": 5,
+      "cycle_gain_cv": 0.05125349820088107,
+      "cycle_phase_sd_deg": 0.5795023602052817,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999880423425433,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9489031628386,
+          "imu_amp_rad_s": 0.2858023469200305,
+          "gain": [
+            0.00015649439942072463,
+            -0.00010869923523411552
+          ],
+          "phase_deg": -34.783405583208484
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.2143983210497,
+          "imu_amp_rad_s": 0.32006444638901577,
+          "gain": [
+            0.00017219754050254582,
+            -0.00012595411450433972
+          ],
+          "phase_deg": -36.18365237062287
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.614750013866,
+          "imu_amp_rad_s": 0.3162219308140146,
+          "gain": [
+            0.00017150245014996567,
+            -0.00012268883979890067
+          ],
+          "phase_deg": -35.57904368715597
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.8988637988496,
+          "imu_amp_rad_s": 0.32692785025075133,
+          "gain": [
+            0.0001757066852822315,
+            -0.00012898293640227078
+          ],
+          "phase_deg": -36.28168438026925
+        },
+        {
+          "id": 4,
+          "command_amp_code": 1499.5322069359672,
+          "imu_amp_rad_s": 0.3322327951468918,
+          "gain": [
+            0.00017863171513121887,
+            -0.00013106674548341544
+          ],
+          "phase_deg": -36.26846772578721
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 8.0,
+      "source_first_row": 43778,
+      "source_last_row": 44241,
+      "raw_samples": 464,
+      "fit_samples": 262,
+      "raw_duration_s": 0.7854799999999926,
+      "total_cycles": 6.283839999999941,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 3,
+      "gap_count_gt_20ms": 3,
+      "status": "ok",
+      "r2_command": 0.9999391860890734,
+      "r2_requested_sine": 0.9999393002010362,
+      "r2_motor": 0.6818861559307754,
+      "r2_imu": 0.9410272744036475,
+      "r2_angle": 0.94979332645577,
+      "thd_command": 0.0005478865832033522,
+      "thd_requested_sine": 0.0005400526381080144,
+      "thd_motor": 0.35476087592703737,
+      "thd_imu": 0.0586406767507515,
+      "thd_angle": 0.05597158619989256,
+      "command_amp_code": 1499.6279163440154,
+      "requested_sine_amp_code": 1499.666644062293,
+      "imu_amp_rad_s": 0.10380127748947818,
+      "motor_amp_rad_s": 0.12467464798554986,
+      "gain_rad_s_per_code": [
+        3.183507325484682e-05,
+        -6.146269294133622e-05
+      ],
+      "gain_mag_rad_s_per_code": 6.921802158934076e-05,
+      "phase_deg": -62.61775561167638,
+      "inverse_kv_point_code_per_rad_s": 6644.579310010738,
+      "inverse_ka_point_code_per_rad_s2": 255.21333651081676,
+      "motor_to_imu_mag": 1.2010897264553175,
+      "motor_to_imu_phase_deg": -101.09576884484223,
+      "imu_from_angle_mag": 1.1472188937308856,
+      "imu_from_angle_phase_deg": 2.2259846299275985,
+      "cycle_count": 2,
+      "cycle_gain_cv": 0.045208364360192654,
+      "cycle_phase_sd_deg": 5.96445355129736,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 1.0000258248848635,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1498.9431840018597,
+          "imu_amp_rad_s": 0.09847071565894731,
+          "gain": [
+            2.860622105881271e-05,
+            -5.9138063524754984e-05
+          ],
+          "phase_deg": -64.18605105406102
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1490.475762730348,
+          "imu_amp_rad_s": 0.10718675213940251,
+          "gain": [
+            4.400949198844031e-05,
+            -5.687577208406672e-05
+          ],
+          "phase_deg": -52.26791350169066
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 1,
+      "pose_center_deg": -15.0,
+      "frequency_hz": 8.0,
+      "source_first_row": 97390,
+      "source_last_row": 97903,
+      "raw_samples": 514,
+      "fit_samples": 263,
+      "raw_duration_s": 0.8190039999999783,
+      "total_cycles": 6.552031999999826,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 3,
+      "gap_count_gt_20ms": 3,
+      "status": "ok",
+      "r2_command": 0.9999330299509197,
+      "r2_requested_sine": 0.9999325998080462,
+      "r2_motor": 0.6749483189255979,
+      "r2_imu": 0.9518647765550626,
+      "r2_angle": 0.9583113401678689,
+      "thd_command": 0.0002589485338809486,
+      "thd_requested_sine": 0.00024322514831093286,
+      "thd_motor": 0.43709869983010613,
+      "thd_imu": 0.10501832730654954,
+      "thd_angle": 0.09453339588591138,
+      "command_amp_code": 1499.8262044451562,
+      "requested_sine_amp_code": 1499.7805060444314,
+      "imu_amp_rad_s": 0.0902290439595512,
+      "motor_amp_rad_s": 0.13337544708818144,
+      "gain_rad_s_per_code": [
+        3.424238233241681e-05,
+        -4.9463569431420925e-05
+      ],
+      "gain_mag_rad_s_per_code": 6.015966629475607e-05,
+      "phase_deg": -55.306120708767196,
+      "inverse_kv_point_code_per_rad_s": 9461.35057675769,
+      "inverse_ka_point_code_per_rad_s2": 271.89721587820793,
+      "motor_to_imu_mag": 1.47818752405237,
+      "motor_to_imu_phase_deg": -103.85548029981055,
+      "imu_from_angle_mag": 1.1056189293809588,
+      "imu_from_angle_phase_deg": 1.516994636351171,
+      "cycle_count": 1,
+      "cycle_gain_cv": 0.0,
+      "cycle_phase_sd_deg": -0.0,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999695308692504,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1511.0650929891674,
+          "imu_amp_rad_s": 0.13681182378582973,
+          "gain": [
+            4.593013827579251e-05,
+            -7.802507822202896e-05
+          ],
+          "phase_deg": -59.51643693485753
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 45653,
+      "source_last_row": 49501,
+      "raw_samples": 3849,
+      "fit_samples": 2698,
+      "raw_duration_s": 6.920990000000003,
+      "total_cycles": 6.920990000000003,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 29,
+      "gap_count_gt_20ms": 29,
+      "status": "ok",
+      "r2_command": 0.9999990427240066,
+      "r2_requested_sine": 0.9999990965612137,
+      "r2_motor": 0.6903185688559739,
+      "r2_imu": 0.8298705134979891,
+      "r2_angle": 0.8160936116475429,
+      "thd_command": 1.977164071567421e-05,
+      "thd_requested_sine": 1.4410540897684684e-05,
+      "thd_motor": 0.5139998773508232,
+      "thd_imu": 0.3798873639297362,
+      "thd_angle": 0.26715718989534093,
+      "command_amp_code": 1499.9848475927104,
+      "requested_sine_amp_code": 1499.9900233053756,
+      "imu_amp_rad_s": 0.18526712762418154,
+      "motor_amp_rad_s": 0.16475333381745114,
+      "gain_rad_s_per_code": [
+        0.00012069696821543733,
+        2.6222519879333946e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00012351266609226906,
+      "phase_deg": 12.25754295281171,
+      "inverse_kv_point_code_per_rad_s": 7911.764808065394,
+      "inverse_ka_point_code_per_rad_s2": -273.57194765442205,
+      "motor_to_imu_mag": 0.8892745082746515,
+      "motor_to_imu_phase_deg": 173.09974430375547,
+      "imu_from_angle_mag": 1.103708131007907,
+      "imu_from_angle_phase_deg": 2.8965482993472134,
+      "cycle_count": 5,
+      "cycle_gain_cv": 0.2540774322434933,
+      "cycle_phase_sd_deg": 15.447384519631559,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 1.000003450509966,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.9895563420234,
+          "imu_amp_rad_s": 0.24035139720156798,
+          "gain": [
+            0.00015989299499072327,
+            -1.0469350240574169e-05
+          ],
+          "phase_deg": -3.746221295793242
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.008921274353,
+          "imu_amp_rad_s": 0.1882380747191663,
+          "gain": [
+            0.00011559840864876183,
+            4.883723128677806e-05
+          ],
+          "phase_deg": 22.902755550138423
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.0231107111806,
+          "imu_amp_rad_s": 0.14114479426243443,
+          "gain": [
+            7.235097240665163e-05,
+            6.0159960348548e-05
+          ],
+          "phase_deg": 39.74358238113231
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9846929897108,
+          "imu_amp_rad_s": 0.15882418399513643,
+          "gain": [
+            0.00010380171107720232,
+            2.0894943642585475e-05
+          ],
+          "phase_deg": 11.381353475284941
+        },
+        {
+          "id": 4,
+          "command_amp_code": 1500.0373122049655,
+          "imu_amp_rad_s": 0.2786273440583825,
+          "gain": [
+            0.0001855110238902204,
+            9.358770439939201e-06
+          ],
+          "phase_deg": 2.8880431324492233
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 99251,
+      "source_last_row": 103062,
+      "raw_samples": 3812,
+      "fit_samples": 2691,
+      "raw_duration_s": 6.998484999999988,
+      "total_cycles": 6.998484999999988,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 30,
+      "gap_count_gt_20ms": 30,
+      "status": "ok",
+      "r2_command": 0.999999021035764,
+      "r2_requested_sine": 0.9999990921245598,
+      "r2_motor": 0.7324728810464642,
+      "r2_imu": 0.8198299001008922,
+      "r2_angle": 0.7745970400828202,
+      "thd_command": 2.5527815582043024e-05,
+      "thd_requested_sine": 2.4911536246546255e-05,
+      "thd_motor": 0.3656959947249457,
+      "thd_imu": 0.33912206429836383,
+      "thd_angle": 0.3399482043191427,
+      "command_amp_code": 1500.0025452720224,
+      "requested_sine_amp_code": 1499.9942750878843,
+      "imu_amp_rad_s": 0.17728655265021578,
+      "motor_amp_rad_s": 0.16529833578475364,
+      "gain_rad_s_per_code": [
+        0.00011407470488714341,
+        3.091981688376431e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00011819083454826088,
+      "phase_deg": 15.165571445552406,
+      "inverse_kv_point_code_per_rad_s": 8166.232781210349,
+      "inverse_ka_point_code_per_rad_s2": -352.2811832807727,
+      "motor_to_imu_mag": 0.9323794349528881,
+      "motor_to_imu_phase_deg": 174.12585285173432,
+      "imu_from_angle_mag": 0.9991466339649351,
+      "imu_from_angle_phase_deg": 3.727407570399943,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.14640610646092522,
+      "cycle_phase_sd_deg": 15.022559832831245,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999944865532634,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.029059060777,
+          "imu_amp_rad_s": 0.16937777333329126,
+          "gain": [
+            0.00011236119738974348,
+            -1.1182954163584775e-05
+          ],
+          "phase_deg": -5.683749848135117
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.0292261341692,
+          "imu_amp_rad_s": 0.147800868153391,
+          "gain": [
+            9.471944931160698e-05,
+            2.714368117898695e-05
+          ],
+          "phase_deg": 15.990674258892636
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1500.0597044703995,
+          "imu_amp_rad_s": 0.20985448653237998,
+          "gain": [
+            0.00012024509985288942,
+            7.150108276032426e-05
+          ],
+          "phase_deg": 30.736894532108114
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 50905,
+      "source_last_row": 52819,
+      "raw_samples": 1915,
+      "fit_samples": 1351,
+      "raw_duration_s": 3.49831300000001,
+      "total_cycles": 6.99662600000002,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 15,
+      "gap_count_gt_20ms": 15,
+      "status": "ok",
+      "r2_command": 0.9999965923167826,
+      "r2_requested_sine": 0.9999966592972268,
+      "r2_motor": 0.9065228033238021,
+      "r2_imu": 0.9552598503653049,
+      "r2_angle": 0.8649367671850219,
+      "thd_command": 5.1413984312542055e-05,
+      "thd_requested_sine": 2.3614908051574442e-05,
+      "thd_motor": 0.19794600238577323,
+      "thd_imu": 0.19836902728592998,
+      "thd_angle": 0.4041606575099765,
+      "command_amp_code": 1500.0235349751222,
+      "requested_sine_amp_code": 1499.999368759512,
+      "imu_amp_rad_s": 0.28897902064513,
+      "motor_amp_rad_s": 0.2698631857489169,
+      "gain_rad_s_per_code": [
+        0.00019231629702359294,
+        1.1328395042400865e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00019264965776015153,
+      "phase_deg": 3.3711135245778445,
+      "inverse_kv_point_code_per_rad_s": 5181.7875661274375,
+      "inverse_ka_point_code_per_rad_s2": -24.289693662438502,
+      "motor_to_imu_mag": 0.9338504405837558,
+      "motor_to_imu_phase_deg": 175.79047316507197,
+      "imu_from_angle_mag": 1.053970423830104,
+      "imu_from_angle_phase_deg": 8.516535542722377,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.051599911307234,
+      "cycle_phase_sd_deg": 12.261010784399415,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999838894423676,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0082975933765,
+          "imu_amp_rad_s": 0.291349660551434,
+          "gain": [
+            0.00018563931637518818,
+            -5.713253628073229e-05
+          ],
+          "phase_deg": -17.106322774290486
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.0199624719885,
+          "imu_amp_rad_s": 0.29987461411971167,
+          "gain": [
+            0.0001993227285691588,
+            -1.5360887807170738e-05
+          ],
+          "phase_deg": -4.406812382400831
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.0142697971269,
+          "imu_amp_rad_s": 0.2723968876512251,
+          "gain": [
+            0.00017910777776806972,
+            2.9959687983183046e-05
+          ],
+          "phase_deg": 9.496055775873822
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9805713991732,
+          "imu_amp_rad_s": 0.2633773836605253,
+          "gain": [
+            0.0001703516276345581,
+            4.255803816976319e-05
+          ],
+          "phase_deg": 14.026788017852242
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 104453,
+      "source_last_row": 106365,
+      "raw_samples": 1913,
+      "fit_samples": 1341,
+      "raw_duration_s": 3.397490999999974,
+      "total_cycles": 6.794981999999948,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 14,
+      "gap_count_gt_20ms": 14,
+      "status": "ok",
+      "r2_command": 0.9999960258632772,
+      "r2_requested_sine": 0.9999961097804035,
+      "r2_motor": 0.9079009649602866,
+      "r2_imu": 0.9595209972743077,
+      "r2_angle": 0.9218621736929353,
+      "thd_command": 8.424310402194439e-05,
+      "thd_requested_sine": 6.407375714487659e-05,
+      "thd_motor": 0.15280374631153185,
+      "thd_imu": 0.16853930766939357,
+      "thd_angle": 0.3628365920558308,
+      "command_amp_code": 1500.017935585379,
+      "requested_sine_amp_code": 1500.001324869689,
+      "imu_amp_rad_s": 0.30400064533284765,
+      "motor_amp_rad_s": 0.2855185612275681,
+      "gain_rad_s_per_code": [
+        0.00020224419283970034,
+        -1.304823337874596e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.0002026646736155271,
+      "phase_deg": -3.6914483185862217,
+      "inverse_kv_point_code_per_rad_s": 4924.021641874681,
+      "inverse_ka_point_code_per_rad_s2": 25.280504968328323,
+      "motor_to_imu_mag": 0.9392037997648207,
+      "motor_to_imu_phase_deg": 178.9675030724716,
+      "imu_from_angle_mag": 1.060566277603588,
+      "imu_from_angle_phase_deg": -7.7839905813233665,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.008704111535091196,
+      "cycle_phase_sd_deg": 4.0506937528604094,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999889263219485,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.1370111220901,
+          "imu_amp_rad_s": 0.3660985100611072,
+          "gain": [
+            0.000242529202448529,
+            -2.7143293627744248e-05
+          ],
+          "phase_deg": -6.3858343058182125
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.1789537340542,
+          "imu_amp_rad_s": 0.3655565247899247,
+          "gain": [
+            0.00024307515439134122,
+            -1.7091249581965903e-05
+          ],
+          "phase_deg": -4.0219966949613735
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.106115759788,
+          "imu_amp_rad_s": 0.35911865858871966,
+          "gain": [
+            0.00023903638432511736,
+            1.31077828022787e-05
+          ],
+          "phase_deg": 3.1387239345713116
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 4.0,
+      "source_first_row": 54207,
+      "source_last_row": 55144,
+      "raw_samples": 938,
+      "fit_samples": 654,
+      "raw_duration_s": 1.6999979999999937,
+      "total_cycles": 6.799991999999975,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 7,
+      "gap_count_gt_20ms": 7,
+      "status": "ok",
+      "r2_command": 0.999967741761024,
+      "r2_requested_sine": 0.9999679784519356,
+      "r2_motor": 0.8301816251451172,
+      "r2_imu": 0.9929101630761855,
+      "r2_angle": 0.9992081354321221,
+      "thd_command": 0.000644211022390103,
+      "thd_requested_sine": 0.000606248195857192,
+      "thd_motor": 0.5506962500030762,
+      "thd_imu": 0.11980149653406261,
+      "thd_angle": 0.17597205433465957,
+      "command_amp_code": 1500.0156086726424,
+      "requested_sine_amp_code": 1499.949537063059,
+      "imu_amp_rad_s": 0.3197167942600341,
+      "motor_amp_rad_s": 0.22375545972393515,
+      "gain_rad_s_per_code": [
+        0.00017434629139579532,
+        -0.00012260919895464074
+      ],
+      "gain_mag_rad_s_per_code": 0.00021314231159431075,
+      "phase_deg": -35.11684076913332,
+      "inverse_kv_point_code_per_rad_s": 3837.7207532084863,
+      "inverse_ka_point_code_per_rad_s2": 107.38505707949867,
+      "motor_to_imu_mag": 0.6998551960393702,
+      "motor_to_imu_phase_deg": -172.17784395546298,
+      "imu_from_angle_mag": 1.031428969294753,
+      "imu_from_angle_phase_deg": 2.592660551875325,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.012168849255970716,
+      "cycle_phase_sd_deg": 0.6107687107808812,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999559527186241,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.7257236704477,
+          "imu_amp_rad_s": 0.3298924349846562,
+          "gain": [
+            0.00018105642585150293,
+            -0.00012491884036171293
+          ],
+          "phase_deg": -34.603511612840165
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1498.9675034741463,
+          "imu_amp_rad_s": 0.3396925004067404,
+          "gain": [
+            0.00018778882569689198,
+            -0.00012684998405671923
+          ],
+          "phase_deg": -34.038739698011874
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.6627594249114,
+          "imu_amp_rad_s": 0.33533238161326445,
+          "gain": [
+            0.00018727270690918813,
+            -0.00012218107807299513
+          ],
+          "phase_deg": -33.12136586683591
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 4.0,
+      "source_first_row": 107777,
+      "source_last_row": 108752,
+      "raw_samples": 976,
+      "fit_samples": 677,
+      "raw_duration_s": 1.7088439999999991,
+      "total_cycles": 6.835375999999997,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 7,
+      "gap_count_gt_20ms": 7,
+      "status": "ok",
+      "r2_command": 0.9999703199709558,
+      "r2_requested_sine": 0.999970339948414,
+      "r2_motor": 0.8777141734274414,
+      "r2_imu": 0.9944920767682601,
+      "r2_angle": 0.9949712282148361,
+      "thd_command": 0.0003529415682928515,
+      "thd_requested_sine": 0.00034116410670643793,
+      "thd_motor": 0.3217573945499514,
+      "thd_imu": 0.05021265611345965,
+      "thd_angle": 0.04972544949978696,
+      "command_amp_code": 1499.9898523396428,
+      "requested_sine_amp_code": 1499.9456227976914,
+      "imu_amp_rad_s": 0.2992885665607351,
+      "motor_amp_rad_s": 0.22535475556378406,
+      "gain_rad_s_per_code": [
+        0.00015488044744670895,
+        -0.0001257898843909556
+      ],
+      "gain_mag_rad_s_per_code": 0.00019952706086238717,
+      "phase_deg": -39.08260873235222,
+      "inverse_kv_point_code_per_rad_s": 3890.388602253668,
+      "inverse_ka_point_code_per_rad_s2": 125.71938500300291,
+      "motor_to_imu_mag": 0.7529681409264677,
+      "motor_to_imu_phase_deg": -179.27776791363735,
+      "imu_from_angle_mag": 0.9878987511470092,
+      "imu_from_angle_phase_deg": -2.144150158013835,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.02283315962370144,
+      "cycle_phase_sd_deg": 0.37140689992737336,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999705134392194,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.3003487324938,
+          "imu_amp_rad_s": 0.29615764882232554,
+          "gain": [
+            0.00015328784739880268,
+            -0.00012458395145006668
+          ],
+          "phase_deg": -39.10231786427794
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1499.6470622234165,
+          "imu_amp_rad_s": 0.308106181284674,
+          "gain": [
+            0.00015751332515247365,
+            -0.00013191007012923467
+          ],
+          "phase_deg": -39.944604726632626
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1500.1391585842662,
+          "imu_amp_rad_s": 0.3110210686141739,
+          "gain": [
+            0.00015939085642253622,
+            -0.0001325877614783297
+          ],
+          "phase_deg": -39.755053749602475
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1500.3846661262392,
+          "imu_amp_rad_s": 0.31528318061483124,
+          "gain": [
+            0.00016082075575763008,
+            -0.00013525294965267856
+          ],
+          "phase_deg": -40.06439765824002
+        }
+      ],
+      "strict_usable": true,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 8.0,
+      "source_first_row": 56541,
+      "source_last_row": 56992,
+      "raw_samples": 452,
+      "fit_samples": 381,
+      "raw_duration_s": 0.8732700000000051,
+      "total_cycles": 6.986160000000041,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 4,
+      "gap_count_gt_20ms": 4,
+      "status": "ok",
+      "r2_command": 0.999934828806678,
+      "r2_requested_sine": 0.9999354969081788,
+      "r2_motor": 0.768438557333482,
+      "r2_imu": 0.9527797024976885,
+      "r2_angle": 0.9898853320001918,
+      "thd_command": 0.00040999131534623937,
+      "thd_requested_sine": 0.0003912445116798901,
+      "thd_motor": 0.3470043760422686,
+      "thd_imu": 0.04514762981609783,
+      "thd_angle": 0.0246941512817889,
+      "command_amp_code": 1499.7510340000658,
+      "requested_sine_amp_code": 1499.726449642584,
+      "imu_amp_rad_s": 0.10916675967962886,
+      "motor_amp_rad_s": 0.14731980791073856,
+      "gain_rad_s_per_code": [
+        3.895725117013014e-05,
+        -6.148743952064777e-05
+      ],
+      "gain_mag_rad_s_per_code": 7.278992126344088e-05,
+      "phase_deg": -57.64244456968187,
+      "inverse_kv_point_code_per_rad_s": 7352.682386687133,
+      "inverse_ka_point_code_per_rad_s2": 230.87348246428922,
+      "motor_to_imu_mag": 1.349493273804932,
+      "motor_to_imu_phase_deg": -123.48899660628963,
+      "imu_from_angle_mag": 1.0249601537406312,
+      "imu_from_angle_phase_deg": -2.010338164723854,
+      "cycle_count": 1,
+      "cycle_gain_cv": 0.0,
+      "cycle_phase_sd_deg": 8.537736462515939e-07,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999836077075964,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1499.2861626067636,
+          "imu_amp_rad_s": 0.11437218704985719,
+          "gain": [
+            3.3412770612915254e-05,
+            -6.857769817866311e-05
+          ],
+          "phase_deg": -64.02349749077325
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 2,
+      "pose_center_deg": -10.0,
+      "frequency_hz": 8.0,
+      "source_first_row": 110087,
+      "source_last_row": 110600,
+      "raw_samples": 514,
+      "fit_samples": 262,
+      "raw_duration_s": 0.8239260000000002,
+      "total_cycles": 6.591408000000001,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 3,
+      "gap_count_gt_20ms": 3,
+      "status": "ok",
+      "r2_command": 0.9999243101070446,
+      "r2_requested_sine": 0.9999241107586957,
+      "r2_motor": 0.7386045304778089,
+      "r2_imu": 0.9619937094455489,
+      "r2_angle": 0.9924936298849203,
+      "thd_command": 0.0005862895218239294,
+      "thd_requested_sine": 0.0005844527320398239,
+      "thd_motor": 0.3592605391916394,
+      "thd_imu": 0.09190912502751053,
+      "thd_angle": 0.07186876875952881,
+      "command_amp_code": 1499.6487629069397,
+      "requested_sine_amp_code": 1499.6234925495764,
+      "imu_amp_rad_s": 0.0929115298169348,
+      "motor_amp_rad_s": 0.1457616473167418,
+      "gain_rad_s_per_code": [
+        3.434175339853744e-05,
+        -5.156676577111751e-05
+      ],
+      "gain_mag_rad_s_per_code": 6.19555272641534e-05,
+      "phase_deg": -56.33770302230416,
+      "inverse_kv_point_code_per_rad_s": 8946.689200833636,
+      "inverse_ka_point_code_per_rad_s2": 267.26366746369246,
+      "motor_to_imu_mag": 1.5688219492665605,
+      "motor_to_imu_phase_deg": -111.0523946928896,
+      "imu_from_angle_mag": 1.0839963465999807,
+      "imu_from_angle_phase_deg": -6.689412642736057,
+      "cycle_count": 1,
+      "cycle_gain_cv": 0.0,
+      "cycle_phase_sd_deg": 8.537736462515939e-07,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999831491493286,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1509.7719752246965,
+          "imu_amp_rad_s": 0.11661797820878292,
+          "gain": [
+            2.303594264186984e-05,
+            -7.372712823881229e-05
+          ],
+          "phase_deg": -72.64865510877729
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 3,
+      "pose_center_deg": -5.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 58391,
+      "source_last_row": 62202,
+      "raw_samples": 3812,
+      "fit_samples": 2662,
+      "raw_duration_s": 6.897856999999988,
+      "total_cycles": 6.897856999999988,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 29,
+      "gap_count_gt_20ms": 29,
+      "status": "ok",
+      "r2_command": 0.9999990055078041,
+      "r2_requested_sine": 0.9999990738962169,
+      "r2_motor": 0.7220149502044209,
+      "r2_imu": 0.8746867469616622,
+      "r2_angle": 0.965010205373938,
+      "thd_command": 1.9284413387380703e-05,
+      "thd_requested_sine": 1.4245840550560771e-05,
+      "thd_motor": 0.5006398887187966,
+      "thd_imu": 0.35931629319072456,
+      "thd_angle": 0.13594539178115622,
+      "command_amp_code": 1500.0114853070215,
+      "requested_sine_amp_code": 1500.005419996972,
+      "imu_amp_rad_s": 0.18936406866773706,
+      "motor_amp_rad_s": 0.17214220376398554,
+      "gain_rad_s_per_code": [
+        0.00011613670895091371,
+        4.9489829499007866e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00012624174582835152,
+      "phase_deg": 23.08051477979345,
+      "inverse_kv_point_code_per_rad_s": 7287.247689644589,
+      "inverse_ka_point_code_per_rad_s2": -494.2311399875051,
+      "motor_to_imu_mag": 0.9090542095714607,
+      "motor_to_imu_phase_deg": 175.3097242475713,
+      "imu_from_angle_mag": 1.0058181691552304,
+      "imu_from_angle_phase_deg": 4.036146652207091,
+      "cycle_count": 3,
+      "cycle_gain_cv": 0.10586443675239789,
+      "cycle_phase_sd_deg": 4.220174952022764,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999959564909277,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0702978332283,
+          "imu_amp_rad_s": 0.2200819020831769,
+          "gain": [
+            0.00013505688227487584,
+            5.731275114944305e-05
+          ],
+          "phase_deg": 22.994430153210253
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.952786576877,
+          "imu_amp_rad_s": 0.1868602094828537,
+          "gain": [
+            0.00012131658726290484,
+            2.8316298933213518e-05
+          ],
+          "phase_deg": 13.138095974406365
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9533223546684,
+          "imu_amp_rad_s": 0.24267644735003085,
+          "gain": [
+            0.00015599723782302777,
+            4.290279734441506e-05
+          ],
+          "phase_deg": 15.377465809514321
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 3,
+      "pose_center_deg": -5.0,
+      "frequency_hz": 1.0,
+      "source_first_row": 111945,
+      "source_last_row": 115766,
+      "raw_samples": 3822,
+      "fit_samples": 2699,
+      "raw_duration_s": 6.998860000000008,
+      "total_cycles": 6.998860000000008,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 30,
+      "gap_count_gt_20ms": 30,
+      "status": "ok",
+      "r2_command": 0.9999989840634459,
+      "r2_requested_sine": 0.9999990588518235,
+      "r2_motor": 0.7270239078396994,
+      "r2_imu": 0.8747420551902253,
+      "r2_angle": 0.9645470540712505,
+      "thd_command": 2.5812291996079286e-05,
+      "thd_requested_sine": 1.2580441688280765e-05,
+      "thd_motor": 0.5090465175905624,
+      "thd_imu": 0.3622740766732232,
+      "thd_angle": 0.1436107073662092,
+      "command_amp_code": 1500.014796983996,
+      "requested_sine_amp_code": 1500.000316076571,
+      "imu_amp_rad_s": 0.18098066060977303,
+      "motor_amp_rad_s": 0.16505123836740537,
+      "gain_rad_s_per_code": [
+        0.00010627526206902964,
+        5.7119301360472784e-05
+      ],
+      "gain_mag_rad_s_per_code": 0.00012065258354361683,
+      "phase_deg": 28.25650202647335,
+      "inverse_kv_point_code_per_rad_s": 7300.606365062652,
+      "inverse_ka_point_code_per_rad_s2": -624.4961519039658,
+      "motor_to_imu_mag": 0.9119827378864841,
+      "motor_to_imu_phase_deg": 174.7839816250083,
+      "imu_from_angle_mag": 0.9948342652077184,
+      "imu_from_angle_phase_deg": 5.4208112699279765,
+      "cycle_count": 4,
+      "cycle_gain_cv": 0.11979391223236746,
+      "cycle_phase_sd_deg": 5.914158947754985,
+      "saturation_fraction": 0.0,
+      "command_requested_amp_ratio": 0.9999903461569485,
+      "cycles": [
+        {
+          "id": 0,
+          "command_amp_code": 1500.0886937895332,
+          "imu_amp_rad_s": 0.20985931071527325,
+          "gain": [
+            0.00012252600344215292,
+            6.751896565677926e-05
+          ],
+          "phase_deg": 28.857324608722198
+        },
+        {
+          "id": 1,
+          "command_amp_code": 1500.039230542289,
+          "imu_amp_rad_s": 0.160657635100268,
+          "gain": [
+            9.342564977198125e-05,
+            5.236934467998993e-05
+          ],
+          "phase_deg": 29.27262206663616
+        },
+        {
+          "id": 2,
+          "command_amp_code": 1499.9788636980636,
+          "imu_amp_rad_s": 0.19949805060818432,
+          "gain": [
+            0.00012867001766626632,
+            3.3662729699536225e-05
+          ],
+          "phase_deg": 14.661156941738502
+        },
+        {
+          "id": 3,
+          "command_amp_code": 1499.9745013306333,
+          "imu_amp_rad_s": 0.22506816007258282,
+          "gain": [
+            0.0001382048130008881,
+            5.842798290063885e-05
+          ],
+          "phase_deg": 22.916878658474854
+        }
+      ],
+      "strict_usable": false,
+      "candidate_usable": true
+    },
+    {
+      "pose_index": 3,
+      "pose_center_deg": -5.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 63568,
+      "source_last_row": 64641,
+      "raw_samples": 1074,
+      "fit_samples": 484,
+      "raw_duration_s": 1.9054749999999956,
+      "total_cycles": 3.810949999999991,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 8,
+      "gap_count_gt_20ms": 8,
+      "status": "too_short",
+      "strict_usable": false,
+      "candidate_usable": false
+    },
+    {
+      "pose_index": 3,
+      "pose_center_deg": -5.0,
+      "frequency_hz": 2.0,
+      "source_first_row": 117012,
+      "source_last_row": 118038,
+      "raw_samples": 1027,
+      "fit_samples": 487,
+      "raw_duration_s": 1.8753660000000139,
+      "total_cycles": 3.7507320000000277,
+      "discard_cycles_first": 1,
+      "discard_cycles_last": 1,
+      "gap_count_gt_3ms": 8,
+      "gap_count_gt_20ms": 8,
+      "status": "too_short",
+      "strict_usable": false,
+      "candidate_usable": false
+    }
+  ],
+  "models": {
+    "0": {
+      "status": "positive_zero_delay",
+      "candidate_points": 3,
+      "frequencies_hz": [
+        1.0,
+        2.0,
+        4.0
+      ],
+      "zero_delay_kv_code_per_rad_s": 6042.882396943939,
+      "zero_delay_ka_code_per_rad_s2": 54.69303773452913,
+      "zero_delay_relative_inverse_rms": 0.4167748011083134,
+      "positive_zero_delay": true,
+      "with_equivalent_delay": {
+        "kv": 5349.406159597413,
+        "ka": 34.53162434667876,
+        "equivalent_delay_ms": 10.0,
+        "relative_inverse_rms": 0.36066549880254156
+      },
+      "point_rows": [
+        {
+          "frequency_hz": 1.0,
+          "kv_point": 8531.854284331794,
+          "ka_point": -341.5911500904085
+        },
+        {
+          "frequency_hz": 2.0,
+          "kv_point": 5821.796929029878,
+          "ka_point": -41.8956566640613
+        },
+        {
+          "frequency_hz": 4.0,
+          "kv_point": 3774.995977470145,
+          "ka_point": 103.60797307323536
+        }
+      ]
+    },
+    "1": {
+      "status": "positive_zero_delay",
+      "candidate_points": 3,
+      "frequencies_hz": [
+        1.0,
+        2.0,
+        4.0
+      ],
+      "zero_delay_kv_code_per_rad_s": 5938.4465149852,
+      "zero_delay_ka_code_per_rad_s2": 77.35314252601178,
+      "zero_delay_relative_inverse_rms": 0.38055414296807205,
+      "positive_zero_delay": true,
+      "with_equivalent_delay": {
+        "kv": 5253.028283840809,
+        "ka": 44.2903356170237,
+        "equivalent_delay_ms": 10.0,
+        "relative_inverse_rms": 0.3172235891582534
+      },
+      "point_rows": [
+        {
+          "frequency_hz": 1.0,
+          "kv_point": 8586.85586006624,
+          "ka_point": 33.57327067504809
+        },
+        {
+          "frequency_hz": 2.0,
+          "kv_point": 5591.637286675318,
+          "ka_point": -20.415296645830182
+        },
+        {
+          "frequency_hz": 4.0,
+          "kv_point": 3636.8463982140406,
+          "ka_point": 104.53149430965748
+        }
+      ]
+    },
+    "2": {
+      "status": "positive_zero_delay",
+      "candidate_points": 3,
+      "frequencies_hz": [
+        1.0,
+        2.0,
+        4.0
+      ],
+      "zero_delay_kv_code_per_rad_s": 5660.818905996536,
+      "zero_delay_ka_code_per_rad_s2": 74.04275323337667,
+      "zero_delay_relative_inverse_rms": 0.36431590048389034,
+      "positive_zero_delay": true,
+      "with_equivalent_delay": {
+        "kv": 5222.05731558986,
+        "ka": 43.745376723598085,
+        "equivalent_delay_ms": 10.0,
+        "relative_inverse_rms": 0.3249415894400168
+      },
+      "point_rows": [
+        {
+          "frequency_hz": 1.0,
+          "kv_point": 8042.468966978416,
+          "ka_point": -311.54574688253626
+        },
+        {
+          "frequency_hz": 2.0,
+          "kv_point": 5068.834950756221,
+          "ka_point": 1.758216362618254
+        },
+        {
+          "frequency_hz": 4.0,
+          "kv_point": 3871.152800254969,
+          "ka_point": 116.21316870831082
+        }
+      ]
+    },
+    "3": {
+      "status": "insufficient_candidate_frequencies",
+      "candidate_points": 1
+    }
+  }
+}

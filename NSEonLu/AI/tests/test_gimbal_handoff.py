@@ -703,7 +703,8 @@ common = ROOT.parent / "common/board_link"
 # 来源a4d5d4a仅用简化PID替身；现在编译生产PID及重置函数，覆盖接管积分清理。
 controller_header = re.sub(r"^#include[^\n]*", "", (ROOT / "modules/algorithm/controller.h").read_text(encoding="utf-8"), flags=re.M)
 controller_source = re.sub(r"^#include[^\n]*", "", (ROOT / "modules/algorithm/controller.c").read_text(encoding="utf-8"), flags=re.M)
-parts = ['#include "board_protocol.h"', '#include "stability_control.h"', 'NSEHealthSnapshot nse_health;', '#include "nse_board_config.h"', f'#include "{(ROOT / "application/gimbal/gimbal.h").as_posix()}"',
+parts = ['#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 0\n#define GIMBAL_PITCH_PID_TEST_ENABLE 0\n#define GIMBAL_PITCH_IDENTIFY_ENABLE 0',
+         '#include "board_protocol.h"', '#include "stability_control.h"', 'NSEHealthSnapshot nse_health;', '#include "nse_board_config.h"', f'#include "{(ROOT / "application/gimbal/gimbal.h").as_posix()}"',
          constants, enums, '#include <string.h>\n#include <stdlib.h>', controller_header,
          'static float DWT_GetDeltaT(uint32_t *counter) { *counter+=1000;return .001f; }',
          controller_source, stubs, home_config,
