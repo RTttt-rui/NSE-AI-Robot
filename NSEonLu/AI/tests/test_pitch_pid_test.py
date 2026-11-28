@@ -43,7 +43,7 @@ volatile uint8_t gimbal_pitch_test_aborted;
 volatile GimbalPitchTestDebug gimbal_pitch_test_debug;
 static struct {
     int gimbal_mode, vision_control_valid;
-    float pitch_target_acceleration;
+    float pitch_speed_feedforward, pitch_target_acceleration;
     uint32_t vision_rx_tick_ms;
 } gimbal_cmd_recv;
 static struct {

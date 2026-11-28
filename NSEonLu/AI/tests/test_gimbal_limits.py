@@ -30,35 +30,37 @@ stubs = r'''
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
-/* 来源ef61d93旧stub无加速度；现验证两种前馈的边界方向。 */
-static struct { float yaw, pitch, yaw_speed_feedforward, yaw_target_acceleration; } gimbal_cmd_send;
+/* 来源ef61d93旧stub无加速度；现验证两轴速度前馈与Yaw加速度前馈的边界方向。 */
+static struct { float yaw, pitch, yaw_speed_feedforward, pitch_speed_feedforward, yaw_target_acceleration; } gimbal_cmd_send;
 static float LimitFloat(float x, float lo, float hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }
-static void check(float yaw, float pitch, float ff,
-                  float expected_yaw, float expected_pitch, float expected_ff) {
+static void check(float yaw, float pitch, float yaw_ff, float pitch_ff,
+                  float expected_yaw, float expected_pitch, float expected_yaw_ff, float expected_pitch_ff) {
     gimbal_cmd_send.yaw = yaw;
     gimbal_cmd_send.pitch = pitch;
-    gimbal_cmd_send.yaw_speed_feedforward = ff;
+    gimbal_cmd_send.yaw_speed_feedforward = yaw_ff;
+    gimbal_cmd_send.pitch_speed_feedforward = pitch_ff;
     GimbalLimitCommand();
     assert(fabsf(gimbal_cmd_send.yaw - expected_yaw) < 0.0001f);
     assert(fabsf(gimbal_cmd_send.pitch - expected_pitch) < 0.0001f);
-    assert(fabsf(gimbal_cmd_send.yaw_speed_feedforward - expected_ff) < 0.0001f);
+    assert(fabsf(gimbal_cmd_send.yaw_speed_feedforward - expected_yaw_ff) < 0.0001f);
+    assert(fabsf(gimbal_cmd_send.pitch_speed_feedforward - expected_pitch_ff) < 0.0001f);
 }
 int main(void) {
     const float lo = GIMBAL_YAW_ABS_MIN_ANGLE, hi = GIMBAL_YAW_ABS_MAX_ANGLE;
     const float pl = GIMBAL_PITCH_ABS_MIN_ANGLE, ph = GIMBAL_PITCH_ABS_MAX_ANGLE;
     const float mid = (lo + hi) * 0.5f, pm = (pl + ph) * 0.5f;
     assert(lo < hi && pl < ph);
-    check(mid, pm, 12, mid, pm, 12); // Interior commands remain unchanged.
-    check(hi, ph, 12, hi, ph, 0);    // Outward feedforward at either endpoint stops.
-    check(lo, pl, -12, lo, pl, 0);
-    check(hi, pm, -12, hi, pm, -12); // Inward commands remain available.
-    check(lo, pm, 12, lo, pm, 12);
-    check(hi + 720, ph + 100, 12, hi, ph, 0); // Multi-turn values clamp, never wrap.
-    check(lo - 720, pl - 100, -12, lo, pl, 0);
-    check(hi + 1, pm, -12, hi, pm, -12);
-    check(lo - 1, pm, 12, lo, pm, 12);
+    check(mid, pm, 12, 8, mid, pm, 12, 8); // Interior commands remain unchanged.
+    check(hi, ph, 12, 8, hi, ph, 0, 0);    // Outward feedforward at either endpoint stops.
+    check(lo, pl, -12, -8, lo, pl, 0, 0);
+    check(hi, pm, -12, -8, hi, pm, -12, -8); // Inward commands remain available.
+    check(lo, pm, 12, 8, lo, pm, 12, 8);
+    check(hi + 720, ph + 100, 12, 8, hi, ph, 0, 0); // Multi-turn values clamp, never wrap.
+    check(lo - 720, pl - 100, -12, -8, lo, pl, 0, 0);
+    check(hi + 1, pm, -12, 8, hi, pm, -12, 8);
+    check(lo - 1, pm, 12, -8, lo, pm, 12, -8);
     gimbal_cmd_send.yaw=hi; gimbal_cmd_send.yaw_target_acceleration=100;
     GimbalLimitCommand(); assert(gimbal_cmd_send.yaw_target_acceleration==0);
     gimbal_cmd_send.yaw=lo; gimbal_cmd_send.yaw_target_acceleration=-100;

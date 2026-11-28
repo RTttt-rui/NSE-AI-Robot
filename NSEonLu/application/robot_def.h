@@ -286,6 +286,7 @@ typedef struct
     float yaw;
     float pitch;
     float yaw_speed_feedforward; // rad/s，叠加到yaw位置环输出后进入速度PID
+    float pitch_speed_feedforward; // rad/s，视觉pitch_vel映射后作为速度环参考前馈
     /* 仅本板发布订阅的诊断/前馈数据，不改变29字节视觉线协议或CAN2协议。 */
     float yaw_target_acceleration, pitch_target_acceleration; // rad/s^2，方向已映射
     uint32_t vision_rx_tick_ms;

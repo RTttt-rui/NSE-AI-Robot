@@ -143,10 +143,13 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #define GIMBAL_JSCOPE_OFF   0
 #define GIMBAL_JSCOPE_PITCH 1
 #define GIMBAL_JSCOPE_YAW   2
-/* Pitch开环台架测试，启用后使用同一手动机械档。 */
+/* Pitch台架/辨识测试默认关闭，恢复遥控器左下档的正常pitch控制。 */
 #ifndef GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
-/* 台架测试配置。设为 0 关闭开环扫频。 */
+#if 0 /* 来源2026-11-28台架测试配置：原默认开启开环扫频，测试结束后停用。 */
 #define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 1
+#endif
+/* 来源2026-11-28台架测试配置：测试结束后关闭，左下档回到遥控器pitch目标。 */
+#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 0
 #endif
 #ifndef GIMBAL_PITCH_OPEN_LOOP_AMPLITUDE_CODE
 #define GIMBAL_PITCH_OPEN_LOOP_AMPLITUDE_CODE 1500.0f
@@ -154,14 +157,20 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 /* Pitch闭环测试只覆盖左下机械保持模式的pitch目标。
  * 前馈独立开关作用于正常pitch轨迹，归中/重置保持原路径；详见同目录测试说明。 */
 #ifndef GIMBAL_PITCH_IDENTIFY_ENABLE
+#if 0 /* 来源04a05d5：旧默认在开环关闭时自动启用闭环正弦辨识，测试结束后停用。 */
 #if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
 #define GIMBAL_PITCH_IDENTIFY_ENABLE 0
-#else /* 来源04a05d5及当前分姿态工作区配置：不开启开环时仍使用原默认值。 */
+#else
 #define GIMBAL_PITCH_IDENTIFY_ENABLE 1 // 闭环正弦辨识，输出兼容yaw辨识的前四路
 #endif
 #endif
+#define GIMBAL_PITCH_IDENTIFY_ENABLE 0
+#endif
 #ifndef GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
-#define GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE 1 // 单次运行自动扫0.25/0.5/1/2/4Hz
+#if 0 /* 来源2026-11-28辨识配置：原默认自动扫频，辨识结束后停用。 */
+#define GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE 1
+#endif
+#define GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE 0 // 测试结束后关闭自动扫频
 #endif
 #ifndef GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE
 #if !GIMBAL_PITCH_IDENTIFY_ENABLE || !GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE
@@ -171,17 +180,20 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #endif
 #endif
 #ifndef GIMBAL_PITCH_PID_TEST_ENABLE
+#if 0 /* 来源04a05d5：旧默认在开环关闭时自动启用闭环PID测试，测试结束后停用。 */
 #if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
 #define GIMBAL_PITCH_PID_TEST_ENABLE 0
-#else /* 来源04a05d5及当前分姿态工作区配置。 */
+#else
 #define GIMBAL_PITCH_PID_TEST_ENABLE 1
 #endif
 #endif
+#define GIMBAL_PITCH_PID_TEST_ENABLE 0
+#endif
 #ifndef GIMBAL_PITCH_SPEED_FF_ENABLE
-#define GIMBAL_PITCH_SPEED_FF_ENABLE 0 // 目标速度(rad/s)直通速度环参考
+#define GIMBAL_PITCH_SPEED_FF_ENABLE 1 // 阶段一启用目标速度(rad/s)直通速度环参考
 #endif
 #ifndef GIMBAL_PITCH_VOLTAGE_FF_ENABLE
-#define GIMBAL_PITCH_VOLTAGE_FF_ENABLE 0 // 输出侧Kv*目标速度
+#define GIMBAL_PITCH_VOLTAGE_FF_ENABLE 1 // 输出侧Kv*目标速度
 #endif
 #ifndef GIMBAL_PITCH_ACC_FF_ENABLE
 #define GIMBAL_PITCH_ACC_FF_ENABLE 0 // 输出侧Ka*目标加速度
@@ -206,8 +218,8 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
 #define GIMBAL_PITCH_PID_TEST_GUARD_DEG 28.0f // 实际角接近±30°前锁存退出激励并回中心
 #define GIMBAL_PITCH_IDENTIFY_POSITIONS_DEG {-20.0f, -15.0f, -10.0f, -5.0f, 0.0f, 5.0f, 10.0f}
 #define GIMBAL_PITCH_IDENTIFY_MOTOR_DIR 1.0f // 编码器速度符号需现场核对，仅用于诊断
-/* 未辨识pitch，系数默认0；不可借用yaw值。调试器可改以下有单位的变量。 */
-#define GIMBAL_PITCH_KV_CODE_PER_RAD_S 0.0f
+/* 2026-11-28按用户指定启用输出侧Kv；单位code/(rad/s)，Ka仍保持关闭。 */
+#define GIMBAL_PITCH_KV_CODE_PER_RAD_S 5300.0f
 #define GIMBAL_PITCH_KA_CODE_PER_RAD_S2 0.0f
 #define GIMBAL_PITCH_FF_ENABLE (GIMBAL_PITCH_SPEED_FF_ENABLE || \
     GIMBAL_PITCH_VOLTAGE_FF_ENABLE || GIMBAL_PITCH_ACC_FF_ENABLE)

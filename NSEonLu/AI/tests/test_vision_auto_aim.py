@@ -44,7 +44,7 @@ stubs = r'''
 typedef struct { uint8_t mode; float yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc; } Vision_Recv_Data_s;
 static struct { struct { float Yaw, YawTotalAngle, Roll; } gimbal_imu_data; } gimbal_fetch_data;
 /* 来源ef61d93旧stub只有角度/速度；现携带同帧加速度与接收时间。 */
-static struct { int gimbal_mode; float yaw_speed_feedforward, yaw, pitch;
+static struct { int gimbal_mode; float yaw_speed_feedforward, pitch_speed_feedforward, yaw, pitch;
     float yaw_target_acceleration, pitch_target_acceleration;
     uint32_t vision_rx_tick_ms; uint8_t vision_control_valid; } gimbal_cmd_send;
 static struct { int shoot_mode, friction_mode, load_mode; float shoot_rate; } shoot_cmd_send;

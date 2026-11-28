@@ -68,16 +68,17 @@ typedef struct { float Gyro[3], Roll, Pitch, Yaw, YawTotalAngle; } Attitude;
 // 来源a4d5d4a旧替身：typedef struct { float MaxOut, Output; } PID;
 // 当前使用实际PID结构/初始化函数，验证切换时积分和历史值真正被清理。
 typedef PIDInstance PID;
-typedef struct { float angle_zero_deg,target_acceleration; uint32_t vision_rx_tick_ms; uint8_t vision_valid; } DJIMotorTraceContext;
+typedef struct { float angle_zero_deg,target_acceleration; uint32_t vision_rx_tick_ms; uint8_t vision_valid, local_trajectory_valid; } DJIMotorTraceContext;
 typedef struct {
     struct { unsigned int ecd; float speed_aps, angle_single_round, total_angle; } measure;
+    struct { uint8_t voltage_feedforward_merge; } motor_settings;
     struct { PID angle_PID, speed_PID; float pid_ref; } motor_controller;
     unsigned int feed_cnt;
     int daemon, stop_flag, angle_source, speed_source;
     DJIMotorTraceContext trace_context;
 } DJIMotorInstance;
 /* 来源ef61d93旧Cmd只有角度/速度/模式；新增本板同帧诊断字段。 */
-typedef struct { float yaw, pitch, yaw_speed_feedforward; gimbal_mode_e gimbal_mode;
+typedef struct { float yaw, pitch, yaw_speed_feedforward, pitch_speed_feedforward; gimbal_mode_e gimbal_mode;
     float yaw_target_acceleration,pitch_target_acceleration;
     uint32_t vision_rx_tick_ms, reset_id; uint8_t vision_control_valid, reset_phase; } Cmd;
 // 来源3719544旧替身为空操作；现在检查坐标源切换时必须持有临界区。
@@ -87,6 +88,7 @@ static unsigned critical_depth;
 volatile float gimbal_yaw_acc_ff_k=1;
 volatile float gimbal_yaw_voltage_ff_k=1;
 volatile float gimbal_yaw_friction_ff_k=1;
+volatile float gimbal_pitch_kv_code_per_rad_s=5300.0f;
 static float yaw_friction_feedforward;
 static float yaw_velocity_voltage_feedforward,yaw_model_feedforward;
 static float yaw_acceleration_feedforward;
@@ -116,6 +118,7 @@ static PID_Init_Config_s yaw_normal_angle_config={.Kp=GIMBAL_YAW_POSITION_KP,.Ma
 static PID_Init_Config_s yaw_normal_speed_config={.Kp=GIMBAL_YAW_SPEED_KP,.Ki=GIMBAL_YAW_SPEED_KI,
     .MaxOut=GIMBAL_YAW_TORQUE_LIMIT,.IntegralLimit=GIMBAL_YAW_SPEED_INTEGRAL_LIMIT};
 static float yaw_angle_feed, yaw_speed_feedforward, pitch_angle_feed, pitch_speed_feed;
+static float pitch_speed_feedforward, pitch_model_feedforward, pitch_gravity_comp;
 // 来源a4d5d4a：static float now; 浮点替身不能精确覆盖UINT32_MAX附近的HAL时钟。
 static uint32_t now;
 static int online=1;
@@ -658,11 +661,18 @@ int main(void) {
     NSEPositionTrajectory expected_pitch=pitch_trajectory;
     float expected_pitch_ref=NSEPositionStep(&expected_pitch,7,imu.Roll,now+1,1,
         GIMBAL_PITCH_TRAJECTORY_SPEED_DEG_S,GIMBAL_PITCH_TRAJECTORY_ACCEL_DEG_S2);
+    float expected_pitch_acceleration=(expected_pitch.velocity-pitch_trajectory.velocity)*17.45329252f;
     yaw_motor->motor_controller.angle_PID.Iout=123;yaw_motor->motor_controller.speed_PID.Iout=999;
     now+=1;GimbalTask();
     near(pitch_motor->motor_controller.pid_ref,expected_pitch_ref);
     assert(pitch_motor->trace_context.vision_valid);
+#if GIMBAL_PITCH_FF_ENABLE
+    near(pitch_motor->trace_context.target_acceleration,expected_pitch_acceleration);
+    assert(pitch_motor->trace_context.local_trajectory_valid);
+#else
     near(pitch_motor->trace_context.target_acceleration,3);
+    assert(!pitch_motor->trace_context.local_trajectory_valid);
+#endif
     near(yaw_motor->motor_controller.pid_ref,23);
     near(yaw_speed_feedforward,0);near(yaw_velocity_voltage_feedforward,0);
     near(yaw_acceleration_feedforward,0);near(yaw_friction_feedforward,0);near(yaw_model_feedforward,0);

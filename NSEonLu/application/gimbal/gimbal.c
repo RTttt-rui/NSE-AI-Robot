@@ -427,6 +427,17 @@ static void GimbalSetPitchReference(float target)
         if ((pitch_angle_feed >= GIMBAL_PITCH_ABS_MAX_ANGLE && acceleration > 0.0f) ||
             (pitch_angle_feed <= GIMBAL_PITCH_ABS_MIN_ANGLE && acceleration < 0.0f)) acceleration = 0.0f;
     }
+    uint8_t vision_speed_valid =
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE &&
+        gimbal_cmd_recv.vision_control_valid &&
+        isfinite(gimbal_cmd_recv.pitch_speed_feedforward);
+    if (vision_speed_valid)
+        velocity = gimbal_cmd_recv.pitch_speed_feedforward;
+    if (((pitch_angle_feed >= GIMBAL_PITCH_ABS_MAX_ANGLE ||
+          applied >= GIMBAL_PITCH_ABS_MAX_ANGLE) && velocity > 0.0f) ||
+        ((pitch_angle_feed <= GIMBAL_PITCH_ABS_MIN_ANGLE ||
+          applied <= GIMBAL_PITCH_ABS_MIN_ANGLE) && velocity < 0.0f))
+        velocity = 0.0f;
 #if GIMBAL_PITCH_PID_TEST_ENABLE
     if (pitch_test_active && gimbal_pitch_test_aborted &&
         gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE)
@@ -616,6 +627,7 @@ void GimbalInit()
             .tx_id = 2,
         },
         .controller_param_init_config = {
+#if 0 /* 来源辨识前工作区配置20/0/0、70/200/0；停用原因：最终辨识报告建议成套更新。当前参数见下方NSE_PITCH_IDENTIFIED_CANDIDATE。 */
             .angle_PID = {
                 .Kp = 20, // 输入deg、输出按现有内环rad/s解释；与yaw同样保留调参尺度
                 .Ki = 0,
@@ -632,6 +644,24 @@ void GimbalInit()
                 .IntegralLimit = 2500,
                 .MaxOut = GIMBAL_PITCH_TORQUE_LIMIT, // 力矩限幅,3D打印小云台需取小值
             },
+#else /* NSE_PITCH_IDENTIFIED_CANDIDATE：AI/辨识结果_最终辨识/report.md，等待下一轮实机复测。 */
+            .angle_PID = {
+                .Kp = 2.0f,
+                .Ki = 0.0f,
+                .Kd = 0.0f,
+                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
+                .IntegralLimit = 100.0f,
+                .MaxOut = 500.0f,
+            },
+            .speed_PID = {
+                .Kp = 1800.0f,
+                .Ki = 3000.0f,
+                .Kd = 0.0f,
+                .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
+                .IntegralLimit = 6000.0f,
+                .MaxOut = GIMBAL_PITCH_TORQUE_LIMIT,
+            },
+#endif
             // 电控pitch反馈：INS.Roll(实际绕Y)，抬枪正；速度为原机体系Gyro[1](rad/s)。
             .other_angle_feedback_ptr = &pitch_angle_feed,
             .other_speed_feedback_ptr = &pitch_speed_feed,
@@ -979,6 +1009,7 @@ static uint8_t GimbalUpdateYawHome(void)
         return 0u; // 同周期交还正常IMU闭环，不再覆盖遥控目标。
 
     yaw_speed_feedforward = 0.0f;
+    pitch_speed_feedforward = 0.0f;
     if (gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
         gimbal_cmd_recv.reset_phase >= RZ_SMALL)
     {
@@ -1015,6 +1046,7 @@ void GimbalTask()
     // 获取云台控制数据
     // 后续增加未收到数据的处理
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
+    pitch_speed_feedforward = 0.0f;
 
     // 更新 pitch 重力补偿前馈量,供 pitch 电机电流前馈通道使用
     GimbalPitchGravityComp();

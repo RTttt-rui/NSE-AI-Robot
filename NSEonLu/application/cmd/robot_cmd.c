@@ -63,6 +63,11 @@ static void GimbalLimitCommand(void)
     if ((gimbal_cmd_send.yaw >= GIMBAL_YAW_ABS_MAX_ANGLE && gimbal_cmd_send.yaw_speed_feedforward > 0.0f) ||
         (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE && gimbal_cmd_send.yaw_speed_feedforward < 0.0f))
         gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    if ((gimbal_cmd_send.pitch >= GIMBAL_PITCH_ABS_MAX_ANGLE &&
+         gimbal_cmd_send.pitch_speed_feedforward > 0.0f) ||
+        (gimbal_cmd_send.pitch <= GIMBAL_PITCH_ABS_MIN_ANGLE &&
+         gimbal_cmd_send.pitch_speed_feedforward < 0.0f))
+        gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
     /* 新增角加速度前馈同样不能在软件目标边界继续向外推动。 */
     if ((gimbal_cmd_send.yaw >= GIMBAL_YAW_ABS_MAX_ANGLE && gimbal_cmd_send.yaw_target_acceleration > 0.0f) ||
         (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE && gimbal_cmd_send.yaw_target_acceleration < 0.0f))
@@ -165,6 +170,7 @@ static void VisionAutoAimSet()
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
     gimbal_cmd_send.vision_control_valid = 0u;
     gimbal_cmd_send.yaw_target_acceleration = 0.0f;
     gimbal_cmd_send.pitch_target_acceleration = 0.0f;
@@ -203,6 +209,12 @@ static void VisionAutoAimSet()
             float ff_rad_s = ff_deg_s * 0.01745329252f;
             if (isfinite(ff_rad_s))
                 gimbal_cmd_send.yaw_speed_feedforward = ff_rad_s;
+        }
+        if (isfinite(vision_frame.pitch_vel))
+        {
+            float ff_rad_s = vision_frame.pitch_vel * VISION_PITCH_DIR * 0.01745329252f;
+            if (isfinite(ff_rad_s))
+                gimbal_cmd_send.pitch_speed_feedforward = ff_rad_s;
         }
         gimbal_cmd_send.yaw_target_acceleration = isfinite(vision_frame.yaw_acc) ?
             vision_frame.yaw_acc * VISION_YAW_DIR * 0.01745329252f : 0.0f;
@@ -391,6 +403,7 @@ void RobotCMDTask(void)
     memset(&shoot_cmd_send, 0, sizeof(shoot_cmd_send));
     /* 诊断有效位每周期重置，只有同周期有效视觉分支能置位。 */
     gimbal_cmd_send.vision_control_valid = 0u;
+    gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
     shoot_cmd_send.shoot_mode = SHOOT_OFF;
     shoot_cmd_send.load_mode = LOAD_STOP;
     shoot_cmd_send.friction_mode = FRICTION_OFF;
@@ -423,6 +436,7 @@ void RobotCMDTask(void)
     {
         gimbal_cmd_send.gimbal_mode = GIMBAL_ZERO_FORCE;
         gimbal_cmd_send.yaw_speed_feedforward = 0;
+        gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
         memset(remote_copy, 0, sizeof(remote_copy));
         remote_seen = 0;
     }
@@ -432,6 +446,7 @@ void RobotCMDTask(void)
         gimbal_cmd_send.reset_id = rezero.id;
         gimbal_cmd_send.reset_phase = rezero.phase;
         gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+        gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
         gimbal_cmd_send.yaw_target_acceleration = 0.0f;
         gimbal_cmd_send.pitch_target_acceleration = 0.0f;
     }
@@ -660,6 +675,11 @@ static void GimbalLimitCommand(void)
         (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE &&
          gimbal_cmd_send.yaw_speed_feedforward < 0.0f))
         gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    if ((gimbal_cmd_send.pitch >= GIMBAL_PITCH_ABS_MAX_ANGLE &&
+         gimbal_cmd_send.pitch_speed_feedforward > 0.0f) ||
+        (gimbal_cmd_send.pitch <= GIMBAL_PITCH_ABS_MIN_ANGLE &&
+         gimbal_cmd_send.pitch_speed_feedforward < 0.0f))
+        gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
 }
 
 /**
@@ -756,6 +776,7 @@ static void VisionAutoAimSet()
 
     gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
     gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
 
     if (control_active)
     {

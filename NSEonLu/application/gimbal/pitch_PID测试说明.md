@@ -1,20 +1,20 @@
 # Pitch PID 与前馈测试
 
-本入口用于上板 `NSEonLu`。当前源码已启用七姿态开环扫频。把 `GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE` 设为 `0` 后，原七姿态闭环辨识默认生效。原 PID、方向、60 deg/s 与 180 deg/s² 轨迹约束、±30°目标边界以及 ±20000 最终命令上限适用于闭环定位。实际角度还受惯性和机械止挡影响。
+本入口用于上板 `NSEonLu`。当前源码默认关闭 Pitch 开环测试、闭环辨识和 PID 测试，遥控器左下机械档按 `gimbal_cmd_recv.pitch` 正常控制 Pitch。速度参考前馈和输出侧 Kv 前馈保持启用，当前 `Kv=5300 code/(rad/s)`；Ka 前馈关闭。原 PID、方向、60 deg/s 与 180 deg/s² 轨迹约束、±30°目标边界以及 ±20000 最终命令上限适用于闭环定位。实际角度还受惯性和机械止挡影响。
 
 ## 开关与入口
 
-以下为闭环配置。先将同目录 `gimbal.h` 的开环宏设为 `0`，再选择闭环宏并重新编译。
+以下为测试开关及参数。当前源码默认不启动任何 Pitch 测试；需要测试时，按对应章节手动启用测试宏并重新编译。
 
 | 宏 | 默认 | 作用 |
 |---|---:|---|
-| `GIMBAL_PITCH_PID_TEST_ENABLE` | 1（开环开启时为0） | 左下机械模式使用闭环测试目标，覆盖 pitch 摇杆目标 |
+| `GIMBAL_PITCH_PID_TEST_ENABLE` | 0 | 左下机械模式使用闭环测试目标，覆盖 pitch 摇杆目标 |
 | `GIMBAL_PITCH_PID_TEST_WAVE` | 1（辨识时为2） | 1 往复阶跃，2 正弦；都经过原轨迹限制 |
-| `GIMBAL_PITCH_IDENTIFY_ENABLE` | 1（开环开启时为0） | 选择闭环正弦辨识采集布局 |
-| `GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE` | 1 | 单次运行自动扫0.25/0.5/1/2/4Hz |
-| `GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE` | 1（关闭闭环辨识或自动扫频时为0） | 一次完成下20、15、10、5、0、上5、上10度的分姿态辨识 |
-| `GIMBAL_PITCH_SPEED_FF_ENABLE` | 0 | 轨迹速度加入速度环参考，系数1 |
-| `GIMBAL_PITCH_VOLTAGE_FF_ENABLE` | 0 | 输出叠加 Kv × 轨迹速度 |
+| `GIMBAL_PITCH_IDENTIFY_ENABLE` | 0 | 选择闭环正弦辨识采集布局 |
+| `GIMBAL_PITCH_IDENTIFY_SWEEP_ENABLE` | 0 | 单次运行自动扫0.25/0.5/1/2/4Hz |
+| `GIMBAL_PITCH_IDENTIFY_POSITION_SWEEP_ENABLE` | 0 | 一次完成下20、15、10、5、0、上5、上10度的分姿态辨识 |
+| `GIMBAL_PITCH_SPEED_FF_ENABLE` | 1 | 轨迹速度加入速度环参考，系数1 |
+| `GIMBAL_PITCH_VOLTAGE_FF_ENABLE` | 1 | 输出叠加 Kv × 轨迹速度 |
 | `GIMBAL_PITCH_ACC_FF_ENABLE` | 0 | 输出叠加 Ka × 轨迹加速度 |
 
 单频测试参数：中心 `CENTER_DEG=0`，幅值 `AMPLITUDE_DEG=2`，完整周期 `PERIOD_MS=4000`，准备段 `SETTLE_MS=2000`。准备段先沿原轨迹去中心；到时按时间开始测试，**不是检测已稳定后自动开始**。中心 ± 幅值应留在 ±28°以内，原始测试目标还会钳到 −30°～+30°。准备时间可按实际稳定时间加长。
@@ -93,7 +93,7 @@ u = PID_speed(ω_loop_ref − ω_fb) + u_gravity + Kv*ω_trajectory + Ka*α_traj
 
 ## 七姿态开环扫频
 
-源码中的 `GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE` 已设为 `1`，可直接构建上板。也可在仓库根目录使用独立构建目录。
+源码中的 `GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE` 默认为 `0`。需要进行开环测试时，再按下面的命令显式启用并构建上板。也可在仓库根目录使用独立构建目录。
 
 ```powershell
 cmake -S NSEonLu -B NSEonLu/build/pitch-open-loop -G Ninja '-DCMAKE_C_FLAGS=-DGIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE=1'
@@ -126,7 +126,7 @@ python skills/gimbal-feedforward-tuning/scripts/identify_feedforward.py pose_0.c
 
 ## 验证记录
 
-2026-11-28：源码已启用七姿态开环。上板开环、原闭环和两套测试全关三种配置均已编译。上板 16 项 Python 回归和 2 项 C 测试通过，其中开环用例覆盖 28 档、CAN 输出与 RTT 分段、基线冻结、闭环接回和故障锁存。待烧录后进行台架实测。
+2026-11-28：当前默认关闭 Pitch 开环、闭环辨识和 PID 测试宏，遥控器左下机械档恢复使用遥控器 Pitch 目标；速度参考和 Kv 前馈保持启用，Kv=5300。上板目标编译通过，16 项 Python 回归、2 项 C 测试和 28 组 Pitch 宏组合回归通过。未烧录，尚未实机验证。
 
 2026-11-26：已实现；默认关闭、测试加全部前馈开启、辨识开启三种上板配置均编译通过。26组宏组合回归、完整上板15项Python回归及2项生产头文件C测试通过。链接器仍提示newlib的未实现系统调用警告。未执行烧录、驱动电机或实机采集，尚未实机验证，Kv/Ka仍为0。
 
