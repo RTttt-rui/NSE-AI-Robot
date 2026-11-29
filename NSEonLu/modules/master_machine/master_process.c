@@ -46,6 +46,7 @@ static uint8_t vision_usb_tx_buffer[VISION_USB_TX_BUF_SIZE];
  */
 static volatile uint32_t vision_data_seq;
 static volatile uint32_t vision_frame_id;
+static Vision_Fire_Event_s vision_fire_event;
 static volatile uint32_t vision_rx_tick_ms; /* eabc876：有效帧实际接收时的HAL tick。 */
 
 volatile uint32_t vision_debug_rx_callback_cnt;
@@ -157,6 +158,15 @@ static void VisionCommitFrame(const uint8_t *data)
     uint32_t rx_tick_ms = HAL_GetTick();
     vision_data_seq++;
     __DMB();
+    /* 来源d27cb77只保留最新mode，单帧2会被1覆盖；现将上升沿与帧一起提交。
+     * 非法帧在上方返回，既不触发事件，也不能把持续2重新武装。 */
+    if (parsed.mode == VISION_RX_MODE_CONTROL_AND_FIRE &&
+        vision_recv_data.mode != VISION_RX_MODE_CONTROL_AND_FIRE)
+    {
+        if (++vision_fire_event.sequence == 0u)
+            ++vision_fire_event.sequence;
+        vision_fire_event.rx_tick_ms = rx_tick_ms;
+    }
     vision_recv_data.mode = parsed.mode;
     vision_recv_data.yaw = VisionWireAngleToDegree(parsed.yaw);
     vision_recv_data.yaw_vel = VisionWireAngleToDegree(parsed.yaw_vel);
@@ -515,6 +525,58 @@ uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id)
     return VisionGetTimedSnapshot(snapshot, frame_id, NULL);
 }
 
+uint8_t VisionGetFireSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
+                            uint32_t *rx_tick_ms, Vision_Fire_Event_s *fire_event)
+{
+    uint32_t seq_begin;
+    uint32_t seq_end;
+    uint32_t snapshot_frame_id;
+    uint32_t snapshot_tick_ms;
+    Vision_Fire_Event_s snapshot_fire_event;
+
+    if (snapshot == NULL)
+        return 0;
+
+    /*
+     * 读取步骤：
+     * 1. 记录复制前的顺序号，奇数说明回调正在写，立即重试；
+     * 2. 把视觉结构体和帧编号复制到本地；
+     * 3. 再读一次顺序号；
+     * 4. 两次顺序号相同且为偶数，说明复制期间没有回调修改数据，本次快照有效。
+     */
+    for (;;)
+    {
+        seq_begin = vision_data_seq;
+        if (seq_begin & 1u)
+            continue; // 奇数：写入尚未完成，不能复制
+        __DMB();
+        memcpy(snapshot, &vision_recv_data, sizeof(*snapshot));
+        snapshot_frame_id = vision_frame_id;
+        snapshot_tick_ms = vision_rx_tick_ms;
+        snapshot_fire_event = vision_fire_event;
+        __DMB();
+        seq_end = vision_data_seq;
+        if (seq_begin == seq_end && !(seq_end & 1u))
+            break; // 复制前后顺序号未改变，本地快照是一整帧一致的数据
+    }
+
+    if (frame_id != NULL)
+        *frame_id = snapshot_frame_id;
+    if (rx_tick_ms != NULL)
+        *rx_tick_ms = snapshot_tick_ms;
+    if (fire_event != NULL)
+        *fire_event = snapshot_fire_event;
+    return 1;
+}
+
+uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
+                             uint32_t *rx_tick_ms)
+{
+    return VisionGetFireSnapshot(snapshot, frame_id, rx_tick_ms, NULL);
+}
+
+/* 来源d27cb77：旧快照不带开火事件。停用，当前接口见上方。 */
+#if 0 /* NSE_VISION_TIMED_WITHOUT_FIRE_D27CB77 */
 uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
                              uint32_t *rx_tick_ms)
 {
@@ -554,6 +616,7 @@ uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
         *rx_tick_ms = snapshot_tick_ms;
     return 1;
 }
+#endif
 
 /* 来源0cd590d：旧快照只复制数据和帧号，不提供接收年龄，CMD首次观察旧帧
  * 可能刷新控制超时。停用并保留对照；当前原接口包装与同帧时间戳实现见上方。 */

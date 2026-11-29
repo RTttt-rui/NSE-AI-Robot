@@ -163,6 +163,8 @@
 /* 位置环输出为电机轴速度目标(deg/s)。七槽、8发/s的平均速度约14811deg/s；
  * 20000解除原200的低速瓶颈。实际仍有位置环减速/到位时间，不代表实测射频。 */
 #define LOADER_POSITION_MAX_SPEED_APS 20000.0f
+/* 2026-11-29用户指定：视觉三发及遥控连发均为名义7槽/秒。 */
+#define SHOOT_DEFAULT_RATE 7.0f
 // 机器人底盘修改的参数,单位为mm(毫米)
 #define WHEEL_BASE 350              // 纵向轴距(前进后退方向)
 #define TRACK_WIDTH 300             // 横向轮距(左右平移方向)

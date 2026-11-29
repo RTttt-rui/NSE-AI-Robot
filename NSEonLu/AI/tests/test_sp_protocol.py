@@ -49,6 +49,7 @@ static uint32_t HAL_GetTick(void) { return 123; }
 static void DaemonReload(void *instance) { (void)instance; }
 static void *vision_daemon_instance;
 static Vision_Recv_Data_s vision_recv_data;
+static Vision_Fire_Event_s vision_fire_event;
 static Vision_Send_s vision_send_data;
 static volatile uint32_t vision_data_seq, vision_frame_id, vision_rx_tick_ms;
 static void VisionDebugLogTxQuaternion(uint8_t ok) { (void)ok; }

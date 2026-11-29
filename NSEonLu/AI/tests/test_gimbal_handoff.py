@@ -102,6 +102,7 @@ typedef struct {
 static Feedback gimbal_feedback_data, gimbal_fetch_data;
 static struct { struct { int switch_left, switch_right, rocker_l_, rocker_l1, rocker_r_, rocker_r1, dial; } rc; struct { int x,y; } mouse; } remote_copy[2], *rc_data=remote_copy;
 static struct { float vx, vy; chassis_mode_e chassis_mode; } chassis_cmd_send;
+#define SHOOT_DEFAULT_RATE 7.0f
 static struct { friction_mode_e friction_mode; loader_mode_e load_mode; shoot_mode_e shoot_mode; float shoot_rate, bullet_speed; uint8_t fire_authorized,fire_count; uint16_t fire_id; uint32_t source_boot; } shoot_cmd_send;
 static Attitude imu, *gimba_IMU_data=&imu;
 static DJIMotorInstance yaw_storage, pitch_storage, *yaw_motor=&yaw_storage, *pitch_motor=&pitch_storage;
@@ -151,6 +152,7 @@ static void SubGetMessage(void *sub, void *message) {
 static void PubPushMessage(void *pub, void *message) { (void)pub; (void)message; }
 // Isolate the manual branch; vision/key processing and non-gimbal I/O are not under test here.
 static void VisionAutoAimSet(void) { assert(0); }
+static uint8_t VisionFireRequest(uint8_t permitted, uint32_t tick) { (void)permitted; (void)tick; return 0; }
 static void VisionSetIMUAltitude(float *q, float *gyro) { (void)q; (void)gyro; }
 static void VisionSetFlag(int color, int mode, float speed) { (void)color; (void)mode; (void)speed; }
 static void VisionSend(void) {}
@@ -360,6 +362,7 @@ int main(void) {
     test_ref_valid=BP_REF_STATE|BP_REF_HEAT;test_shoot_ready=1;
     rc_data[TEMP].rc.switch_left=RC_SW_DOWN;rc_data[TEMP].rc.dial=-600;
     now+=5;RobotCMDTask();assert(shoot_cmd_send.fire_authorized&&shoot_cmd_send.fire_count==1);
+    assert(shoot_cmd_send.load_mode==LOAD_BURSTFIRE && shoot_cmd_send.shoot_rate==7.0f);
     now+=5;RobotCMDTask();assert(shoot_cmd_send.fire_count==0&&heat_budget.estimated==10);
     test_ref_valid=BP_REF_STATE;now+=5;RobotCMDTask();assert(!shoot_cmd_send.fire_authorized&&shoot_cmd_send.shoot_mode==SHOOT_OFF);
     // Actual application helper commits both feedforwards with the consumed frame.

@@ -24,6 +24,8 @@ static uint32_t active_since, completed_cycles, last_boot;
 static uint16_t last_token;
 static uint8_t active, fault;
 static float loader_target;
+static uint8_t active_count;
+static float loader_position_speed_limit;
 /* 连发沿参考工程走速度环；单发仍沿用上方/下方原位置状态。 */
 static uint8_t burst_active;
 static uint32_t burst_progress_since;
@@ -167,6 +169,15 @@ uint32_t ShootCompletedCycles(void)
 {
     return completed_cycles;
 }
+/* 三发限速只作用于本次位置动作；停止、超时、换模式和完成均恢复原值。 */
+static void LoaderPositionFinish(void)
+{
+    if (active_count == 3u)
+        loader->motor_controller.angle_PID.MaxOut = loader_position_speed_limit;
+    active_count = 0u;
+    active = 0u;
+}
+
 void ShootTask(void)
 {
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
@@ -209,7 +220,7 @@ void ShootTask(void)
         DJIMotorStop(friction_l);
         DJIMotorStop(friction_r);
         DJIMotorStop(loader);
-        active = 0;
+        LoaderPositionFinish();
         burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
@@ -225,7 +236,7 @@ void ShootTask(void)
     {
         /* 未授权时允许摩擦轮预转，但拨盘不继承任何旧动作。 */
         DJIMotorStop(loader);
-        active = 0;
+        LoaderPositionFinish();
         burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
@@ -233,27 +244,29 @@ void ShootTask(void)
         return;
     }
     DJIMotorEnable(loader);
-    /* 松拨轮/视觉撤销开火也必须立即终止本次拨弹，不能等旧位置目标走完再停。 */
+    /* 人工停止/mode=0/视觉超时仍立即中断；有效mode=1由CMD保持LOAD_3_BULLET。 */
     if (shoot_cmd_recv.load_mode == LOAD_STOP || shoot_cmd_recv.friction_mode != FRICTION_ON)
     {
-        active = 0;
+        LoaderPositionFinish();
         burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
     }
 
     if (last_boot != shoot_cmd_recv.source_boot)
     {
-        active = 0;
+        LoaderPositionFinish();
         burst_active = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
     }
+    if (active_count == 3u && shoot_cmd_recv.load_mode != LOAD_3_BULLET)
+        LoaderPositionFinish();
     /* 来源2183549的连发与单发共用下方位置目标，旧实现保留于文件末
      * NSE_STABILITY_LEGACY_E563B96。现仅连发改用YueLu/basic_framework速度公式。
      * 每个已预留热量的新token最多放行一个射频周期；续发无需等待位置到位。 */
     if (shoot_cmd_recv.load_mode == LOAD_BURSTFIRE)
     {
-        active = 0;
+        LoaderPositionFinish();
         uint32_t now = HAL_GetTick();
         float rate = shoot_cmd_recv.shoot_rate;
         if (!isfinite(rate) || rate <= 0.0f)
@@ -295,7 +308,8 @@ void ShootTask(void)
                 DJIMotorStop(loader);
             }
             else
-                speed = rate * 360.0f * REDUCTION_RATIO_LOADER / 8.0f;
+                /* 来源d27cb77除以8；现使用实际槽数，7槽/秒对应12960deg/s。 */
+                speed = rate * 360.0f * REDUCTION_RATIO_LOADER / NUM_PER_CIRCLE;
         }
         else
             burst_active = 0;
@@ -309,13 +323,24 @@ void ShootTask(void)
     {
         last_token = shoot_cmd_recv.fire_id;
         if (!active && shoot_cmd_recv.load_mode != LOAD_STOP && shoot_cmd_recv.friction_mode == FRICTION_ON &&
-            ShootCanAccept())
+            ShootCanAccept() &&
+            (shoot_cmd_recv.load_mode != LOAD_3_BULLET ||
+             (shoot_cmd_recv.fire_count == 3u && isfinite(shoot_cmd_recv.shoot_rate) &&
+              shoot_cmd_recv.shoot_rate > 0.0f)))
         {
             /* ONE_BULLET_DELTA_ANGLE为拨盘输出轴分度，DJI total_angle为电机轴角：乘减速比。
              * PID/电机方向未调参；机械分度与允许完成时间仍须按实物验证。 */
             float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
-            loader_target =
-                loader->measure.total_angle + sign * ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER;
+            active_count = shoot_cmd_recv.load_mode == LOAD_3_BULLET ? 3u : 1u;
+            loader_target = loader->measure.total_angle +
+                            sign * active_count * ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER;
+            if (active_count == 3u)
+            {
+                float rate = fminf(shoot_cmd_recv.shoot_rate, NSE_MAX_SHOOT_RATE);
+                loader_position_speed_limit = loader->motor_controller.angle_PID.MaxOut;
+                loader->motor_controller.angle_PID.MaxOut =
+                    fminf(loader_position_speed_limit, rate * ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER);
+            }
             active = 1;
             active_since = HAL_GetTick();
         }
@@ -329,13 +354,13 @@ void ShootTask(void)
         if (fabsf(loader->measure.total_angle - loader_target) < 2.0f &&
             fabsf(loader->measure.speed_aps) < 50.0f)
         {
-            active = 0;
-            completed_cycles++;
+            completed_cycles += active_count;
+            LoaderPositionFinish();
         }
         else if (HAL_GetTick() - active_since > 10000u)
         {
             fault = 1;
-            active = 0;
+            LoaderPositionFinish();
             DJIMotorStop(loader);
         }
     }
@@ -762,6 +787,191 @@ void ShootTask(void)
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
     }
+    if (shoot_cmd_recv.fire_count && shoot_cmd_recv.fire_id != last_token)
+    {
+        last_token = shoot_cmd_recv.fire_id;
+        if (!active && shoot_cmd_recv.load_mode != LOAD_STOP && shoot_cmd_recv.friction_mode == FRICTION_ON &&
+            ShootCanAccept())
+        {
+            /* ONE_BULLET_DELTA_ANGLE为拨盘输出轴分度，DJI total_angle为电机轴角：乘减速比。
+             * PID/电机方向未调参；机械分度与允许完成时间仍须按实物验证。 */
+            float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
+            loader_target =
+                loader->measure.total_angle + sign * ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER;
+            active = 1;
+            active_since = HAL_GetTick();
+        }
+    }
+    if (active)
+    {
+        DJIMotorOuterLoop(loader, ANGLE_LOOP);
+        /* DJI驱动会在位置环前反转目标，因此把物理目标转换回驱动的逻辑目标。 */
+        float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
+        DJIMotorSetRef(loader, sign * loader_target);
+        if (fabsf(loader->measure.total_angle - loader_target) < 2.0f &&
+            fabsf(loader->measure.speed_aps) < 50.0f)
+        {
+            active = 0;
+            completed_cycles++;
+        }
+        else if (HAL_GetTick() - active_since > 10000u)
+        {
+            fault = 1;
+            active = 0;
+            DJIMotorStop(loader);
+        }
+    }
+    else
+    {
+        DJIMotorOuterLoop(loader, SPEED_LOOP);
+        DJIMotorSetRef(loader, 0);
+    }
+    /* completed_cycles是编码器确认的拨盘动作，不等于检测到真实弹丸出膛。 */
+    PubPushMessage(shoot_pub, &shoot_feedback_data);
+}
+#endif
+
+/* 来源d27cb77：旧版仅单发位置动作且连发使用八槽换算。
+ * 停用原因：接入视觉三发锁存与七槽换算；当前生效实现见本文件首个ShootTask。 */
+#if 0 /* NSE_SHOOT_BEFORE_THREE_SHOT_D27CB77 */
+void ShootTask(void)
+{
+    SubGetMessage(shoot_sub, &shoot_cmd_recv);
+    /* 2026-11-28新增只读RTT诊断：500ms一条；窗口内短暂掉线也保留位记录。
+     * online/lost位：1=左摩擦轮，2=右摩擦轮，4=拨盘。下方原启停判定保持不变。 */
+#if !DISABLE_LOG_SYSTEM
+    static uint32_t last_log_ms;
+    static uint8_t lost_since_log;
+    uint32_t log_now = HAL_GetTick();
+    uint8_t online = (friction_l->feed_cnt && DaemonIsOnline(friction_l->daemon) ? 1u : 0u) |
+                     (friction_r->feed_cnt && DaemonIsOnline(friction_r->daemon) ? 2u : 0u) |
+                     (loader->feed_cnt && DaemonIsOnline(loader->daemon) ? 4u : 0u);
+    lost_since_log |= (uint8_t)(7u & ~online);
+    if (log_now - last_log_ms >= 500u)
+    {
+        last_log_ms = log_now;
+        LOGINFO("[SHOOT] t=%u on=%u fric=%u load=%u auth=%u online=%u lost=%u fault=%u active=%u burst=%u token=%u count=%u",
+                (unsigned int)log_now, (unsigned int)shoot_cmd_recv.shoot_mode,
+                (unsigned int)shoot_cmd_recv.friction_mode, (unsigned int)shoot_cmd_recv.load_mode,
+                (unsigned int)shoot_cmd_recv.fire_authorized, (unsigned int)online,
+                (unsigned int)lost_since_log, (unsigned int)fault, (unsigned int)active,
+                (unsigned int)burst_active, (unsigned int)shoot_cmd_recv.fire_id,
+                (unsigned int)shoot_cmd_recv.fire_count);
+        /* 此处位于本轮控制前：ref为上轮逻辑目标，cmd为最近电机环计算值，
+         * 不代表CAN已成功送达。速度单位deg/s；cur/cmd均为电调原始码值。
+         * 拨盘反向配置下，正ref对应负反馈速度。只读观察，不改变控制。 */
+        LOGINFO("[LOADER] t=%u accept=%u ref=%d spd=%d cmd=%d cur=%d ecd=%u feed=%u cycles=%u",
+                (unsigned int)log_now, (unsigned int)ShootCanAccept(),
+                isfinite(loader->motor_controller.pid_ref) ? (int)loader->motor_controller.pid_ref : 0,
+                isfinite(loader->measure.speed_aps) ? (int)loader->measure.speed_aps : 0,
+                isfinite(loader->output_command) ? (int)loader->output_command : 0,
+                (int)loader->measure.real_current, (unsigned int)loader->measure.ecd,
+                (unsigned int)loader->feed_cnt, (unsigned int)completed_cycles);
+        lost_since_log = 0;
+    }
+#endif
+    /* 所有目标写入之前先处理停止；禁止旧switch-case在急停之后又设置连续拨弹速度。 */
+    if (shoot_cmd_recv.shoot_mode == SHOOT_OFF || !ShootFeedbackOnline() || fault)
+    {
+        DJIMotorStop(friction_l);
+        DJIMotorStop(friction_r);
+        DJIMotorStop(loader);
+        active = 0;
+        burst_active = 0;
+        last_token = shoot_cmd_recv.fire_id;
+        last_boot = shoot_cmd_recv.source_boot;
+        PubPushMessage(shoot_pub, &shoot_feedback_data);
+        return;
+    }
+    DJIMotorEnable(friction_l);
+    DJIMotorEnable(friction_r);
+    float friction = shoot_cmd_recv.friction_mode == FRICTION_ON ? NSE_FRICTION_SPEED_APS : 0.0f;
+    DJIMotorSetRef(friction_l, friction);
+    DJIMotorSetRef(friction_r, friction);
+    if (!shoot_cmd_recv.fire_authorized)
+    {
+        /* 未授权时允许摩擦轮预转，但拨盘不继承任何旧动作。 */
+        DJIMotorStop(loader);
+        active = 0;
+        burst_active = 0;
+        last_token = shoot_cmd_recv.fire_id;
+        last_boot = shoot_cmd_recv.source_boot;
+        PubPushMessage(shoot_pub, &shoot_feedback_data);
+        return;
+    }
+    DJIMotorEnable(loader);
+    /* 松拨轮/视觉撤销开火也必须立即终止本次拨弹，不能等旧位置目标走完再停。 */
+    if (shoot_cmd_recv.load_mode == LOAD_STOP || shoot_cmd_recv.friction_mode != FRICTION_ON)
+    {
+        active = 0;
+        burst_active = 0;
+        last_token = shoot_cmd_recv.fire_id;
+    }
+
+    if (last_boot != shoot_cmd_recv.source_boot)
+    {
+        active = 0;
+        burst_active = 0;
+        last_token = shoot_cmd_recv.fire_id;
+        last_boot = shoot_cmd_recv.source_boot;
+    }
+    /* 来源2183549的连发与单发共用下方位置目标，旧实现保留于文件末
+     * NSE_STABILITY_LEGACY_E563B96。现仅连发改用YueLu/basic_framework速度公式。
+     * 每个已预留热量的新token最多放行一个射频周期；续发无需等待位置到位。 */
+    if (shoot_cmd_recv.load_mode == LOAD_BURSTFIRE)
+    {
+        active = 0;
+        uint32_t now = HAL_GetTick();
+        float rate = shoot_cmd_recv.shoot_rate;
+        if (!isfinite(rate) || rate <= 0.0f)
+            rate = 0.0f;
+        if (rate > NSE_MAX_SHOOT_RATE)
+            rate = NSE_MAX_SHOOT_RATE;
+        float period_ms = rate > 0.0f ? 1000.0f / rate : 0.0f;
+        if (shoot_cmd_recv.fire_count && shoot_cmd_recv.fire_id != last_token)
+        {
+            last_token = shoot_cmd_recv.fire_id;
+            if (rate > 0.0f && shoot_cmd_recv.friction_mode == FRICTION_ON && ShootCanAccept())
+            {
+                if (!burst_active)
+                {
+                    loader_target = loader->measure.total_angle;
+                    burst_progress_since = now;
+                }
+                burst_active = 1;
+                active_since = now;
+            }
+        }
+        float speed = 0.0f;
+        if (burst_active && period_ms && now - active_since < period_ms && ShootCanAccept())
+        {
+            float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
+            float step = ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER;
+            float travel = sign * (loader->measure.total_angle - loader_target);
+            if (travel >= step)
+            {
+                uint32_t cycles = (uint32_t)(travel / step);
+                completed_cycles += cycles;
+                loader_target += sign * (float)cycles * step;
+                burst_progress_since = now;
+            }
+            if (now - burst_progress_since > 10000u)
+            {
+                fault = 1;
+                burst_active = 0;
+                DJIMotorStop(loader);
+            }
+            else
+                speed = rate * 360.0f * REDUCTION_RATIO_LOADER / 8.0f;
+        }
+        else
+            burst_active = 0;
+        DJIMotorOuterLoop(loader, SPEED_LOOP);
+        DJIMotorSetRef(loader, speed);
+        PubPushMessage(shoot_pub, &shoot_feedback_data);
+        return;
+    }
+    burst_active = 0;
     if (shoot_cmd_recv.fire_count && shoot_cmd_recv.fire_id != last_token)
     {
         last_token = shoot_cmd_recv.fire_id;

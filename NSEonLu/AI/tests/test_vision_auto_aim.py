@@ -40,6 +40,8 @@ stubs = r'''
 #define FRICTION_ON 1
 #define FRICTION_OFF 0
 #define LOAD_BURSTFIRE 1
+#define LOAD_3_BULLET 3
+#define SHOOT_DEFAULT_RATE 7.0f
 #define LOAD_STOP 0
 typedef struct { uint8_t mode; float yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc; } Vision_Recv_Data_s;
 static struct { struct { float Yaw, YawTotalAngle, Roll; } gimbal_imu_data; } gimbal_fetch_data;
@@ -49,6 +51,7 @@ static struct { int gimbal_mode; float yaw_speed_feedforward, pitch_speed_feedfo
     uint32_t vision_rx_tick_ms; uint8_t vision_control_valid; } gimbal_cmd_send;
 static struct { int shoot_mode, friction_mode, load_mode; float shoot_rate; } shoot_cmd_send;
 static Vision_Recv_Data_s input;
+static struct { uint32_t sequence, rx_tick_ms; } vision_fire_snapshot;
 static uint32_t id;
 static uint32_t now;
 static uint8_t online=1, copy_ok=1;
@@ -56,7 +59,8 @@ static uint32_t HAL_GetTick(void) { return now; }
 static uint8_t VisionIsOnline(void) { return online; }
 static uint8_t explicit_rx;
 static uint32_t rx_tick;
-static uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *p, uint32_t *n, uint32_t *t) {
+static uint8_t VisionGetFireSnapshot(Vision_Recv_Data_s *p, uint32_t *n, uint32_t *t, void *event) {
+    (void)event;
     static uint32_t seen_id, stamp;
     if (id != seen_id) { seen_id=id; stamp=now; }
     *p=input; *n=id; *t=explicit_rx ? rx_tick : stamp; return copy_ok;
@@ -82,7 +86,8 @@ int main(void) {
     id++; now=5; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw,375); close_to(gimbal_cmd_send.pitch,12);
     assert(shoot_cmd_send.friction_mode==FRICTION_ON);
-    assert(shoot_cmd_send.load_mode==LOAD_STOP);
+    /* d27cb77旧断言LOAD_STOP；mode=1现允许已接收三发继续，实际触发由token控制。 */
+    assert(shoot_cmd_send.load_mode==LOAD_3_BULLET && shoot_cmd_send.shoot_rate==7.0f);
 
     // Shortest path across the signed yaw boundary.
     gimbal_fetch_data.gimbal_imu_data.Yaw=179;
@@ -93,7 +98,7 @@ int main(void) {
     // Pitch mechanical limits; mode 2 alone permits feeding.
     input.mode=2; input.pitch=-60; id++; now=15; VisionAutoAimSet();
     close_to(gimbal_cmd_send.pitch,GIMBAL_PITCH_ABS_MAX_ANGLE);
-    assert(shoot_cmd_send.load_mode==LOAD_BURSTFIRE);
+    assert(shoot_cmd_send.load_mode==LOAD_3_BULLET); /* d27cb77: LOAD_BURSTFIRE */
 
     // mode 0 ignores its angle fields, captures actual pose once, stops feeding.
     input.mode=0; input.yaw=0; input.pitch=0;
@@ -109,7 +114,7 @@ int main(void) {
     // Offline protection is independent of the longer daemon online window.
     input.mode=2; input.pitch=-10; id++; now=30; VisionAutoAimSet();
     now=30+VISION_CONTROL_TIMEOUT_MS; VisionAutoAimSet();
-    assert(shoot_cmd_send.load_mode==LOAD_BURSTFIRE);
+    assert(shoot_cmd_send.load_mode==LOAD_3_BULLET); /* d27cb77: LOAD_BURSTFIRE */
     now+=1; VisionAutoAimSet();
     close_to(gimbal_cmd_send.pitch,22); assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);

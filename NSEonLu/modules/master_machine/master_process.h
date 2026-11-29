@@ -94,6 +94,13 @@ typedef struct
     float pitch_acc;
 } Vision_Recv_Data_s;
 
+/* 板内事件元数据，不进入29字节视觉线协议；与帧使用同一顺序锁。 */
+typedef struct
+{
+    uint32_t sequence;
+    uint32_t rx_tick_ms;
+} Vision_Fire_Event_s;
+
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(Vision_Send_s) == 43, "Vision_Send_s must be 43 bytes");
 _Static_assert(sizeof(Vision_Recv_s) == 29, "Vision_Recv_s must be 29 bytes");
@@ -148,5 +155,10 @@ uint8_t VisionGetSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id);
  * 不是曝光时间；原快照接口与29字节接收线协议保持兼容。 */
 uint8_t VisionGetTimedSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
                              uint32_t *rx_tick_ms);
+
+/* 同时取得最近一次进入mode=2的事件；后续mode=1不会覆盖该事件。 */
+uint8_t VisionGetFireSnapshot(Vision_Recv_Data_s *snapshot, uint32_t *frame_id,
+                            uint32_t *rx_tick_ms, Vision_Fire_Event_s *fire_event);
+
 
 #endif

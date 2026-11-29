@@ -38,6 +38,7 @@ static uint16_t remote_seq, seen_event, action_id;
 static uint32_t remote_boot, last_burst_ms;
 static uint8_t remote_seen, event_result, was_enabled, vision_seen;
 static uint32_t telemetry_vision_seq, telemetry_vision_at;
+static Vision_Fire_Event_s vision_fire_snapshot;
 
 static float LimitFloat(float value, float min, float max)
 {
@@ -130,7 +131,9 @@ static void VisionAutoAimSet()
     uint32_t frame_id = 0u;
     uint32_t rx_tick_ms = 0u;
     /* 旧调用：VisionGetSnapshot(&vision_frame, &frame_id)；兼容接口仍保留。 */
-    uint8_t snapshot_ok = VisionGetTimedSnapshot(&vision_frame, &frame_id, &rx_tick_ms);
+    /* 来源d27cb77：VisionGetTimedSnapshot(&vision_frame, &frame_id, &rx_tick_ms)。
+     * 当前读取同帧事件，避免CMD周期之间的1->2->1丢失开火请求。 */
+    uint8_t snapshot_ok = VisionGetFireSnapshot(&vision_frame, &frame_id, &rx_tick_ms, &vision_fire_snapshot);
     float current_yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
     float current_pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
     /* 旧值：float now_ms = DWT_GetTimeline_ms(); 现与接收时间戳使用同一HAL时基。 */
@@ -226,6 +229,11 @@ static void VisionAutoAimSet()
 
         shoot_cmd_send.shoot_mode = SHOOT_ON;
         shoot_cmd_send.friction_mode = FRICTION_ON;
+        /* 有效mode=1允许已接收的三槽动作继续；是否启动由新事件token决定。
+         * mode=0/超时仍走下方LOAD_STOP，不放宽实际停止语义。 */
+        shoot_cmd_send.load_mode = LOAD_3_BULLET;
+        shoot_cmd_send.shoot_rate = SHOOT_DEFAULT_RATE;
+#if 0 /* NSE_VISION_LEVEL_FIRE_D27CB77：旧持续连发映射，现生效实现见上方。 */
         if (vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE)
         {
             shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
@@ -236,6 +244,7 @@ static void VisionAutoAimSet()
             shoot_cmd_send.load_mode = LOAD_STOP;
             shoot_cmd_send.shoot_rate = 0.0f;
         }
+#endif
     }
     else
     {
@@ -266,6 +275,28 @@ static void VisionAutoAimSet()
 #if GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_OFF
     JScopeSend4(vision_frame.yaw, vision_frame.pitch, current_yaw, current_pitch);
 #endif
+}
+
+/* 只消费事件，不积压。失效/恢复/换会话/动作完成时同步基线，旧事件不得补射。 */
+static uint8_t VisionFireRequest(uint8_t permitted, uint32_t now)
+{
+    static uint32_t seen_sequence, last_cycles, source_boot;
+    static uint8_t ready;
+    uint32_t cycles = ShootCompletedCycles();
+    uint8_t valid = permitted && gimbal_cmd_send.vision_control_valid &&
+                    shoot_cmd_send.load_mode == LOAD_3_BULLET;
+    if (!valid || !ready || source_boot != shoot_cmd_send.source_boot || cycles != last_cycles)
+    {
+        seen_sequence = vision_fire_snapshot.sequence;
+        source_boot = shoot_cmd_send.source_boot;
+        last_cycles = cycles;
+        ready = valid;
+        return 0;
+    }
+    if (vision_fire_snapshot.sequence == seen_sequence)
+        return 0;
+    seen_sequence = vision_fire_snapshot.sequence;
+    return now - vision_fire_snapshot.rx_tick_ms <= VISION_CONTROL_TIMEOUT_MS && ShootCanAccept();
 }
 
 static void RemoteControlSet()
@@ -312,8 +343,8 @@ static void RemoteControlSet()
         shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
     else
         shoot_cmd_send.load_mode = LOAD_STOP;
-    // 射频控制,固定每秒1发,后续可以根据左侧拨轮的值大小切换射频,
-    shoot_cmd_send.shoot_rate = 8;
+    /* 来源d27cb77：shoot_cmd_send.shoot_rate = 8；现按用户要求7槽/秒。 */
+    shoot_cmd_send.shoot_rate = SHOOT_DEFAULT_RATE;
 }
 
 void RobotCMDInit(void)
@@ -414,7 +445,8 @@ void RobotCMDTask(void)
             gimbal_cmd_send.pitch = gimbal_fetch_data.gimbal_imu_data.Roll * GYRO2GIMBAL_DIR_PITCH;
         }
         shoot_cmd_send.shoot_mode = SHOOT_ON;
-        shoot_cmd_send.shoot_rate = NSE_MAX_SHOOT_RATE;
+        /* 来源d27cb77原默认NSE_MAX_SHOOT_RATE；只调整本次两种发射入口的名义射频。 */
+        shoot_cmd_send.shoot_rate = SHOOT_DEFAULT_RATE;
         if (input.mode == BP_MODE_MANUAL)
             RemoteControlSet();
         else if (input.mode == BP_MODE_VISION)
@@ -480,11 +512,13 @@ void RobotCMDTask(void)
         shoot_cmd_send.friction_mode = vision_friction ? FRICTION_ON : FRICTION_OFF;
         shoot_cmd_send.load_mode = LOAD_STOP;
     }
-    /* 来源2183549旧说明：连续发射也按机械完成情况逐发发放，不依赖速度换算。
-     * 当前单发先预留热量再发位置动作token；连发每周期预留一发热量，
-     * token仅允许对应周期的速度控制，无新预算则到期停拨盘。三连发仍不执行。
-     * 参考公式按8槽换算；当前7槽在一个周期内转7/8发分度，热预算仍按一发预留。 */
+    /* 来源d27cb77：三连发仍不执行、连发按8槽换算。
+     * 当前视觉事件一次预留三发再发位置token；遥控连发逐周期预留一发，
+     * 令牌仍只允许对应周期的速度动作，实际机械换算见ShootTask。 */
     uint8_t count = 0;
+    if (VisionFireRequest((uint8_t)fire_ok, now) &&
+        BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 3))
+        count = 3;
     if (link && input.event_kind && input.fire_event != seen_event)
     {
         seen_event = input.fire_event;

@@ -12,7 +12,7 @@ source = (ROOT / "modules/master_machine/master_process.c").read_text(encoding="
 header = (ROOT / "modules/master_machine/master_process.h").read_text(encoding="utf-8")
 header = re.sub(r"^#include[^\n]*", "", header, flags=re.M)
 names = ["VisionWireAngleToDegree", "VisionReadPackedFloat", "VisionAngleValueValid",
-         "VisionCommitFrame", "VisionGetSnapshot", "VisionGetTimedSnapshot"]
+         "VisionCommitFrame", "VisionGetSnapshot", "VisionGetTimedSnapshot", "VisionGetFireSnapshot"]
 functions = "\n".join(re.search(
     r"^(?:static )?(?:void|uint8_t|float) " + name + r"\([^)]*\)\s*\{.*?^\}",
     source, re.M | re.S).group(0) for name in names)
@@ -29,6 +29,7 @@ static uint32_t HAL_GetTick(void) { return now; }
 static void DaemonReload(void *instance) { (void)instance; }
 static void *vision_daemon_instance;
 static Vision_Recv_Data_s vision_recv_data;
+static Vision_Fire_Event_s vision_fire_event;
 static volatile uint32_t vision_data_seq, vision_frame_id, vision_rx_tick_ms;
 '''
 cases = r'''
@@ -81,6 +82,27 @@ int main(void) {
     now=11u; value=0.5f; memcpy(bytes+3,&value,sizeof(value));
     VisionCommitFrame(bytes);
     assert(VisionGetTimedSnapshot(&frame,&id,&tick) && id==4 && tick==11u);
+    // 接收层锁存1->2->1；连续2不重复，非法帧不重新武装。
+    Vision_Fire_Event_s event;
+    now=12; bytes[2]=2; VisionCommitFrame(bytes);
+    now=13; bytes[2]=1; VisionCommitFrame(bytes);
+    assert(VisionGetFireSnapshot(&frame,&id,&tick,&event));
+    assert(frame.mode==1 && tick==13 && event.sequence==1 && event.rx_tick_ms==12);
+    now=14; bytes[2]=2; VisionCommitFrame(bytes);
+    now=15; VisionCommitFrame(bytes);
+    assert(VisionGetFireSnapshot(&frame,NULL,NULL,&event) && event.sequence==2 && event.rx_tick_ms==14);
+    bytes[2]=1; value=NAN; memcpy(bytes+3,&value,4); now=16; VisionCommitFrame(bytes);
+    bytes[2]=99; VisionCommitFrame(bytes);
+    bytes[2]=2; value=0.1f; memcpy(bytes+3,&value,4); now=17; VisionCommitFrame(bytes);
+    assert(VisionGetFireSnapshot(&frame,NULL,NULL,&event) && event.sequence==2 && event.rx_tick_ms==14);
+    bytes[2]=0; now=18; VisionCommitFrame(bytes);
+    bytes[2]=2; now=19; VisionCommitFrame(bytes);
+    assert(VisionGetFireSnapshot(&frame,NULL,NULL,&event) && event.sequence==3 && event.rx_tick_ms==19);
+    assert(!VisionGetFireSnapshot(NULL,NULL,NULL,&event));
+    // 事件时基与序号回绕，保留0作为尚无事件。
+    vision_fire_event.sequence=UINT32_MAX; bytes[2]=1; VisionCommitFrame(bytes);
+    now=UINT32_MAX-9u; bytes[2]=2; VisionCommitFrame(bytes); now=10;
+    assert(VisionGetFireSnapshot(&frame,NULL,NULL,&event) && event.sequence==1 && now-event.rx_tick_ms==20u);
     puts("PASS: production timed vision snapshot no-frame state, coherent arrival time, invalid data and tick wrap");
 }
 '''
