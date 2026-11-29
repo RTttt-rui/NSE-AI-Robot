@@ -1,0 +1,201 @@
+三连发源码摘录
+来源：https://github.com/wbz2006/gimbal-fed-infantry
+固定版本：43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3
+
+以下各段按原文件原行号摘录，段内代码未修改。
+这是多个不连续源码片段，不是可独立编译的 C 文件，不加入本工程构建。
+ShootTask 仅摘录至拨盘状态更新；其后摩擦轮、弹舱盖与反馈发布代码未收录。
+调用所需的类型、电机实例、消息中心、初始化和电机驱动仍来自上游工程。
+许可证见同目录 LICENSE.upstream.txt。
+
+===== 机械参数 =====
+application/robot_def.h:39-41
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/robot_def.h#L39-L41
+
+#define ONE_BULLET_DELTA_ANGLE 45    // 发射一发弹丸拨盘转动的距离,由机械设计图纸给出
+#define REDUCTION_RATIO_LOADER 36.0f // 2006拨盘电机的减速比,英雄需要修改为3508的19.0f
+#define NUM_PER_CIRCLE 8            // 拨盘一圈的装载量
+
+===== 拨盘模式枚举 =====
+application/robot_def.h:122-129
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/robot_def.h#L122-L129
+
+typedef enum
+{
+    LOAD_STOP = 0,  // 停止发射
+    LOAD_REVERSE,   // 反转
+    LOAD_1_BULLET,  // 单发
+    LOAD_3_BULLET,  // 三发
+    LOAD_BURSTFIRE, // 连发
+} loader_mode_e;
+
+===== 当前任务调用链 =====
+application/robot.c:27-33
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/robot.c#L27-L33
+
+void RobotTask()
+{
+    RobotCMDTask();
+    GimbalTask();
+    ShootTask();
+    ChassisTask();
+}
+
+===== 实际启用的图传控制入口 =====
+application/cmd/robot_cmd.c:430-435
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/cmd/robot_cmd.c#L430-L435
+
+    // 根据遥控器左侧开关,确定当前使用的控制模式为遥控器调试还是键鼠
+    gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    if (switch_is_down(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[下],遥控器控制
+        RemoteControlSet();
+    else if (switch_is_up(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[上],图传控制
+        VideoTransmissionControlSet();
+
+===== 图传 E 键选择模式和鼠标左键触发 =====
+application/cmd/robot_cmd.c:283-300
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/cmd/robot_cmd.c#L283-L300
+
+    switch (vt02_data->key_count[KEY_PRESS][Key_E] % 4)   // 设置拨弹盘转动角度——射击模式
+    {
+    case 0:
+        shoot_cmd_send.load_mode = LOAD_STOP;
+        break;
+    case 1:
+        // 单发在左键保持期间持续发布,由shoot应用锁存到目标角度完成,防止短点击丢失
+        shoot_cmd_send.load_mode = vt02_data->mouse.press_l ? LOAD_1_BULLET : LOAD_STOP;
+        break;
+    case 2:
+        // 三连发在左键保持期间持续发布,由shoot应用锁存到目标角度完成,防止短点击丢失
+        shoot_cmd_send.load_mode = vt02_data->mouse.press_l ? LOAD_3_BULLET : LOAD_STOP;
+        break;
+    default:
+        // 连射时左键按下运行,松开停止
+        shoot_cmd_send.load_mode = vt02_data->mouse.press_l ? LOAD_BURSTFIRE : LOAD_STOP;
+        break;
+    }
+
+===== 拨盘目标和完成容差 =====
+application/shoot/shoot.c:20-23
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/shoot/shoot.c#L20-L23
+
+static float loader_target_angle = 0;
+
+#define LOADER_ONE_BULLET_MOTOR_ANGLE (ONE_BULLET_DELTA_ANGLE * REDUCTION_RATIO_LOADER)
+#define LOADER_ANGLE_TOLERANCE 5.0f
+
+===== 拨盘闭环和方向配置 =====
+application/shoot/shoot.c:96-104
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/shoot/shoot.c#L96-L104
+
+        .controller_setting_init_config = {
+            .angle_feedback_source = MOTOR_FEED, 
+            .speed_feedback_source = MOTOR_FEED,
+            .outer_loop_type = SPEED_LOOP, // 初始化成SPEED_LOOP,让拨盘停在原地,防止拨盘上电时乱转
+            .close_loop_type = CURRENT_LOOP | SPEED_LOOP | ANGLE_LOOP,
+            .motor_reverse_flag = MOTOR_DIRECTION_NORMAL, // 注意方向设置为拨盘的拨出的击发方向
+        },
+        .motor_type = M2006 // 英雄使用m3508
+    };
+
+===== 拨盘执行状态机，保留单发和连续发射分支以说明状态交互 =====
+application/shoot/shoot.c:111-196
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/shoot/shoot.c#L111-L196
+
+/* 机器人发射机构控制核心任务 */
+void ShootTask()
+{
+    static loader_mode_e last_load_mode = LOAD_STOP;
+    uint8_t loader_busy =
+        (last_load_mode == LOAD_1_BULLET || last_load_mode == LOAD_3_BULLET) &&
+        fabsf(loader->measure.total_angle - loader_target_angle) > LOADER_ANGLE_TOLERANCE;
+
+    // 从cmd获取控制数据
+    SubGetMessage(shoot_sub, &shoot_cmd_recv);
+
+    // 对shoot mode等于SHOOT_STOP的情况特殊处理,直接停止所有电机(紧急停止)
+    if (shoot_cmd_recv.shoot_mode == SHOOT_OFF)
+    {
+        DJIMotorStop(friction_l);
+        DJIMotorStop(friction_r);
+        DJIMotorStop(loader);
+        last_load_mode = LOAD_STOP;
+    }
+    else // 恢复运行
+    {
+        DJIMotorEnable(friction_l);
+        DJIMotorEnable(friction_r);
+        DJIMotorEnable(loader);
+    }
+
+    // 如果上一次触发单发或3发指令的时间加上不应期仍然大于当前时间(尚未休眠完毕),直接返回即可
+    // 单发模式主要提供给能量机关激活使用(以及英雄的射击大部分处于单发)
+    // if (hibernate_time + dead_time > DWT_GetTimeline_ms())
+    //     return;
+
+    // 单发或三发执行期间锁存拨盘动作,不受鼠标松开产生的LOAD_STOP影响
+    if (shoot_cmd_recv.shoot_mode != SHOOT_OFF &&
+        !(loader_busy &&
+          (last_load_mode == LOAD_1_BULLET || last_load_mode == LOAD_3_BULLET)))
+    {
+        // 若不在休眠状态,根据robotCMD传来的控制模式进行拨盘电机参考值设定和模式切换
+        switch (shoot_cmd_recv.load_mode)
+        {
+        // 停止拨盘
+        case LOAD_STOP:
+            if (!loader_busy)
+            {
+                DJIMotorOuterLoop(loader, SPEED_LOOP); // 切换到速度环
+                DJIMotorSetRef(loader, 0);             // 同时设定参考值为0,这样停止的速度最快
+            }
+            break;
+        // 单发模式,左键保持期间保持该命令,由last_load_mode防止重复触发
+        case LOAD_1_BULLET:                                                                     // 激活能量机关/干扰对方用,英雄用.
+            if (!loader_busy && last_load_mode != LOAD_1_BULLET)
+            {
+                DJIMotorOuterLoop(loader, ANGLE_LOOP);                                        // 切换到角度环
+                loader_target_angle = loader->measure.total_angle + LOADER_ONE_BULLET_MOTOR_ANGLE;
+                DJIMotorSetRef(loader, loader_target_angle); // 控制量增加一发弹丸的角度
+            }
+            break;
+        // 三连发,左键保持期间保持该命令,由last_load_mode防止重复触发
+        case LOAD_3_BULLET:
+            if (!loader_busy && last_load_mode != LOAD_3_BULLET)
+            {
+                DJIMotorOuterLoop(loader, ANGLE_LOOP);                                            // 切换到角度环
+                loader_target_angle = loader->measure.total_angle + 3 * LOADER_ONE_BULLET_MOTOR_ANGLE;
+                DJIMotorSetRef(loader, loader_target_angle); // 增加3发
+            }
+            break;
+        // 连发模式,对速度闭环,射频后续修改为可变,目前固定为1Hz
+        case LOAD_BURSTFIRE:
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorSetRef(loader, shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / NUM_PER_CIRCLE);
+            // x颗/秒换算成速度: 已知一圈的载弹量,由此计算出1s需要转的角度,注意换算角速度(DJIMotor的速度单位是angle per second)
+            break;
+        // 拨盘反转,对速度闭环,后续增加卡弹检测(通过裁判系统剩余热量反馈和电机电流)
+        // 也有可能需要从switch-case中独立出来
+        case LOAD_REVERSE:
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            // ...
+            break;
+        default:
+            while (1)
+                ; // 未知模式,停止运行,检查指针越界,内存溢出等问题
+        }
+    }
+    if (shoot_cmd_recv.shoot_mode != SHOOT_OFF && !loader_busy)
+        last_load_mode = shoot_cmd_recv.load_mode;
+    else if (shoot_cmd_recv.shoot_mode == SHOOT_OFF)
+        last_load_mode = LOAD_STOP;
+
+===== 热控调用，只有连续发射使用此处计算的 shoot_rate =====
+application/cmd/robot_cmd.c:453-458
+https://github.com/wbz2006/gimbal-fed-infantry/blob/43bed8c75a1dfe515c8c695e0ecf1af95a64d8d3/application/cmd/robot_cmd.c#L453-L458
+
+    /* 热量按裁判系统 10 Hz 结算，模块内部从消息中心读取最新热量数据。 */
+    shoot_cmd_send.shoot_rate = HeatControlCalculate(
+        &heat_control,
+        shoot_cmd_send.shoot_mode == SHOOT_ON &&
+            shoot_cmd_send.friction_mode == FRICTION_ON &&
+            shoot_cmd_send.load_mode == LOAD_BURSTFIRE);
