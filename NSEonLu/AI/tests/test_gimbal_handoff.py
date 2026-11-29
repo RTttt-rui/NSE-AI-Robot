@@ -265,6 +265,7 @@ int main(void) {
     yaw_motor->measure.ecd=3000;
     imu.YawTotalAngle=20;
     now=0; RobotCMDTask();
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON&&!shoot_cmd_send.fire_authorized); // 未归中预转独立放行。
     near(gimbal_cmd_send.yaw, -10); // Regression: the complete CMD task must not erase the joystick request.
     // 上板已不拥有底盘命令，归中联锁通过CAN反馈交给下板执行。
     GimbalTask();
@@ -352,12 +353,15 @@ int main(void) {
     test_shooter_online=0;now+=5;RobotCMDTask();GimbalTask();
     assert(arm.enabled && pitch_motor->stop_flag==MOTOR_ENALBED);
     assert(!shoot_cmd_send.fire_authorized && (nse_health.inhibit&NSE_INHIBIT_SHOOTER));
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON); // 发射反馈异常不撤销在线轮的预转请求。
     test_shooter_online=1;
     test_age=100;now+=5;RobotCMDTask();assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
-    assert(shoot_cmd_send.shoot_mode==SHOOT_OFF); // CAN仍在线但遥控源过期，必须停机。
+    assert(shoot_cmd_send.shoot_mode==SHOOT_OFF && shoot_cmd_send.friction_mode==FRICTION_OFF); // 源过期仍硬停。
     test_link=0;now+=5;RobotCMDTask();assert(gimbal_cmd_send.gimbal_mode==GIMBAL_ZERO_FORCE);
+    assert(shoot_cmd_send.friction_mode==FRICTION_OFF);
     // 用户约定：供电位只转发、速度限制未知不拦截，但热量仍必须有效。
     test_link=1;test_age=0;test_permission=0;now+=5;RobotCMDTask();
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON&&!shoot_cmd_send.fire_authorized);
     test_epoch=2;test_permission=BP_ENABLE|BP_FIRE_PERMIT;
     test_ref_valid=BP_REF_STATE|BP_REF_HEAT;test_shoot_ready=1;
     rc_data[TEMP].rc.switch_left=RC_SW_DOWN;rc_data[TEMP].rc.dial=-600;
@@ -365,6 +369,7 @@ int main(void) {
     assert(shoot_cmd_send.load_mode==LOAD_BURSTFIRE && shoot_cmd_send.shoot_rate==7.0f);
     now+=5;RobotCMDTask();assert(shoot_cmd_send.fire_count==0&&heat_budget.estimated==10);
     test_ref_valid=BP_REF_STATE;now+=5;RobotCMDTask();assert(!shoot_cmd_send.fire_authorized&&shoot_cmd_send.shoot_mode==SHOOT_OFF);
+    assert(shoot_cmd_send.friction_mode==FRICTION_ON); // 裁判热量失效只禁供弹。
     // Actual application helper commits both feedforwards with the consumed frame.
     yaw_home.state=YAW_HOME_READY;gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;
     imu.YawTotalAngle=yaw_home.imu_zero_deg; // 本段测试轨迹合成，边界保护由独立回归验证。
@@ -724,7 +729,7 @@ parts = ['#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 0\n#define GIMBAL_PITCH_PID
          function(gimbal, "GimbalResetPIDHistory"), function(gimbal, "GimbalResetYawPID"),
          function(cmd, "LimitFloat"), function(cmd, "RCChannelToAngle"),
          function(cmd, "RemoteControlSet"), function(cmd, "GimbalLimitCommand"),
-         function(cmd, "AdaptRemote"), function(cmd, "RobotCMDTask"),
+         function(cmd, "AdaptRemote"), function(cmd, "FrictionRunAllowed"), function(cmd, "RobotCMDTask"),
          function(gimbal, "GimbalSetPitchReference"), function(gimbal, "GimbalSetYawRelativeRef"),
          function(gimbal, "GimbalSetYawMechanicalRef"),
          function(gimbal, "GimbalYawScanStep"), function(gimbal, "GimbalPitchScanStep"),

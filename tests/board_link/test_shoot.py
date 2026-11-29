@@ -27,6 +27,7 @@ typedef int Bullet_Speed_e;
 #define MOTOR_DIRECTION_REVERSE 1
 #define ANGLE_LOOP 4
 #define SPEED_LOOP 2
+#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 0
 /* 诊断保留编译路径，打印用宿主printf替代RTT，不连接硬件。 */
 #define LOGINFO(...) ((void)printf(__VA_ARGS__))
 """
@@ -44,12 +45,12 @@ static void *shoot_sub=(void*)1,*shoot_pub=(void*)2;
 static int shoot_feedback_data;
 static uint32_t active_since,completed_cycles,last_boot,tick;
 static uint16_t last_token;
-static uint8_t active,fault;
+static uint8_t active; /* 9567be1旧替身另有fault，现接口不再锁存。 */
 static float loader_target;
 static uint8_t active_count;
 static float loader_position_speed_limit;
 static uint8_t burst_active;
-static uint32_t burst_progress_since;
+/* 9567be1旧替身有burst_progress_since；已取消10秒进度故障。 */
 static unsigned writes;
 static uint32_t HAL_GetTick(void){return tick;}
 static int DaemonIsOnline(int d){return d;}
@@ -65,8 +66,8 @@ tests=r"""
 static void ResetShooter(int reverse){
     memset(&left_motor,0,sizeof(left_motor));memset(&right_motor,0,sizeof(right_motor));
     memset(&loader_motor,0,sizeof(loader_motor));memset(&command,0,sizeof(command));
-    active=fault=0;active_since=completed_cycles=last_boot=tick=0;last_token=0;loader_target=0;writes=0;
-    burst_active=0;burst_progress_since=0;active_count=0;loader_position_speed_limit=0;
+    active=0;active_since=completed_cycles=last_boot=tick=0;last_token=0;loader_target=0;writes=0;
+    burst_active=0;active_count=0;loader_position_speed_limit=0;
     loader_motor.motor_controller.angle_PID.MaxOut=LOADER_POSITION_MAX_SPEED_APS;
     left_motor.feed_cnt=right_motor.feed_cnt=loader_motor.feed_cnt=1;
     left_motor.daemon=right_motor.daemon=loader_motor.daemon=1;
@@ -116,7 +117,7 @@ int main(void){
     /* 来源0cd590d旧反馈：left_motor.measure.speed_aps=8000;right_motor.measure.speed_aps=-8000;loader_motor.measure.total_angle=100;
      * 同步恢复后的摩擦轮参考值，当前反馈见下方。 */
     left_motor.measure.speed_aps=30000;right_motor.measure.speed_aps=-30000;loader_motor.measure.total_angle=100;
-    command.source_boot=11;command.shoot_mode=SHOOT_OFF;ShootTask();assert(writes==0);
+    command.source_boot=11;command.shoot_mode=SHOOT_OFF;ShootTask();assert(loader_motor.stop); /* 9567be1: writes==0；现摩擦轮独立预转。 */
     /* 来源2183549旧设置为LOAD_BURSTFIRE；原位置控制断言改为单发模式。 */
     command.shoot_mode=SHOOT_ON;command.fire_authorized=1;command.friction_mode=FRICTION_ON;command.load_mode=LOAD_1_BULLET;
     assert(ShootCanAccept());command.fire_id=1;command.fire_count=1;ShootTask();
@@ -133,9 +134,18 @@ int main(void){
     command.load_mode=LOAD_STOP;ShootTask();assert(!active&&loader_motor.ref==0);
     /* 来源2183549：command.load_mode=LOAD_BURSTFIRE;command.fire_id=3;ShootTask();assert(active); */
     command.load_mode=LOAD_1_BULLET;command.fire_id=3;ShootTask();assert(active);
+#if 0 /* 9567be1旧断言：shoot_mode=OFF会联停摩擦轮，10秒触发锁存。 */
     writes=0;command.shoot_mode=SHOOT_OFF;ShootTask();assert(!active&&writes==0);
     assert(left_motor.stop&&right_motor.stop&&loader_motor.stop); /* STOP后不能继续写旧速度/位置。 */
     command.shoot_mode=SHOOT_ON;command.fire_id=4;ShootTask();assert(active);tick=10001;ShootTask();assert(ShootFault()&&loader_motor.stop);
+#endif
+    writes=0;command.shoot_mode=SHOOT_OFF;ShootTask();assert(!active&&writes==2&&loader_motor.stop);
+    assert(!left_motor.stop&&!right_motor.stop&&left_motor.ref==30000&&right_motor.ref==30000);
+    command.friction_mode=FRICTION_OFF;writes=0;ShootTask();
+    assert(left_motor.stop&&right_motor.stop&&loader_motor.stop&&writes==0);
+    command.friction_mode=FRICTION_ON;command.shoot_mode=SHOOT_ON;command.fire_id=4;
+    ShootTask();assert(active);float held_target=loader_target;tick=10001;ShootTask();
+    assert(!ShootFault()&&!loader_motor.stop&&active&&loader_target==held_target);
     /* 来源acac6b4旧输出：real ShootTask token deduplication, signed motor mapping, original 8000 reference, encoder completion and stop/fault gating */
     /* 来源0cd590d旧输出沿用original 8000 reference；当前原值恢复为30000，结果见下方。 */
     puts("PASS: real ShootTask seven-slot full turns in both directions, token deduplication, restored 30000 reference, encoder completion and stop/fault gating");
@@ -171,11 +181,11 @@ static void TestBurst(int reverse){
     command.fire_count=1;ShootTask();assert(loader_motor.ref==0); /* 重复id不续期。 */
     command.fire_id++;ShootTask();assert(loader_motor.ref==TEST_BURST_SPEED);
     command.load_mode=LOAD_STOP;ShootTask();assert(!burst_active&&loader_motor.ref==0);
-    StartBurst(reverse);command.friction_mode=FRICTION_OFF;ShootTask();assert(loader_motor.ref==0);
+    StartBurst(reverse);command.friction_mode=FRICTION_OFF;ShootTask();assert(loader_motor.stop&&left_motor.stop&&right_motor.stop); /* 9567be1原检查零速；现为硬停。 */
     StartBurst(reverse);command.fire_authorized=0;ShootTask();
     assert(loader_motor.stop&&!burst_active);
     assert(!left_motor.stop&&!right_motor.stop&&left_motor.ref==30000&&right_motor.ref==30000);
-    StartBurst(reverse);command.shoot_mode=SHOOT_OFF;writes=0;ShootTask();assert(writes==0&&loader_motor.stop);
+    StartBurst(reverse);command.shoot_mode=SHOOT_OFF;writes=0;ShootTask();assert(writes==2&&loader_motor.stop&&!left_motor.stop&&!right_motor.stop); /* 9567be1: writes==0 */
     StartBurst(reverse);loader_motor.daemon=0;ShootTask();assert(loader_motor.stop&&!burst_active);
     StartBurst(reverse);left_motor.measure.speed_aps=0;ShootTask();assert(loader_motor.ref==0);
     StartBurst(reverse);command.source_boot++;command.fire_id++;ShootTask();assert(loader_motor.ref==0);
@@ -188,10 +198,19 @@ static void TestBurst(int reverse){
     command.shoot_rate=NAN;ShootTask();assert(loader_motor.ref==0);
     StartBurst(reverse);command.shoot_rate=0;ShootTask();assert(loader_motor.ref==0);
     StartBurst(reverse);command.shoot_rate=-1;ShootTask();assert(loader_motor.ref==0);
+#if 0 /* 9567be1旧10秒联停回归，当前改验继续限流运行。 */
     /* 持续有新热量token但编码器10秒没有完成一格，仍报错停机。 */
     StartBurst(reverse);
     for(tick=125;tick<=10000;tick+=125){command.fire_id++;ShootTask();assert(!fault);}
     tick=10001;ShootTask();assert(fault&&loader_motor.stop&&loader_motor.ref==0);
+#endif
+    StartBurst(reverse);
+    for(tick=125;tick<=20000;tick+=125){
+        command.fire_id++;ShootTask();
+        assert(!ShootFault()&&!loader_motor.stop&&loader_motor.ref==TEST_BURST_SPEED);
+        assert(!left_motor.stop&&!right_motor.stop&&completed_cycles==0);
+    }
+    command.fire_count=0;tick+=125;ShootTask();assert(loader_motor.ref==0); /* 仍需新预算令牌。 */
     /* uint32时基跨界仍按125ms到期。 */
     ResetShooter(reverse);tick=UINT32_MAX-50u;command.load_mode=LOAD_BURSTFIRE;command.fire_id=1;
     ShootTask();tick+=124u;command.fire_count=0;ShootTask();assert(loader_motor.ref==TEST_BURST_SPEED);
@@ -210,6 +229,7 @@ vision_schedule_state=r"""
 static struct { uint8_t vision_control_valid; } gimbal_cmd_send;
 static struct { uint32_t sequence,rx_tick_ms; } vision_fire_snapshot;
 """
+friction_permit=re.search(r"^static uint8_t FrictionRunAllowed\([^)]*\)\s*\{.*?^\}",cmd_source,re.M|re.S).group(0)
 vision_request=re.search(r"^static uint8_t VisionFireRequest\([^)]*\)\s*\{.*?^\}",cmd_source,re.M|re.S).group(0)
 thermal_test=r"""
 static BPThermal heat_budget;
@@ -236,6 +256,7 @@ static void TestThermalExpiry(void){
     tick=499;Schedule(tick);ShootTask();assert(loader_motor.ref==TEST_BURST_SPEED);
     tick=500;Schedule(tick);assert(command.fire_count==0);ShootTask();assert(loader_motor.ref==0);
     assert(heat_budget.estimated==30); /* 第四次预算被拒后，旧token不能继续转动。 */
+    assert(!left_motor.stop&&!right_motor.stop&&left_motor.ref==30000&&right_motor.ref==30000);
 }
 
 static void StartThreeShot(int reverse){
@@ -266,11 +287,19 @@ static void TestThreeShot(int reverse){
     ShootTask();assert(fabsf(loader_target-(-50000+sign*3*360.0f/7*36))<0.01f);
     /* 首尾位置判据，不以经过的时间替代实际转角。 */
     tick=429;ShootTask();assert(active&&completed_cycles==0);
+#if 0 /* 9567be1：超时锁存并恢复原限速；当前仍保持同一目标直至完成/停止。 */
     command.fire_count=0;tick=10001;ShootTask();assert(fault&&!active&&loader_motor.stop);
+    assert(loader_motor.motor_controller.angle_PID.MaxOut==LOADER_POSITION_MAX_SPEED_APS);
+#endif
+    command.fire_count=0;tick=20001;ShootTask();
+    assert(!ShootFault()&&active&&!loader_motor.stop&&completed_cycles==0);
+    assert(loader_motor.motor_controller.angle_PID.MaxOut==12960);
+    assert(!left_motor.stop&&!right_motor.stop);
+    command.load_mode=LOAD_STOP;ShootTask();assert(!active&&loader_motor.ref==0);
     assert(loader_motor.motor_controller.angle_PID.MaxOut==LOADER_POSITION_MAX_SPEED_APS);
 }
 static void TestThreeShotStops(void){
-    for(int reason=0;reason<7;reason++){
+    for(int reason=0;reason<6;reason++){ /* 9567be1第7种fault=1注入已停用。 */
         StartThreeShot(1);
         if(reason==0) command.load_mode=LOAD_STOP;
         if(reason==1) command.friction_mode=FRICTION_OFF;
@@ -278,7 +307,7 @@ static void TestThreeShotStops(void){
         if(reason==3) command.shoot_mode=SHOOT_OFF;
         if(reason==4) loader_motor.daemon=0;
         if(reason==5) command.source_boot++;
-        if(reason==6) fault=1;
+        /* 9567be1: if(reason==6) fault=1; 当前无锁存故障。 */
         ShootTask();assert(!active&&completed_cycles==0);
         assert(loader_motor.motor_controller.angle_PID.MaxOut==18000);
         /* 恢复后，原token不能复活。 */
@@ -295,8 +324,9 @@ static void TestThreeShotStops(void){
     ShootTask();assert(!active); /* 三发必须使用三发预算令牌。 */
     ResetShooter(1);tick=UINT32_MAX-10u;command.load_mode=LOAD_3_BULLET;
     command.fire_count=3;command.fire_id=1;command.shoot_rate=7;ShootTask();
-    tick+=9999u;command.fire_count=0;ShootTask();assert(active&&!fault);
-    tick+=2;ShootTask();assert(!active&&fault);
+    tick+=9999u;command.fire_count=0;ShootTask();assert(active&&!ShootFault());
+    tick+=2;ShootTask();assert(active&&!ShootFault()); /* 9567be1: !active&&fault */
+    command.load_mode=LOAD_STOP;ShootTask();assert(!active);
 }
 static void TestVisionSchedule(void){
     ResetShooter(1);command.source_boot=41;command.shoot_mode=SHOOT_OFF;ShootTask();
@@ -337,18 +367,63 @@ static void TestVisionSchedule(void){
     Schedule(tick);assert(command.fire_count==3);ShootTask();assert(active);
 }
 
+
+static void TestFrictionIsolation(void){
+    for(int lost=0;lost<3;lost++){
+        StartThreeShot(1);DJIMotorInstance *motors[3]={&left_motor,&right_motor,&loader_motor};
+        motors[lost]->daemon=0;ShootTask();
+        assert(!active&&!burst_active&&loader_motor.stop&&!ShootFault());
+        assert(left_motor.stop==(lost==0));assert(right_motor.stop==(lost==1));
+        if(lost!=0) assert(left_motor.ref==30000);
+        if(lost!=1) assert(right_motor.ref==30000);
+        assert(loader_motor.motor_controller.angle_PID.MaxOut==18000);
+        motors[lost]->daemon=1;ShootTask();assert(!active&&!left_motor.stop&&!right_motor.stop);
+        command.fire_id++;ShootTask();assert(active); /* 恢复需新事件，旧令牌不复活。 */
+    }
+    /* 手动停止只停供弹，硬停时OFF预转许可才会停两轮。 */
+    StartThreeShot(1);command.load_mode=LOAD_STOP;ShootTask();
+    assert(!active&&loader_motor.ref==0&&!left_motor.stop&&!right_motor.stop);
+    StartThreeShot(1);command.shoot_mode=SHOOT_OFF;command.fire_authorized=0;ShootTask();
+    assert(!active&&loader_motor.stop&&!left_motor.stop&&!right_motor.stop);
+    command.friction_mode=FRICTION_OFF;ShootTask();assert(left_motor.stop&&right_motor.stop);
+    command.friction_mode=FRICTION_ON;command.shoot_mode=SHOOT_ON;command.fire_authorized=1;
+    ShootTask();assert(!active);command.fire_id++;ShootTask();assert(active);
+}
+static void TestFrictionPermit(void){
+    BPLower state={0};state.mode=BP_MODE_MANUAL;state.flags=BP_RC_VALID;
+    assert(FrictionRunAllowed(&state,1,0)); /* 无开火许可/归中/裁判字段也允许预转。 */
+    state.mode=BP_MODE_VISION;assert(FrictionRunAllowed(&state,1,0));
+    state.mode=BP_MODE_STOP;assert(!FrictionRunAllowed(&state,1,0));
+    state.mode=BP_MODE_MANUAL;
+    assert(!FrictionRunAllowed(&state,0,0));
+    assert(!FrictionRunAllowed(&state,1,BP_LINK_TIMEOUT_MS));
+    state.remote_age=BP_RC_TIMEOUT_MS;assert(!FrictionRunAllowed(&state,1,0));
+    state.remote_age=0;state.flags=0;assert(!FrictionRunAllowed(&state,1,0));
+    state.flags=BP_RC_VALID|BP_ESTOP;assert(!FrictionRunAllowed(&state,1,0));
+    state.flags=BP_RC_VALID|BP_LOWER_FAULT;assert(!FrictionRunAllowed(&state,1,0));
+    state.flags=BP_RC_VALID;assert(FrictionRunAllowed(&state,1,0));
+}
+
 int main(void){
 #if defined(_WIN32)
     _set_error_mode(_OUT_TO_STDERR);
 #endif
     TestPositionMain();TestBurst(0);TestBurst(1);TestThermalExpiry();
-    TestThreeShot(0);TestThreeShot(1);TestThreeShotStops();TestVisionSchedule();
-    puts("PASS: production seven-slot speed conversion, three-shot latch and restore, vision event/thermal scheduling, continuous renewal, seven-slot encoder counts, real CMD/thermal expiry, stop/session/feedback gates, stall and tick wrap");
+    TestThreeShot(0);TestThreeShot(1);TestThreeShotStops();TestVisionSchedule();TestFrictionIsolation();TestFrictionPermit();
+    puts("PASS: production independent friction permits/feedback, no 20s stall latch, hard-stop recovery, seven-slot speed conversion, three-shot latch and restore, vision event/thermal scheduling, continuous renewal, seven-slot encoder counts, real CMD/thermal expiry, stop/session/feedback gates, stall and tick wrap");
 }
 """
-parts=[stubs,constants,enums,command,backend,*[function(n) for n in ("ShootFeedbackOnline","ShootCanAccept","ShootFault","ShootCompletedCycles","LoaderPositionFinish","ShootTask")],tests.replace("int main(void)","static void TestPositionMain(void)"),burst_tests,vision_schedule_state,vision_request,three_tests,thermal_test]
+parts=[stubs,constants,enums,command,backend,*[function(n) for n in ("ShootMotorOnline","ShootFeedbackOnline","FrictionControl","ShootCanAccept","ShootFault","ShootCompletedCycles","LoaderPositionFinish","ShootTask")],tests.replace("int main(void)","static void TestPositionMain(void)"),burst_tests,vision_schedule_state,vision_request,friction_permit,three_tests,thermal_test]
 with tempfile.TemporaryDirectory(prefix="nse_shoot_") as directory:
     path=Path(directory)/"test.c";path.write_text("\n".join(parts),encoding="utf-8");exe=Path(directory)/"test.exe"
     # 来源2183549旧编译仅test.c；现链接实际热量实现以核对预算中断会停止连发。
     subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-Werror","-I"+str(ROOT/"common/board_link"),str(path),str(ROOT/"common/board_link/board_protocol.c"),"-lm","-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+with tempfile.TemporaryDirectory(prefix="nse_friction_bench_") as directory:
+    path=Path(directory)/"bench.c";exe=Path(directory)/"bench.exe"
+    path.write_text('#include <stdint.h>\n#include <assert.h>\n#include "board_protocol.h"\n#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 1\n'+friction_permit+
+                    '\nint main(void){BPLower s={0};s.mode=BP_MODE_MANUAL;s.flags=BP_RC_VALID;assert(!FrictionRunAllowed(&s,1,0));s.mode=BP_MODE_VISION;assert(!FrictionRunAllowed(&s,1,0));}\n',encoding="utf-8")
+    subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-Werror","-I"+str(ROOT/"common/board_link"),str(path),str(ROOT/"common/board_link/board_protocol.c"),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+    print("PASS: production open-loop bench macro keeps friction disabled")

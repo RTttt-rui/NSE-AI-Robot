@@ -306,6 +306,7 @@ typedef struct
     shoot_mode_e shoot_mode;
     loader_mode_e load_mode;
     lid_mode_e lid_mode;
+    /* 来源9567be1为拨轮/视觉预转请求；现为独立许可，急停/失联OFF，其他禁火不影响。 */
     friction_mode_e friction_mode;
     Bullet_Speed_e bullet_speed; // 弹速枚举
     uint8_t rest_heat;

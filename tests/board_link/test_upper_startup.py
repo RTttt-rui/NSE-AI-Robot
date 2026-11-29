@@ -158,6 +158,8 @@ int main(int argc, char **argv) {
         const Motor_Init_Config_s *loader_config = &motor_configs[2];
         assert(loader_config->can_init_config.tx_id == 3 && loader_config->motor_type == M2006);
         assert(loader_config->controller_param_init_config.angle_PID.MaxOut == LOADER_POSITION_MAX_SPEED_APS);
+        assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 5000);
+        assert(loader_config->controller_param_init_config.current_PID.MaxOut == 5000);
         assert(loader_config->controller_param_init_config.angle_PID.MaxOut == 20000.0f);
         assert(loader_config->controller_param_init_config.angle_PID.MaxOut >
                NSE_MAX_SHOOT_RATE * 360.0f * REDUCTION_RATIO_LOADER / 7.0f);

@@ -383,6 +383,15 @@ static void AdaptRemote(const BPLower *in)
     rc_data[TEMP].rc.switch_left = in->switch_left;
     rc_data[TEMP].rc.switch_right = in->switch_right;
 }
+/* 预转许可独立于归中/开火/热预算，但保留总急停、控制失联和台架禁发。
+ * 上电收到有效手动/视觉控制后可预转；不要求拨轮或开火授权。 */
+static uint8_t FrictionRunAllowed(const BPLower *input, int link, uint32_t age)
+{
+    return link && BPRemoteUsable(input, age) &&
+           (input->mode == BP_MODE_MANUAL || input->mode == BP_MODE_VISION) &&
+           !(input->flags & (BP_ESTOP | BP_LOWER_FAULT)) && !GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE;
+}
+
 void RobotCMDTask(void)
 {
     BPLower input = {0};
@@ -552,6 +561,9 @@ void RobotCMDTask(void)
         shoot_cmd_send.shoot_mode = SHOOT_OFF;
         shoot_cmd_send.fire_authorized = 0;
     }
+    /* 来源9567be1：friction_mode继承拨轮/视觉/禁火分支，拨盘故障会联停摩擦轮。
+     * 当前仅在此处最终决定预转；上方shoot_mode/fire_authorized仍只约束拨盘。 */
+    shoot_cmd_send.friction_mode = FrictionRunAllowed(&input, link, age) ? FRICTION_ON : FRICTION_OFF;
     /* 2026-11-28新增发射许可诊断；只观察最终命令，不改变授权/热量/归中条件。 */
 #if !DISABLE_LOG_SYSTEM
     static uint32_t shoot_gate_log_ms;
