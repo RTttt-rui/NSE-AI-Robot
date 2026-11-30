@@ -25,6 +25,7 @@ stubs=r"""
 #include "board_protocol.h"
 typedef int Bullet_Speed_e;
 #define MOTOR_DIRECTION_REVERSE 1
+#define MOTOR_STOP 1
 #define ANGLE_LOOP 4
 #define SPEED_LOOP 2
 #define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 0
@@ -37,7 +38,7 @@ backend=r"""
  * 原measure仅speed_aps,total_angle；当前替身见下方。
 typedef struct { struct {float speed_aps,total_angle;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,outer_loop;float ref; } DJIMotorInstance;
  */
-typedef struct { struct {float speed_aps,total_angle;int real_current;unsigned ecd;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,outer_loop;float ref; struct {float pid_ref;struct {float MaxOut;} angle_PID;} motor_controller;float output_command; } DJIMotorInstance;
+typedef struct { struct {float speed_aps,total_angle;int real_current;unsigned ecd;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,stop_flag,outer_loop;float ref; struct {float pid_ref;struct {float MaxOut;} angle_PID;} motor_controller;float output_command; } DJIMotorInstance;
 static DJIMotorInstance left_motor,right_motor,loader_motor;
 static DJIMotorInstance *friction_l=&left_motor,*friction_r=&right_motor,*loader=&loader_motor;
 static Shoot_Ctrl_Cmd_s shoot_cmd_recv,command,shoot_cmd_send;
@@ -56,8 +57,8 @@ static uint32_t HAL_GetTick(void){return tick;}
 static int DaemonIsOnline(int d){return d;}
 static void SubGetMessage(void *p,void *out){(void)p;*(Shoot_Ctrl_Cmd_s*)out=command;}
 static void PubPushMessage(void *p,void *out){(void)p;(void)out;}
-static void DJIMotorStop(DJIMotorInstance *m){m->stop=1;}
-static void DJIMotorEnable(DJIMotorInstance *m){m->stop=0;}
+static void DJIMotorStop(DJIMotorInstance *m){m->stop=1;m->stop_flag=MOTOR_STOP;}
+static void DJIMotorEnable(DJIMotorInstance *m){m->stop=0;m->stop_flag=0;}
 static void DJIMotorSetRef(DJIMotorInstance *m,float ref){m->ref=ref;writes++;m->motor_controller.pid_ref=ref;}
 /* 来源2183549：static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){(void)m;(void)l;} */
 static void DJIMotorOuterLoop(DJIMotorInstance *m,int l){m->outer_loop=l;}
@@ -365,6 +366,13 @@ static void TestVisionSchedule(void){
     command.fire_authorized=1;Schedule(++tick);assert(command.fire_count==0);
     vision_fire_snapshot.sequence++;vision_fire_snapshot.rx_tick_ms=++tick;
     Schedule(tick);assert(command.fire_count==3);ShootTask();assert(active);
+    /* 连发策略不消费三发预算；走原连续令牌调度，每次只预留一发。 */
+    command.load_mode=LOAD_BURSTFIRE;command.shoot_rate=SHOOT_DEFAULT_RATE;
+    command.fire_count=0;ShootTask(); /* 先退出前一组三发，使真实ShootCanAccept恢复。 */
+    unsigned held_heat=heat_budget.estimated;vision_fire_snapshot.sequence++;
+    tick+=150;Schedule(tick);assert(command.fire_count==1&&heat_budget.estimated==held_heat+NSE_HEAT_PER_SHOT);
+    ShootTask();assert(!active&&burst_active&&loader_motor.ref==12960);
+    command.load_mode=LOAD_STOP;Schedule(++tick);ShootTask();assert(!burst_active&&loader_motor.ref==0);
 }
 
 

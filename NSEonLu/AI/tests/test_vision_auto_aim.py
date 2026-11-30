@@ -28,6 +28,9 @@ constants = "\n".join(
     re.search(r"^#define " + name + r"\s+.*$", defines, re.MULTILINE).group(0)
     for name in names
 )
+# 使用生产策略配置区，包括默认值、外部覆盖及非法值检查。
+shoot_policy = defines.split("#define VISION_SHOOT_MODE12_BURST", 1)[1].split("#define VISION_XY_VECTOR_DIR", 1)[0]
+shoot_policy = "#define VISION_SHOOT_MODE12_BURST" + shoot_policy
 stubs = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -86,8 +89,13 @@ int main(void) {
     id++; now=5; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw,375); close_to(gimbal_cmd_send.pitch,12);
     assert(shoot_cmd_send.friction_mode==FRICTION_ON);
-    /* d27cb77旧断言LOAD_STOP；mode=1现允许已接收三发继续，实际触发由token控制。 */
+    /* 来源4da5a4e旧断言：LOAD_3_BULLET && shoot_rate==7，mode=1保留三发。
+     * 当前保留原断言，同时覆盖新增的mode=1/2连发策略。 */
+#if VISION_SHOOT_POLICY == VISION_SHOOT_MODE12_BURST
+    assert(shoot_cmd_send.load_mode==LOAD_BURSTFIRE && shoot_cmd_send.shoot_rate==7.0f);
+#else
     assert(shoot_cmd_send.load_mode==LOAD_3_BULLET && shoot_cmd_send.shoot_rate==7.0f);
+#endif
 
     // Shortest path across the signed yaw boundary.
     gimbal_fetch_data.gimbal_imu_data.Yaw=179;
@@ -95,10 +103,16 @@ int main(void) {
     input.yaw=-179; id++; now=10; VisionAutoAimSet();
     close_to(gimbal_cmd_send.yaw,541);
 
-    // Pitch mechanical limits; mode 2 alone permits feeding.
+    // Pitch mechanical limits; mode 2 maps to the selected feeding policy.
     input.mode=2; input.pitch=-60; id++; now=15; VisionAutoAimSet();
     close_to(gimbal_cmd_send.pitch,GIMBAL_PITCH_ABS_MAX_ANGLE);
-    assert(shoot_cmd_send.load_mode==LOAD_3_BULLET); /* d27cb77: LOAD_BURSTFIRE */
+    /* 4da5a4e旧断言为LOAD_3_BULLET；现检查策略对应的mode=2映射。 */
+    assert(shoot_cmd_send.load_mode==(VISION_SHOOT_POLICY==VISION_SHOOT_MODE12_BURST ? LOAD_BURSTFIRE : LOAD_3_BULLET));
+
+    // 2->1保留当前执行类别：原策略保持三发，新增策略保持连发。
+    input.mode=1; id++; now=16; VisionAutoAimSet();
+    assert(shoot_cmd_send.load_mode==(VISION_SHOOT_POLICY==VISION_SHOOT_MODE12_BURST ? LOAD_BURSTFIRE : LOAD_3_BULLET));
+    close_to(shoot_cmd_send.shoot_rate,7.0f);
 
     // mode 0 ignores its angle fields, captures actual pose once, stops feeding.
     input.mode=0; input.yaw=0; input.pitch=0;
@@ -114,7 +128,8 @@ int main(void) {
     // Offline protection is independent of the longer daemon online window.
     input.mode=2; input.pitch=-10; id++; now=30; VisionAutoAimSet();
     now=30+VISION_CONTROL_TIMEOUT_MS; VisionAutoAimSet();
-    assert(shoot_cmd_send.load_mode==LOAD_3_BULLET); /* d27cb77: LOAD_BURSTFIRE */
+    /* 4da5a4e旧断言为LOAD_3_BULLET；超时边界仍受策略约束。 */
+    assert(shoot_cmd_send.load_mode==(VISION_SHOOT_POLICY==VISION_SHOOT_MODE12_BURST ? LOAD_BURSTFIRE : LOAD_3_BULLET));
     now+=1; VisionAutoAimSet();
     close_to(gimbal_cmd_send.pitch,22); assert(shoot_cmd_send.friction_mode==FRICTION_ON);
     assert(shoot_cmd_send.load_mode==LOAD_STOP);
@@ -214,10 +229,13 @@ with tempfile.TemporaryDirectory(prefix="vision_auto_aim_") as directory:
     for limit_enabled in (0, 1):
         config = re.sub(r"#define VISION_YAW_FF_LIMIT_ENABLE[^\n]*",
                         f"#define VISION_YAW_FF_LIMIT_ENABLE {limit_enabled}", constants)
-        cfile.write_text(config + "\n" + stubs + function + cases, encoding="utf-8")
-        subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                        str(cfile), "-lm", "-o", str(executable)], check=True)
-        subprocess.run([str(executable)], check=True)
+        # 来源4da5a4e旧写入：config + "\n" + stubs + function + cases。
+        # 当前复用完整用例验证默认三发与mode=1/2连发策略。
+        for policy in ("", "#define VISION_SHOOT_POLICY VISION_SHOOT_MODE12_BURST\n"):
+            cfile.write_text(config + "\n" + policy + shoot_policy + stubs + function + cases, encoding="utf-8")
+            subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                            str(cfile), "-lm", "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
 
 # 来源0cd590d：合入eabc876前的完整有效测试；停用原因是接收时间戳与视觉速度前馈接入，当前测试见上方。
 # 0cd590d旧版 | """Compile and exercise the actual VisionAutoAimSet body with host-side I/O stubs.

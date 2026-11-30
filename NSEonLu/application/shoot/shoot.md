@@ -2,6 +2,21 @@
 
 本节描述当前生效实现。下方折叠区保留来源 `9567be1` 的旧说明；旧的10秒故障联停不再执行。
 
+## 视觉发射策略宏（2026-11-30）
+
+在上板 `NSEonLu/application/robot_def.h` 中选择 `VISION_SHOOT_POLICY`，修改后重新编译：
+
+| 宏值 | 有效mode=1 | 有效mode=2 |
+| --- | --- | --- |
+| `VISION_SHOOT_MODE2_THREE_SHOT`（默认） | 不触发新动作，已接收的三发继续完成 | 进入2时申请三发；持续2不重复申请 |
+| `VISION_SHOOT_MODE12_BURST` | 持续连发 | 持续连发 |
+
+开启新增状态：`#define VISION_SHOOT_POLICY VISION_SHOOT_MODE12_BURST`。恢复现有状态：`#define VISION_SHOOT_POLICY VISION_SHOOT_MODE2_THREE_SHOT`。默认状态保留来源 `4da5a4e` 的原有映射和事件逻辑，下文三发说明仍适用于该状态。
+
+新增连发状态沿用 `SHOOT_DEFAULT_RATE=7.0f`、原速度环及逐发热预算，不通过三发事件申请。两种状态的mode=0、50ms控制帧超时、退出视觉、失联和撤权停止条件保持不变，遥控拨轮行为不变。
+
+本次状态：两种策略已实现、均已编译通过；离线模式映射与拨盘热预算回归通过。未烧录，未实机验证。
+
 ## 独立预转与停止边界
 
 CMD在发布前使用 `FrictionRunAllowed()` 最终决定 `friction_mode`：收到有效手动/视觉控制、遥控与板间链路有效、无总急停或下板总线故障时，允许摩擦轮预转。不依赖拨轮、归中、开火许可、裁判热量或拨盘状态。开环台架固件仍禁止预转。

@@ -229,9 +229,15 @@ static void VisionAutoAimSet()
 
         shoot_cmd_send.shoot_mode = SHOOT_ON;
         shoot_cmd_send.friction_mode = FRICTION_ON;
+        /* 新增可选策略：control_active已限定mode=1/2，两者都走原连发调度。
+         * 来源4da5a4e的三发映射保留在#else，仍为默认生效实现。 */
+#if VISION_SHOOT_POLICY == VISION_SHOOT_MODE12_BURST
+        shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+#else /* VISION_SHOOT_MODE2_THREE_SHOT */
         /* 有效mode=1允许已接收的三槽动作继续；是否启动由新事件token决定。
          * mode=0/超时仍走下方LOAD_STOP，不放宽实际停止语义。 */
         shoot_cmd_send.load_mode = LOAD_3_BULLET;
+#endif
         shoot_cmd_send.shoot_rate = SHOOT_DEFAULT_RATE;
 #if 0 /* NSE_VISION_LEVEL_FIRE_D27CB77：旧持续连发映射，现生效实现见上方。 */
         if (vision_frame.mode == VISION_RX_MODE_CONTROL_AND_FIRE)
@@ -399,6 +405,44 @@ void RobotCMDTask(void)
     uint32_t age = 0, now = HAL_GetTick();
     BoardLinkPoll();
     int link = BoardLinkLower(&input, &age);
+#if !DISABLE_LOG_SYSTEM
+    /* 以主控任务的观察周期计数，区分板间快照缺失与快照中的遥控数据失效。 */
+    static uint32_t health_log_ms, link_missing_polls, remote_invalid_polls;
+    if (!link)
+        ++link_missing_polls;
+    else if (!BPRemoteUsable(&input, age))
+        ++remote_invalid_polls;
+    if (now - health_log_ms >= 1000u)
+    {
+        LOGINFO("[RC_HEALTH] t=%u link=%u seq=%u rc_age_ms=%u link_miss=%u rc_bad=%u",
+                (unsigned int)now, (unsigned int)link, (unsigned int)input.remote_seq,
+                (unsigned int)input.remote_age, (unsigned int)link_missing_polls,
+                (unsigned int)remote_invalid_polls);
+        /* 四项均为开机以来相邻两次任务开始的最大间隔，单位 us。 */
+        LOGINFO("[TASK_HEALTH] t=%u gap_us=%u/%u/%u/%u exec_max_us=%u/%u/%u/%u overrun=%u/%u/%u/%u stack_free_words=%u/%u/%u/%u heap=%u heap_min=%u fault=%08x/%u",
+                (unsigned int)now, (unsigned int)nse_task_metrics[0].max_period_us,
+                (unsigned int)nse_task_metrics[1].max_period_us,
+                (unsigned int)nse_task_metrics[2].max_period_us,
+                (unsigned int)nse_task_metrics[3].max_period_us,
+                (unsigned int)nse_task_metrics[0].max_execution_us,
+                (unsigned int)nse_task_metrics[1].max_execution_us,
+                (unsigned int)nse_task_metrics[2].max_execution_us,
+                (unsigned int)nse_task_metrics[3].max_execution_us,
+                (unsigned int)nse_task_metrics[0].overruns,
+                (unsigned int)nse_task_metrics[1].overruns,
+                (unsigned int)nse_task_metrics[2].overruns,
+                (unsigned int)nse_task_metrics[3].overruns,
+                (unsigned int)nse_task_metrics[0].stack_free_words,
+                (unsigned int)nse_task_metrics[1].stack_free_words,
+                (unsigned int)nse_task_metrics[2].stack_free_words,
+                (unsigned int)nse_task_metrics[3].stack_free_words,
+                (unsigned int)nse_heap_free, (unsigned int)nse_heap_min,
+                (unsigned int)nse_fault_record.magic, (unsigned int)nse_fault_record.fault_kind);
+        health_log_ms = now;
+        link_missing_polls = 0;
+        remote_invalid_polls = 0;
+    }
+#endif
     if (link)
         AdaptRemote(&input);
     else
@@ -503,6 +547,15 @@ void RobotCMDTask(void)
                   BPRemoteUsable(&input, age) &&
                   ((input.ref_valid & (BP_REF_STATE | BP_REF_HEAT)) == (BP_REF_STATE | BP_REF_HEAT));
 #endif
+    uint16_t fire_inhibit = 0u;
+    if (!enabled) fire_inhibit |= 1u;
+    if (!shooter_ok) fire_inhibit |= 2u;
+    if (!gimbal_fetch_data.yaw_homed) fire_inhibit |= 4u;
+    if (!(input.flags & BP_FIRE_PERMIT)) fire_inhibit |= 8u;
+    if (!BPRemoteUsable(&input, age)) fire_inhibit |= 16u;
+    if (!(input.ref_valid & BP_REF_STATE)) fire_inhibit |= 32u;
+    if (!(input.ref_valid & BP_REF_HEAT)) fire_inhibit |= 64u;
+    if (GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE) fire_inhibit |= 128u;
     /* 用户要求先保留原8000兜底转速，下面弹速限制待标定/数据源确认后再开启。
     fire_ok = fire_ok && (input.ref_valid & BP_REF_SPEED_LIMIT) && input.speed_limit_mps > 0
               && NSE_SHOOT_CALIBRATED && calibrated_speed_within_limit;
@@ -525,29 +578,47 @@ void RobotCMDTask(void)
      * 当前视觉事件一次预留三发再发位置token；遥控连发逐周期预留一发，
      * 令牌仍只允许对应周期的速度动作，实际机械换算见ShootTask。 */
     uint8_t count = 0;
-    if (VisionFireRequest((uint8_t)fire_ok, now) &&
-        BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 3))
+    static uint32_t thermal_reserve_attempts, thermal_reserve_rejects;
+    int thermal_reserved = 0;
+    if (VisionFireRequest((uint8_t)fire_ok, now))
+    {
+        ++thermal_reserve_attempts;
+        thermal_reserved = BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 3);
+        if (!thermal_reserved)
+            ++thermal_reserve_rejects;
+    }
+    if (thermal_reserved)
         count = 3;
     if (link && input.event_kind && input.fire_event != seen_event)
     {
         seen_event = input.fire_event;
         event_result = 2;
-        if (fire_ok && shoot_cmd_send.load_mode == LOAD_1_BULLET && ShootCanAccept() &&
-            BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 1))
+        if (fire_ok && shoot_cmd_send.load_mode == LOAD_1_BULLET && ShootCanAccept())
         {
-            count = 1;
-            event_result = 1;
+            ++thermal_reserve_attempts;
+            if (BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 1))
+            {
+                count = 1;
+                event_result = 1;
+            }
+            else
+                ++thermal_reserve_rejects;
         }
     }
     float rate = shoot_cmd_send.shoot_rate;
     if (rate > NSE_MAX_SHOOT_RATE)
         rate = NSE_MAX_SHOOT_RATE;
     if (fire_ok && shoot_cmd_send.load_mode == LOAD_BURSTFIRE && rate > 0 &&
-        now - last_burst_ms >= (uint32_t)(1000.0f / rate) && ShootCanAccept() &&
-        BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 1))
+        now - last_burst_ms >= (uint32_t)(1000.0f / rate) && ShootCanAccept())
     {
-        count = 1;
-        last_burst_ms = now;
+        ++thermal_reserve_attempts;
+        if (BPThermalReserve(&heat_budget, &input, NSE_HEAT_PER_SHOT, 1))
+        {
+            count = 1;
+            last_burst_ms = now;
+        }
+        else
+            ++thermal_reserve_rejects;
     }
     if (count)
     {
@@ -566,17 +637,64 @@ void RobotCMDTask(void)
     shoot_cmd_send.friction_mode = FrictionRunAllowed(&input, link, age) ? FRICTION_ON : FRICTION_OFF;
     /* 2026-11-28新增发射许可诊断；只观察最终命令，不改变授权/热量/归中条件。 */
 #if !DISABLE_LOG_SYSTEM
+    /* 在发布点记录最终 STOP 的来源；公共保护可能覆盖本轮模式命令。 */
+    static uint8_t previous_stop_mode;
+    static const char *previous_stop_reason;
+    static uint32_t last_stop_log_ms;
+    const char *stop_reason = NULL;
+    if (shoot_cmd_send.load_mode == LOAD_STOP)
+    {
+        if (!enabled)
+            stop_reason = "board_disabled";
+        else if (!fire_ok)
+            stop_reason = "protection_stop";
+        else if (input.mode == BP_MODE_MANUAL)
+            stop_reason = "manual_stop_request";
+        else if (input.mode == BP_MODE_VISION)
+            stop_reason = "vision_stop_request";
+        else
+            stop_reason = "default_stop";
+    }
+    /* 来源：上一版工作区仅在 stop_reason 或 mode 变化时打印：
+     * if (stop_reason && (stop_reason != previous_stop_reason || input.mode != previous_stop_mode))
+     * 持续停止时接入 RTT 会错过原因，现由下方条件每 500 ms 补报。 */
+    if (stop_reason && (stop_reason != previous_stop_reason || input.mode != previous_stop_mode ||
+                        now - last_stop_log_ms >= 500u))
+    {
+        last_stop_log_ms = now;
+        LOGINFO("[LOAD_STOP] t=%u reason=%s mode=%u en=%u link=%u rc=%u",
+                (unsigned int)now, stop_reason, (unsigned int)input.mode,
+                (unsigned int)enabled, (unsigned int)link, (unsigned int)(link && BPRemoteUsable(&input, age)));
+    }
+    previous_stop_reason = stop_reason;
+    previous_stop_mode = input.mode;
     static uint32_t shoot_gate_log_ms;
     if (now - shoot_gate_log_ms >= 500u)
     {
         shoot_gate_log_ms = now;
-        LOGINFO("[SHOOT_GATE] t=%u mode=%u en=%u link=%u age=%u rc=%u home=%u ready=%u permit=%u ref=%u fire=%u dial=%d bench=%u",
+        LOGINFO("[SHOOT_GATE] t=%u mode=%u en=%u link=%u age=%u rc=%u home=%u ready=%u permit=%u ref=%u inhibit=%u fire=%u heat=%u lim=%u est=%u margin=%d reserve=%u reject=%u dial=%d bench=%u",
                 (unsigned int)now, (unsigned int)input.mode, (unsigned int)enabled,
                 (unsigned int)link, (unsigned int)age, (unsigned int)BPRemoteUsable(&input, age),
                 (unsigned int)gimbal_fetch_data.yaw_homed, (unsigned int)shooter_ok,
                 (unsigned int)!!(input.flags & BP_FIRE_PERMIT), (unsigned int)input.ref_valid,
-                (unsigned int)fire_ok, (int)rc_data[TEMP].rc.dial,
+                (unsigned int)fire_inhibit, (unsigned int)fire_ok, (unsigned int)input.heat,
+                (unsigned int)input.heat_limit, (unsigned int)heat_budget.estimated,
+                (int)input.heat_limit - (int)heat_budget.estimated,
+                (unsigned int)thermal_reserve_attempts, (unsigned int)thermal_reserve_rejects,
+                (int)rc_data[TEMP].rc.dial,
                 (unsigned int)GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE);
+        LOGINFO("[LOAD_CMD] t=%u dial=%d sw=%u/%u rc_seq=%u rc_age=%u link_age=%u mode=%u cmd=%u/%u/%u auth=%u token=%u count=%u home=%u/%u rz=%u:%u fault=%u reset=%u:%u heat_seq=%u ref=%u",
+                (unsigned int)now, (int)input.channel[4], (unsigned int)input.switch_left,
+                (unsigned int)input.switch_right, (unsigned int)input.remote_seq,
+                (unsigned int)input.remote_age, (unsigned int)age, (unsigned int)input.mode,
+                (unsigned int)shoot_cmd_send.shoot_mode, (unsigned int)shoot_cmd_send.friction_mode,
+                (unsigned int)shoot_cmd_send.load_mode, (unsigned int)shoot_cmd_send.fire_authorized,
+                (unsigned int)shoot_cmd_send.fire_id, (unsigned int)shoot_cmd_send.fire_count,
+                (unsigned int)gimbal_fetch_data.yaw_homed, (unsigned int)gimbal_fetch_data.yaw_home_state,
+                (unsigned int)gimbal_fetch_data.rezero_home_id, (unsigned int)rezero.id,
+                (unsigned int)gimbal_fetch_data.rezero_fault, (unsigned int)rezero.phase,
+                (unsigned int)input.reset_phase, (unsigned int)input.heat_seq,
+                (unsigned int)input.ref_valid);
     }
 #endif
     GimbalLimitCommand();

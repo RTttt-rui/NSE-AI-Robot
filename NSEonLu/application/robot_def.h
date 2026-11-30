@@ -82,6 +82,19 @@
 #define GIMBAL_PITCH_SCAN_PERIOD_MS 4000u
 
 /* 视觉跟踪参数:SP 世界系绝对角到云台机械角的方向映射。 */
+/* 仅切换视觉拨盘策略；遥控发射、热预算和启停保护保持原实现。
+ * MODE12_BURST：mode=1或2持续连发。
+ * MODE2_THREE_SHOT：保持4da5a4e行为，进入mode=2申请三发；
+ * mode=1不申请新动作，但允许已接收的三发完成。 */
+#define VISION_SHOOT_MODE12_BURST 1
+#define VISION_SHOOT_MODE2_THREE_SHOT 2
+#ifndef VISION_SHOOT_POLICY
+#define VISION_SHOOT_POLICY VISION_SHOOT_MODE12_BURST
+#endif
+#if VISION_SHOOT_POLICY != VISION_SHOOT_MODE12_BURST && VISION_SHOOT_POLICY != VISION_SHOOT_MODE2_THREE_SHOT
+#error "Invalid VISION_SHOOT_POLICY"
+#endif
+
 #define VISION_XY_VECTOR_DIR -1.0f // 旧坐标协议预留；当前 SP 绝对角链路不使用此宏
 #define VISION_YAW_DIR 1.0f         // SP 协议世界系左正；与云台逆时针正方向一致
 #define VISION_PITCH_DIR -1.0f     // 视觉抬枪负、电控 Roll 抬枪正：绝对目标取反后下发
