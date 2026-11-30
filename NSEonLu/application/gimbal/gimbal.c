@@ -718,6 +718,9 @@ void GimbalInit()
     MotorTaskSetJScopeCallback(GimbalJScopeSendPitch);
 #elif GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_YAW
     MotorTaskSetJScopeCallback(GimbalJScopeSendYaw);
+#elif GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_LOADER
+    /* ShootInit在拨盘实例创建后注册ShootJScopeSendLoader。 */
+    MotorTaskSetJScopeCallback(NULL);
 #else
     MotorTaskSetJScopeCallback(NULL);
 #endif

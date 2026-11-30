@@ -139,7 +139,8 @@ static inline void GimbalYawCenterQuaternion(float q[4], float zero_deg)
  * 一次选择一个轴，不可同时调用两个发送函数。
  * 0=关闭电机PID波形(恢复CMD原视觉波形)，1=pitch，2=yaw。
  * 修改后重新编译；两个轴均输出：位置目标deg、位置反馈deg、
- * 速度目标rad/s、速度反馈rad/s；扩展列见JScope_RTT_使用说明.md。当前选择yaw。 */
+ * 速度目标rad/s、速度反馈rad/s；拨盘模式和通道表见JScope_RTT_使用说明.md。
+ * 默认选择拨盘，Pitch辨识宏打开时仍自动选择Pitch。 */
 #define GIMBAL_JSCOPE_OFF   0
 #define GIMBAL_JSCOPE_PITCH 1
 #define GIMBAL_JSCOPE_YAW   2
@@ -265,12 +266,14 @@ typedef struct
 } GimbalPitchTestDebug;
 extern volatile GimbalPitchTestDebug gimbal_pitch_test_debug;
 
-/* 来源2183549：原固定选择yaw；测试宏打开时自动选择pitch，关闭恢复原选择。 */
+/* 来源2183549：原固定选择yaw；测试宏打开时自动选择pitch，关闭恢复原选择。
+ * LOADER由ShootInit在拨盘电机初始化后注册采样回调。 */
+#define GIMBAL_JSCOPE_LOADER 3
 #ifndef GIMBAL_JSCOPE_AXIS
 #if GIMBAL_PITCH_PID_TEST_ENABLE || GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE
 #define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_PITCH
 #else
-#define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_YAW
+#define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_LOADER
 #endif
 #endif
 #if GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE && GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_PITCH
@@ -286,7 +289,8 @@ extern volatile float gimbal_yaw_friction_ff_k;
 
 #if GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_OFF && \
     GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_PITCH && \
-    GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_YAW
+    GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_YAW && \
+    GIMBAL_JSCOPE_AXIS != GIMBAL_JSCOPE_LOADER
 #error Invalid GIMBAL_JSCOPE_AXIS
 #endif
 

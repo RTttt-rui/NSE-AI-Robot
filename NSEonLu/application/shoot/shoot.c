@@ -3,8 +3,11 @@
 #include "robot_def.h"
 
 #include "dji_motor.h"
+#include "motor_task.h"
+#include "gimbal.h"
 #include "message_center.h"
 #include "bsp_dwt.h"
+#include "bsp_jscope.h"
 #include "general_def.h"
 #include "nse_board_config.h"
 #include "bsp_log.h"
@@ -137,6 +140,11 @@ void ShootInit()
     NSECheckTask(shoot_pub);
     shoot_sub = SubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
     NSECheckTask(shoot_sub);
+#if GIMBAL_JSCOPE_AXIS == GIMBAL_JSCOPE_LOADER
+    /* GimbalInit先清空回调，拨盘实例在此处完成初始化后再注册。 */
+    MotorTaskSetJScopeMotor(NULL);
+    MotorTaskSetJScopeCallback(ShootJScopeSendLoader);
+#endif
 }
 
 /* 机器人发射机构控制核心任务 */
@@ -186,6 +194,35 @@ uint32_t ShootCompletedCycles(void)
 {
     return completed_cycles;
 }
+
+/*
+ * 拨盘 J-Scope 采样，必须在 DJIMotorControl() 后调用。
+ * 0 速度目标(deg/s)，1 速度反馈(deg/s)，2 位置反馈(deg)，
+ * 3 速度PID输出，4 限幅前最终输出，5 限幅后CAN命令，6 电流反馈，
+ * 7 load_mode，8 shoot_mode，9 fire_authorized，10 shoot_rate(发/s)。
+ * 这组通道只用于观测，不改变拨盘控制条件；fire_count、令牌和遥控
+ * 原始拨轮值继续通过 RTT 的 [SHOOT_BLOCK]/[LOAD_CMD] 查看。
+ */
+void ShootJScopeSendLoader(void)
+{
+    if (loader == NULL)
+        return;
+
+    float sample[11];
+    sample[0] = loader->trace.signal[2];
+    sample[1] = loader->trace.signal[3];
+    sample[2] = loader->measure.total_angle;
+    sample[3] = loader->trace.signal[7];
+    sample[4] = loader->trace.signal[8];
+    sample[5] = loader->trace.signal[9];
+    sample[6] = (float)loader->measure.real_current;
+    sample[7] = (float)shoot_cmd_recv.load_mode;
+    sample[8] = (float)shoot_cmd_recv.shoot_mode;
+    sample[9] = (float)shoot_cmd_recv.fire_authorized;
+    sample[10] = isfinite(shoot_cmd_recv.shoot_rate) ? shoot_cmd_recv.shoot_rate : 0.0f;
+    JScopeSendSample(loader->trace.timestamp_us, sample);
+}
+
 /* 三发限速只作用于本次位置动作；停止、换模式和完成均恢复原值。 */
 static void LoaderPositionFinish(void)
 {
@@ -204,9 +241,38 @@ void ShootTask(void)
     static uint32_t last_log_ms;
     static uint8_t lost_since_log;
     uint32_t log_now = HAL_GetTick();
-    uint8_t online = (friction_l->feed_cnt && DaemonIsOnline(friction_l->daemon) ? 1u : 0u) |
-                     (friction_r->feed_cnt && DaemonIsOnline(friction_r->daemon) ? 2u : 0u) |
-                     (loader->feed_cnt && DaemonIsOnline(loader->daemon) ? 4u : 0u);
+    uint8_t left_online = ShootMotorOnline(friction_l);
+    uint8_t right_online = ShootMotorOnline(friction_r);
+    uint8_t loader_online = ShootMotorOnline(loader);
+    uint8_t online = (uint8_t)(left_online ? 1u : 0u) |
+                     (uint8_t)(right_online ? 2u : 0u) |
+                     (uint8_t)(loader_online ? 4u : 0u);
+    float friction_tolerance = fabsf(NSE_FRICTION_SPEED_APS) * 0.05f + 50.0f;
+    uint8_t left_ready = left_online &&
+                         fabsf(friction_l->measure.speed_aps -
+                               (friction_l->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE
+                                    ? -NSE_FRICTION_SPEED_APS : NSE_FRICTION_SPEED_APS)) < friction_tolerance;
+    uint8_t right_ready = right_online &&
+                          fabsf(friction_r->measure.speed_aps -
+                                (friction_r->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE
+                                     ? -NSE_FRICTION_SPEED_APS : NSE_FRICTION_SPEED_APS)) < friction_tolerance;
+    /* stop_bits是当前ShootTask本轮会停拨盘或不给拨盘目标的原因快照。
+     * 1 cmd_off, 2 auth_off, 4 friction_off, 8 feedback_off,
+     * 16 loader_off, 32/64摩擦轮反馈离线, 128 load_stop, 256无新令牌,
+     * 512摩擦轮未达速, 1024连发窗口结束/未激活, 2048 source_boot变化。 */
+    uint16_t stop_bits = 0u;
+    if (shoot_cmd_recv.shoot_mode == SHOOT_OFF) stop_bits |= 1u;
+    if (!shoot_cmd_recv.fire_authorized) stop_bits |= 2u;
+    if (shoot_cmd_recv.friction_mode != FRICTION_ON) stop_bits |= 4u;
+    if (!left_online || !right_online || !loader_online) stop_bits |= 8u;
+    if (!loader_online) stop_bits |= 16u;
+    if (!left_online) stop_bits |= 32u;
+    if (!right_online) stop_bits |= 64u;
+    if (shoot_cmd_recv.load_mode == LOAD_STOP) stop_bits |= 128u;
+    if (!shoot_cmd_recv.fire_count) stop_bits |= 256u;
+    if (!left_ready || !right_ready) stop_bits |= 512u;
+    if (shoot_cmd_recv.load_mode == LOAD_BURSTFIRE && !burst_active) stop_bits |= 1024u;
+    if (last_boot != shoot_cmd_recv.source_boot) stop_bits |= 2048u;
     lost_since_log |= (uint8_t)(7u & ~online);
     if (log_now - last_log_ms >= 500u)
     {
@@ -228,6 +294,18 @@ void ShootTask(void)
                 isfinite(loader->output_command) ? (int)loader->output_command : 0,
                 (int)loader->measure.real_current, (unsigned int)loader->measure.ecd,
                 (unsigned int)loader->feed_cnt, (unsigned int)completed_cycles);
+        LOGINFO("[SHOOT_BLOCK] t=%u bits=%u cmd=%u auth=%u fric=%u load=%u online=%u L=%u R=%u D=%u ready=%u/%u accept=%u active=%u burst=%u token=%u/%u count=%u rate=%d bootchg=%u motor_stop=%u",
+                (unsigned int)log_now, (unsigned int)stop_bits,
+                (unsigned int)shoot_cmd_recv.shoot_mode, (unsigned int)shoot_cmd_recv.fire_authorized,
+                (unsigned int)shoot_cmd_recv.friction_mode, (unsigned int)shoot_cmd_recv.load_mode,
+                (unsigned int)online, (unsigned int)left_online, (unsigned int)right_online,
+                (unsigned int)loader_online, (unsigned int)left_ready, (unsigned int)right_ready,
+                (unsigned int)ShootCanAccept(), (unsigned int)active, (unsigned int)burst_active,
+                (unsigned int)shoot_cmd_recv.fire_id, (unsigned int)last_token,
+                (unsigned int)shoot_cmd_recv.fire_count,
+                isfinite(shoot_cmd_recv.shoot_rate) ? (int)(shoot_cmd_recv.shoot_rate * 100.0f) : 0,
+                (unsigned int)(last_boot != shoot_cmd_recv.source_boot),
+                (unsigned int)(loader->stop_flag == MOTOR_STOP));
         lost_since_log = 0;
     }
 #endif

@@ -72,6 +72,8 @@ enum { MOTOR_FEED, MOTOR_DIRECTION_NORMAL, MOTOR_DIRECTION_REVERSE,
 #define ANGLE_LOOP 4
 #define SPEED_LOOP 2
 #define CURRENT_LOOP 1
+#define GIMBAL_JSCOPE_LOADER 3
+#define GIMBAL_JSCOPE_AXIS GIMBAL_JSCOPE_LOADER
 typedef struct {
     float Kp, Ki, Kd, IntegralLimit, MaxOut;
     unsigned Improve;
@@ -92,6 +94,9 @@ static Motor_Init_Config_s motor_configs[3];
 static unsigned motor_count, check_count;
 static Publisher_t *shoot_pub;
 static Subscriber_t *shoot_sub;
+static DJIMotorInstance *jscope_motor;
+static void (*jscope_callback)(void);
+static unsigned jscope_motor_set_count, jscope_callback_set_count;
 static DJIMotorInstance *DJIMotorInit(Motor_Init_Config_s *config) {
     assert(config && config->can_init_config.can_handle == &hcan1);
     assert(motor_count < 3);
@@ -106,6 +111,15 @@ static void NSECheckTask(void *task) {
                        check_count, motor_count, (unsigned)sizeof(Shoot_Upload_Data_s));
     assert(task != NULL);
 }
+static void MotorTaskSetJScopeMotor(DJIMotorInstance *motor) {
+    jscope_motor = motor;
+    jscope_motor_set_count++;
+}
+static void MotorTaskSetJScopeCallback(void (*callback)(void)) {
+    jscope_callback = callback;
+    jscope_callback_set_count++;
+}
+static void ShootJScopeSendLoader(void) {}
 
 typedef void *osThreadId;
 typedef struct {
@@ -152,6 +166,8 @@ int main(int argc, char **argv) {
     if (!(argc > 1 && !strcmp(argv[1], "tasks"))) {
         ShootInit();
         assert(motor_count == 3 && friction_l && friction_r && loader);
+        assert(jscope_motor_set_count == 1 && jscope_motor == NULL);
+        assert(jscope_callback_set_count == 1 && jscope_callback == ShootJScopeSendLoader);
 #if !defined(TEST_BASELINE)
         assert(NUM_PER_CIRCLE == 7u);
         assert(fabsf(ONE_BULLET_DELTA_ANGLE - 360.0f/7.0f) < 0.0001f);
