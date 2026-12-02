@@ -174,8 +174,11 @@ int main(int argc, char **argv) {
         const Motor_Init_Config_s *loader_config = &motor_configs[2];
         assert(loader_config->can_init_config.tx_id == 3 && loader_config->motor_type == M2006);
         assert(loader_config->controller_param_init_config.angle_PID.MaxOut == LOADER_POSITION_MAX_SPEED_APS);
-        assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 5000);
-        assert(loader_config->controller_param_init_config.current_PID.MaxOut == 5000);
+        /* 来源de07f12旧断言均为5000；当前ShootInit按C610满量程10000的70%限幅。 */
+        // assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 5000);
+        // assert(loader_config->controller_param_init_config.current_PID.MaxOut == 5000);
+        assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 7000);
+        assert(loader_config->controller_param_init_config.current_PID.MaxOut == 7000);
         assert(loader_config->controller_param_init_config.angle_PID.MaxOut == 20000.0f);
         assert(loader_config->controller_param_init_config.angle_PID.MaxOut >
                NSE_MAX_SHOOT_RATE * 360.0f * REDUCTION_RATIO_LOADER / 7.0f);
@@ -186,13 +189,15 @@ int main(int argc, char **argv) {
         assert(loader_config->controller_param_init_config.speed_PID.Kd == 0);
         assert(loader_config->controller_param_init_config.speed_PID.Improve == PID_Integral_Limit);
         assert(loader_config->controller_param_init_config.speed_PID.IntegralLimit == 5000);
-        assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 5000);
+        // de07f12旧断言：assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 5000);
+        assert(loader_config->controller_param_init_config.speed_PID.MaxOut == 7000);
         assert(loader_config->controller_param_init_config.current_PID.Kp == 0.7f);
         assert(loader_config->controller_param_init_config.current_PID.Ki == 0.1f);
         assert(loader_config->controller_param_init_config.current_PID.Kd == 0);
         assert(loader_config->controller_param_init_config.current_PID.Improve == PID_Integral_Limit);
         assert(loader_config->controller_param_init_config.current_PID.IntegralLimit == 5000);
-        assert(loader_config->controller_param_init_config.current_PID.MaxOut == 5000);
+        // de07f12旧断言：assert(loader_config->controller_param_init_config.current_PID.MaxOut == 5000);
+        assert(loader_config->controller_param_init_config.current_PID.MaxOut == 7000);
         assert(loader_config->controller_setting_init_config.close_loop_type ==
                (ANGLE_LOOP|SPEED_LOOP|CURRENT_LOOP));
 #endif

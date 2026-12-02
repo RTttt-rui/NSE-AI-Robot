@@ -111,7 +111,9 @@ void ShootInit()
                         .Kd = 0,
                         .Improve = PID_Integral_Limit,
                         .IntegralLimit = 5000,
-                        .MaxOut = 5000,
+                        /* 来源de07f12：旧 .MaxOut = 5000（50%）；按用户要求停用。
+                         * C610手册第8页：±10000对应±10A，当前电流参考上限为70%。 */
+                        .MaxOut = 7000,
                     },
                 .current_PID =
                     {
@@ -120,7 +122,9 @@ void ShootInit()
                         .Kd = 0,
                         .Improve = PID_Integral_Limit,
                         .IntegralLimit = 5000,
-                        .MaxOut = 5000,
+                        /* 来源de07f12：旧 .MaxOut = 5000（50%）；当前实现为下行7000。
+                         * 同时约束软件电流环及驱动最终CAN命令：±7000，即±7A（70%）。 */
+                        .MaxOut = 7000,
                     },
             },
         .controller_setting_init_config =

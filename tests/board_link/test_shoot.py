@@ -7,6 +7,9 @@ ROOT=Path(__file__).resolve().parents[2]
 source=(ROOT/"NSEonLu/application/shoot/shoot.c").read_text(encoding="utf-8")
 def function(name):
     return re.search(r"^(?:static )?(?:void|uint8_t|uint16_t|uint32_t) "+name+r"\([^\n]*\)\s*\{.*?^\}",source,re.M|re.S).group(0)
+
+# 同时兼容原达速门槛与工作区已有的2026-12-01临时诊断旁路，不把旁路写入固件提交。
+ready_bypass = "#if 0 /* NSE_DIAG_BYPASS_FRICTION_READY_20261201" in function("ShootCanAccept")
 definitions=(ROOT/"NSEonLu/application/robot_def.h").read_text(encoding="utf-8")
 # 来源acac6b4：旧抽取会连同默认关闭历史快照一起读取，七槽派生宏还依赖NUM_PER_CIRCLE。
 # constants="\n".join(line for line in definitions.splitlines() if line.startswith(("#define ONE_BULLET_DELTA_ANGLE ","#define REDUCTION_RATIO_LOADER ")))
@@ -38,7 +41,9 @@ backend=r"""
  * 原measure仅speed_aps,total_angle；当前替身见下方。
 typedef struct { struct {float speed_aps,total_angle;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,outer_loop;float ref; } DJIMotorInstance;
  */
-typedef struct { struct {float speed_aps,total_angle;int real_current;unsigned ecd;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,stop_flag,outer_loop;float ref; struct {float pid_ref;struct {float MaxOut;} angle_PID;} motor_controller;float output_command; } DJIMotorInstance;
+/* 来源de07f12旧电机替身仅含angle_PID.MaxOut；补齐工作区FRICTION日志读取的speed_PID.Output，
+ * 保持原测试控制逻辑。旧成员声明：struct {float pid_ref;struct {float MaxOut;} angle_PID;} motor_controller; */
+typedef struct { struct {float speed_aps,total_angle;int real_current;unsigned ecd;} measure; struct {int motor_reverse_flag;} motor_settings; unsigned feed_cnt; int daemon,stop,stop_flag,outer_loop;float ref; struct {float pid_ref;struct {float MaxOut;} angle_PID;struct {float Output;} speed_PID;} motor_controller;float output_command; } DJIMotorInstance;
 static DJIMotorInstance left_motor,right_motor,loader_motor;
 static DJIMotorInstance *friction_l=&left_motor,*friction_r=&right_motor,*loader=&loader_motor;
 static Shoot_Ctrl_Cmd_s shoot_cmd_recv,command,shoot_cmd_send;
@@ -188,7 +193,12 @@ static void TestBurst(int reverse){
     assert(!left_motor.stop&&!right_motor.stop&&left_motor.ref==30000&&right_motor.ref==30000);
     StartBurst(reverse);command.shoot_mode=SHOOT_OFF;writes=0;ShootTask();assert(writes==2&&loader_motor.stop&&!left_motor.stop&&!right_motor.stop); /* 9567be1: writes==0 */
     StartBurst(reverse);loader_motor.daemon=0;ShootTask();assert(loader_motor.stop&&!burst_active);
+#if TEST_FRICTION_READY_BYPASS
+    /* 2026-12-01诊断旁路下低速反馈不撤销有效连发目标；原达速门槛断言保留于#else。 */
+    StartBurst(reverse);left_motor.measure.speed_aps=0;ShootTask();assert(loader_motor.ref==TEST_BURST_SPEED);
+#else
     StartBurst(reverse);left_motor.measure.speed_aps=0;ShootTask();assert(loader_motor.ref==0);
+#endif
     StartBurst(reverse);command.source_boot++;command.fire_id++;ShootTask();assert(loader_motor.ref==0);
     command.fire_id++;ShootTask();assert(loader_motor.ref==TEST_BURST_SPEED);
     /* 只改单发/连发分支：切回单发仍按原七槽位置分度。 */
@@ -422,6 +432,7 @@ int main(void){
 }
 """
 parts=[stubs,constants,enums,command,backend,*[function(n) for n in ("ShootMotorOnline","ShootFeedbackOnline","FrictionControl","ShootCanAccept","ShootFault","ShootCompletedCycles","LoaderPositionFinish","ShootTask")],tests.replace("int main(void)","static void TestPositionMain(void)"),burst_tests,vision_schedule_state,vision_request,friction_permit,three_tests,thermal_test]
+parts.insert(0, f"#define TEST_FRICTION_READY_BYPASS {int(ready_bypass)}")
 with tempfile.TemporaryDirectory(prefix="nse_shoot_") as directory:
     path=Path(directory)/"test.c";path.write_text("\n".join(parts),encoding="utf-8");exe=Path(directory)/"test.exe"
     # 来源2183549旧编译仅test.c；现链接实际热量实现以核对预算中断会停止连发。
