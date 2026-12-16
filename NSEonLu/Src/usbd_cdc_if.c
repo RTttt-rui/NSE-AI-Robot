@@ -269,11 +269,21 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  /* 来源a61df64：原实现先调用USBD_CDC_ReceivePacket解除OUT端点NAK，再执行rx_cbk，
+   * 高包率下新包可能覆写正在解析的UserRxBufferFS；当前改为先解析后re-arm，见#else。 */
+#if 0
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
 
   if(rx_cbk)
     rx_cbk(*Len);
+#else
+  if(rx_cbk && Len)
+    rx_cbk(*Len);
+
+  USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
+  USBD_CDC_ReceivePacket(&hUsbDeviceFS);
+#endif
 
   return (USBD_OK);
   /* USER CODE END 6 */
@@ -294,10 +304,26 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
+  /* 来源a61df64：原实现直接解引用pClassData，未检查USB配置态与空指针；当前补全防护，见#else。 */
+#if 0
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
   if (hcdc->TxState != 0){
     return USBD_BUSY;
   }
+#else
+  if (Buf == NULL || Len == 0 || hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED)
+  {
+    return USBD_FAIL;
+  }
+  USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
+  if (hcdc == NULL)
+  {
+    return USBD_FAIL;
+  }
+  if (hcdc->TxState != 0){
+    return USBD_BUSY;
+  }
+#endif
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
   result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
   /* USER CODE END 7 */
@@ -321,9 +347,8 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 13 */
   UNUSED(Buf);
-  UNUSED(Len);
   UNUSED(epnum);
-  if(tx_cbk)
+  if(tx_cbk && Len)
     tx_cbk(*Len);
   /* USER CODE END 13 */
   return result;

@@ -19,6 +19,7 @@ motor_header = r'''
 #pragma once
 #include <stdint.h>
 #define MOTOR_DIRECTION_REVERSE 1
+typedef enum { MOTOR_STOP = 0, MOTOR_ENALBED = 1 } Motor_Working_Type_e;
 typedef struct { int online; } DaemonInstance;
 typedef struct {
     struct { float speed_aps; int16_t real_current; } measure;
@@ -26,6 +27,7 @@ typedef struct {
     struct { struct { float Ref; } speed_PID; } motor_controller;
     struct { float current_a,electrical_power_w,predict_power_w,predict_power_after_w,power_budget_w; } power_data;
     struct { float speed_loop_current, current_loop_output; } runtime;
+    Motor_Working_Type_e stop_flag;
     DaemonInstance *daemon;
     unsigned feed_cnt;
     float output_current, ref;
@@ -116,7 +118,7 @@ int main(void) {
                 wheels[i].motor_settings.motor_reverse_flag=(mask>>i)&1;
                 wheels[i].measure.speed_aps=linear[i]*CHASSIS_WHEEL_LINEAR_TO_MOTOR_APS*((mask>>i)&1?-1:1);
                 wheels[i].motor_controller.speed_PID.Ref=wheels[i].measure.speed_aps; // 模拟本周期真实速度PID已执行。
-                wheels[i].daemon=&online;wheels[i].feed_cnt=1;
+                wheels[i].daemon=&online;wheels[i].stop_flag=MOTOR_ENALBED;wheels[i].feed_cnt=1;
             }
             ChassisPowerAdapter_Init(motor_lf,motor_rf,motor_lb,motor_rb);
             ChassisSetPowerLimit();
@@ -140,6 +142,7 @@ int main(void) {
         }
     }
     wheels[2].daemon=&offline;EstimateSpeed();assert(!chassis_velocity_debug.valid);
+    wheels[2].measure.speed_aps+=200;ChassisPowerAdapter_UpdateError();near(errors[2],0);
     near(chassis_observed_wz_deg_s,0);near(chassis_velocity_debug.body.vx_mm_s,0);
     wheels[2].daemon=&online;wheels[1].feed_cnt=0;EstimateSpeed();assert(!chassis_velocity_debug.valid);
     wheels[1].feed_cnt=1;wheels[3].measure.speed_aps=NAN;EstimateSpeed();assert(!chassis_velocity_debug.valid);

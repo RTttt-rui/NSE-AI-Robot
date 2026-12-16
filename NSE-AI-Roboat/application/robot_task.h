@@ -48,7 +48,12 @@ void OSTaskInit()
     motorTaskHandle = osThreadCreate(osThread(motortask), NULL);
     NSECheckTask(motorTaskHandle);
 
+    /* 来源a61df64：原daemontask栈仅128 words(512B)，开启FPU与RTT日志回调下存在栈溢出风险；当前扩容至256 words。 */
+#if 0
     osThreadDef(daemontask, StartDAEMONTASK, osPriorityNormal, 0, 128);
+#else
+    osThreadDef(daemontask, StartDAEMONTASK, osPriorityNormal, 0, 256);
+#endif
     daemonTaskHandle = osThreadCreate(osThread(daemontask), NULL);
     NSECheckTask(daemonTaskHandle);
 

@@ -8,8 +8,8 @@ source=(ROOT/"NSEonLu/application/shoot/shoot.c").read_text(encoding="utf-8")
 def function(name):
     return re.search(r"^(?:static )?(?:void|uint8_t|uint16_t|uint32_t) "+name+r"\([^\n]*\)\s*\{.*?^\}",source,re.M|re.S).group(0)
 
-# 同时兼容原达速门槛与工作区已有的2026-12-01临时诊断旁路，不把旁路写入固件提交。
-ready_bypass = "#if 0 /* NSE_DIAG_BYPASS_FRICTION_READY_20261201" in function("ShootCanAccept")
+# 确认达速门槛已恢复；若仍存在旧旁路宏仅作兼容标记。
+ready_bypass = "#if 0 /* NSE_DIAG_BYPASS_FRICTION_READY_20261201：" in function("ShootCanAccept")
 definitions=(ROOT/"NSEonLu/application/robot_def.h").read_text(encoding="utf-8")
 # 来源acac6b4：旧抽取会连同默认关闭历史快照一起读取，七槽派生宏还依赖NUM_PER_CIRCLE。
 # constants="\n".join(line for line in definitions.splitlines() if line.startswith(("#define ONE_BULLET_DELTA_ANGLE ","#define REDUCTION_RATIO_LOADER ")))
@@ -51,12 +51,13 @@ static void *shoot_sub=(void*)1,*shoot_pub=(void*)2;
 static int shoot_feedback_data;
 static uint32_t active_since,completed_cycles,last_boot,tick;
 static uint16_t last_token;
-static uint8_t active; /* 9567be1旧替身另有fault，现接口不再锁存。 */
+#define NSE_SHOOT_STALL_TIMEOUT_MS 10000u
+static uint8_t active,stall_fault; /* 非永久锁存卡弹故障，收到显式停止即复位。 */
 static float loader_target;
 static uint8_t active_count;
 static float loader_position_speed_limit;
 static uint8_t burst_active;
-/* 9567be1旧替身有burst_progress_since；已取消10秒进度故障。 */
+static uint32_t burst_progress_since;
 static unsigned writes;
 static uint32_t HAL_GetTick(void){return tick;}
 static int DaemonIsOnline(int d){return d;}
@@ -72,8 +73,8 @@ tests=r"""
 static void ResetShooter(int reverse){
     memset(&left_motor,0,sizeof(left_motor));memset(&right_motor,0,sizeof(right_motor));
     memset(&loader_motor,0,sizeof(loader_motor));memset(&command,0,sizeof(command));
-    active=0;active_since=completed_cycles=last_boot=tick=0;last_token=0;loader_target=0;writes=0;
-    burst_active=0;active_count=0;loader_position_speed_limit=0;
+    active=0;stall_fault=0;active_since=completed_cycles=last_boot=tick=0;last_token=0;loader_target=0;writes=0;
+    burst_active=0;burst_progress_since=0;active_count=0;loader_position_speed_limit=0;
     loader_motor.motor_controller.angle_PID.MaxOut=LOADER_POSITION_MAX_SPEED_APS;
     left_motor.feed_cnt=right_motor.feed_cnt=loader_motor.feed_cnt=1;
     left_motor.daemon=right_motor.daemon=loader_motor.daemon=1;
@@ -150,8 +151,10 @@ int main(void){
     command.friction_mode=FRICTION_OFF;writes=0;ShootTask();
     assert(left_motor.stop&&right_motor.stop&&loader_motor.stop&&writes==0);
     command.friction_mode=FRICTION_ON;command.shoot_mode=SHOOT_ON;command.fire_id=4;
-    ShootTask();assert(active);float held_target=loader_target;tick=10001;ShootTask();
-    assert(!ShootFault()&&!loader_motor.stop&&active&&loader_target==held_target);
+    ShootTask();assert(active);tick=10001;ShootTask();
+    /* 来源a61df64：原断言超10秒仍保持active与0故障；现验证10秒卡弹自动中止、释放目标且松手停止后自动复位。 */
+    assert(ShootFault()&&!active&&loader_motor.ref==0&&!left_motor.stop&&!right_motor.stop);
+    command.load_mode=LOAD_STOP;ShootTask();assert(!ShootFault()&&ShootCanAccept());
     /* 来源acac6b4旧输出：real ShootTask token deduplication, signed motor mapping, original 8000 reference, encoder completion and stop/fault gating */
     /* 来源0cd590d旧输出沿用original 8000 reference；当前原值恢复为30000，结果见下方。 */
     puts("PASS: real ShootTask seven-slot full turns in both directions, token deduplication, restored 30000 reference, encoder completion and stop/fault gating");
@@ -215,11 +218,30 @@ static void TestBurst(int reverse){
     for(tick=125;tick<=10000;tick+=125){command.fire_id++;ShootTask();assert(!fault);}
     tick=10001;ShootTask();assert(fault&&loader_motor.stop&&loader_motor.ref==0);
 #endif
+#if 0 /* a61df64旧回归：20秒无编码器进度仍持续推弹，现已改为10秒无进度卡弹中止且支持停止后自恢复。 */
     StartBurst(reverse);
     for(tick=125;tick<=20000;tick+=125){
         command.fire_id++;ShootTask();
         assert(!ShootFault()&&!loader_motor.stop&&loader_motor.ref==TEST_BURST_SPEED);
         assert(!left_motor.stop&&!right_motor.stop&&completed_cycles==0);
+    }
+#endif
+    /* 连发10秒无一格进度触发非永久卡弹中止，不联停摩擦轮；收到LOAD_STOP后立即清错可恢复。 */
+    StartBurst(reverse);
+    for(tick=125;tick<=10000;tick+=125){
+        command.fire_id++;ShootTask();
+        assert(!ShootFault()&&loader_motor.ref==TEST_BURST_SPEED);
+    }
+    tick=10001;command.fire_id++;ShootTask();
+    assert(ShootFault()&&!burst_active&&loader_motor.ref==0&&!left_motor.stop&&!right_motor.stop);
+    assert(!ShootCanAccept());
+    command.load_mode=LOAD_STOP;ShootTask();assert(!ShootFault()&&ShootCanAccept());
+    /* 正常持续推进编码器时，连续20秒连发不误触发卡弹。 */
+    StartBurst(reverse);
+    for(unsigned ms=125;ms<=20000;ms+=125){
+        tick=ms;loader_motor.measure.total_angle=origin+sign*TEST_BURST_SPEED*ms/1000.0f;
+        command.fire_id++;ShootTask();
+        assert(!ShootFault()&&loader_motor.ref==TEST_BURST_SPEED);
     }
     command.fire_count=0;tick+=125;ShootTask();assert(loader_motor.ref==0); /* 仍需新预算令牌。 */
     /* uint32时基跨界仍按125ms到期。 */
@@ -302,11 +324,17 @@ static void TestThreeShot(int reverse){
     command.fire_count=0;tick=10001;ShootTask();assert(fault&&!active&&loader_motor.stop);
     assert(loader_motor.motor_controller.angle_PID.MaxOut==LOADER_POSITION_MAX_SPEED_APS);
 #endif
+#if 0 /* a61df64旧回归：三发超20秒仍不中止，当前改为10秒超时中止并恢复原限速。 */
     command.fire_count=0;tick=20001;ShootTask();
     assert(!ShootFault()&&active&&!loader_motor.stop&&completed_cycles==0);
     assert(loader_motor.motor_controller.angle_PID.MaxOut==12960);
     assert(!left_motor.stop&&!right_motor.stop);
-    command.load_mode=LOAD_STOP;ShootTask();assert(!active&&loader_motor.ref==0);
+#endif
+    command.fire_count=0;tick=10001;ShootTask();
+    assert(ShootFault()&&!active&&loader_motor.ref==0&&completed_cycles==0);
+    assert(loader_motor.motor_controller.angle_PID.MaxOut==LOADER_POSITION_MAX_SPEED_APS);
+    assert(!left_motor.stop&&!right_motor.stop);
+    command.load_mode=LOAD_STOP;ShootTask();assert(!ShootFault()&&!active&&loader_motor.ref==0);
     assert(loader_motor.motor_controller.angle_PID.MaxOut==LOADER_POSITION_MAX_SPEED_APS);
 }
 static void TestThreeShotStops(void){
@@ -336,8 +364,8 @@ static void TestThreeShotStops(void){
     ResetShooter(1);tick=UINT32_MAX-10u;command.load_mode=LOAD_3_BULLET;
     command.fire_count=3;command.fire_id=1;command.shoot_rate=7;ShootTask();
     tick+=9999u;command.fire_count=0;ShootTask();assert(active&&!ShootFault());
-    tick+=2;ShootTask();assert(active&&!ShootFault()); /* 9567be1: !active&&fault */
-    command.load_mode=LOAD_STOP;ShootTask();assert(!active);
+    tick+=2;ShootTask();assert(!active&&ShootFault()&&loader_motor.ref==0);
+    command.load_mode=LOAD_STOP;ShootTask();assert(!active&&!ShootFault());
 }
 static void TestVisionSchedule(void){
     ResetShooter(1);command.source_boot=41;command.shoot_mode=SHOOT_OFF;ShootTask();

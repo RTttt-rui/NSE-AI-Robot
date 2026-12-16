@@ -384,6 +384,10 @@ void RobotCMDTask(void)
 #endif
     out.large_yaw_cdeg = (int16_t)(gimbal_fetch_data.yaw_encoder_relative_angle * 100.0f);
     out.lower_ready = gimbal_fetch_data.yaw_follow_ready ? 3u : 0u;
+    /* 来源a61df64：原生效路径漏写out.reset_id/out.reset_phase导致双板Rezero无法发往上板；
+     * 当前补齐发送字段（与历史对照区一致，IDLE时两者均为0）。 */
+    out.reset_id = rezero.id;
+    out.reset_phase = rezero.phase;
     /* chassis_wz_for_gimbal来自偏角差分，未完成惯性实测标定，因此本版不声称该速度有效。 */
     out.base_wz_mdeg_s = 0;
     /* 来源eafd2b0旧条件：arm.phase == 2 && (peer.status & BP_U_HOMED) &&

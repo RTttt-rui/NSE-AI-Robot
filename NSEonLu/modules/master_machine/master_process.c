@@ -10,6 +10,8 @@
 #include "ins_task.h"
 #include "gimbal_frame.h"
 #include "robot_def.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include <math.h>
 #include <string.h>
 
@@ -268,6 +270,10 @@ static void VisionUSBDecodeCallback(uint16_t recv_len)
 static void VisionOfflineCallback(void *id)
 {
     (void)id;
+    /* 来源a61df64：原实现在Daemon任务上下文无锁递增vision_data_seq及清零vision_usb_rx_frame_len，
+     * 与OTG_FS_IRQn(优先级5)内VisionCommitFrame/VisionUSBDecodeCallback构成双写者竞态，
+     * 可使vision_data_seq卡死在奇数导致StartROBOTTASK永久自旋；当前使用临界区互斥，见#else。 */
+#if 0
     // 清空数据也是一次写操作，同样使用顺序锁保护，避免控制任务复制到半清空的数据。
     vision_data_seq++;
     __DMB();
@@ -281,6 +287,23 @@ static void VisionOfflineCallback(void *id)
     #else
     vision_usb_rx_frame_len = 0u;
     #endif
+#else
+    taskENTER_CRITICAL();
+    vision_data_seq++;
+    __DMB();
+    memset(&vision_recv_data, 0, sizeof(vision_recv_data));
+    __DMB();
+    vision_data_seq++;
+    #if !defined(VISION_USE_UART)
+    vision_usb_rx_frame_len = 0u;
+    #endif
+    taskEXIT_CRITICAL();
+
+    #if defined(VISION_USE_UART)
+    if (vision_usart_instance != NULL)
+        USARTServiceInit(vision_usart_instance);
+    #endif
+#endif
 
     LOGWARNING("[vision] vision offline, restart communication.");
 }

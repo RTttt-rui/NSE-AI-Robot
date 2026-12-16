@@ -80,13 +80,14 @@ void CANServiceTask(void)
     uint32_t now=HAL_GetTick();
     for(unsigned b=0;b<2;b++){
         CAN_HandleTypeDef *h=Bus(b);
+        /* 来源a61df64：原Bus-Off分支未加Lock()即修改recovering与owners[b]，与CANTryTransmit竞态；当前纳入关中断保护。 */
+        uint32_t key=Lock();
         if(!recovering[b] && (h->Instance->ESR&CAN_ESR_BOFF)){
             recovering[b]=1;retry_at[b]=now;can_bus_diagnostics[b].generation++;can_bus_diagnostics[b].bus_offs++;
             (void)HAL_CAN_AbortTxRequest(h,CAN_TX_MAILBOX0|CAN_TX_MAILBOX1|CAN_TX_MAILBOX2);
             memset(owners[b],0,sizeof(owners[b]));
         }
         /* 无ACK未必Bus-Off：仅取消确实仍挂起且超20ms的归属邮箱，不误取消其他新帧。 */
-        uint32_t key=Lock();
         for(unsigned i=0;i<3;i++)if(owners[b][i].active){
             if(!HAL_CAN_IsTxMessagePending(h,1u<<i))owners[b][i].active=0;
             else if(now-owners[b][i].since>=20u){

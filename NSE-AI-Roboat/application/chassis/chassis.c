@@ -533,9 +533,17 @@ void ChassisTask()
         last_wz_time = now;
     }
 
+#if CHASSIS_ROTATE_USE_RELATIVE_PI
+    /* 小陀螺相对角PI状态：切出模式时必须复位，避免再次切入时把非小陀螺时长计入dt导致积分打满爆冲。 */
+    static float rot_last_offset = 0.0f, rot_last_time = 0.0f, rot_iout = 0.0f;
+    static uint8_t rot_active = 0U;
+#endif
     if(chassis_cmd_recv.chassis_mode!=CHASSIS_ROTATE) {
 #if !CHASSIS_ROTATE_USE_RELATIVE_PI
         (void)NSERampStep(&spin_ramp,0,1000,300,500,HAL_GetTick(),0);
+#else
+        rot_active = 0U;
+        rot_iout = 0.0f;
 #endif
         chassis_spin_command_deg_s=0;
     }
@@ -559,18 +567,13 @@ void ChassisTask()
     {
         ChassisFollowReset();
 #if CHASSIS_ROTATE_USE_RELATIVE_PI
-        /* 按用户2026-11-08确认恢复e563b96原控制段，保留原增益、积分限幅、
-         * 时间状态及命令公式；机械回中提速仍由gimbal.c独立处理。
-         * 这里actual_wz是相对角变化率，不能直接当成独立测得的底盘世界转速。 */
+        /* 来源a61df64：原e563b96恢复段不复位时间/积分状态且输出无限幅，切出再切入首帧dt可达数分钟、
+         * 瞬间打满rot_iout并使wz冲至~2500 deg/s；旧实现保留于#if 0，当前增加模式复位、dt钳位与wz限幅。 */
+#if 0 /* NSE_SPIN_LEGACY_NO_RESET_A61DF64 */
         static float last_offset = 0, last_time = 0, rot_iout = 0;
         float now = DWT_GetTimeline_ms();
         float dt = now - last_time;
 
-        /*
-         * offset_angle 是云台相对底盘的夹角。云台被IMU锁在世界系时，底盘正转会让
-         * 该夹角减小，所以 offset_angle 变化率 = 底盘真实转速的相反数。因此闭环用
-         * 「目标 + actual_wz」，不能用「目标 - actual_wz」，后者是正反馈会疯转。
-         */
         float actual_wz = 0;
         if (dt > 1.0f)
         {
@@ -590,6 +593,50 @@ void ChassisTask()
 
         last_offset = chassis_cmd_recv.offset_angle;
         last_time = now;
+#else
+        float now = DWT_GetTimeline_ms();
+        float dt = 0.0f;
+        float actual_wz = 0.0f;
+        if (!rot_active)
+        {
+            rot_last_offset = chassis_cmd_recv.offset_angle;
+            rot_last_time = now;
+            rot_iout = 0.0f;
+            rot_active = 1U;
+        }
+        else
+        {
+            dt = now - rot_last_time;
+            if (!isfinite(dt) || dt < 0.0f)
+                dt = 0.0f;
+            if (dt > 50.0f)
+                dt = 50.0f;
+            /*
+             * offset_angle 是云台相对底盘的夹角。云台被IMU锁在世界系时，底盘正转会让
+             * 该夹角减小，所以 offset_angle 变化率 = 底盘真实转速的相反数。因此闭环用
+             * 「目标 + actual_wz」，不能用「目标 - actual_wz」，后者是正反馈会疯转。
+             */
+            if (dt > 1.0f)
+            {
+                float delta = chassis_cmd_recv.offset_angle - rot_last_offset;
+                if (delta > 180.0f)  delta -= 360.0f;   // 处理 ±180° 跳变
+                if (delta < -180.0f) delta += 360.0f;
+                actual_wz = delta / dt * 1000.0f;        // °/s
+            }
+        }
+
+        // PI 闭环：目标自旋速度，实际不够就加输出，超了就减
+        float error = CHASSIS_ROTATE_TARGET_WZ_DEG_S + actual_wz;
+        float kp = 3.0f, ki = 0.3f;
+        rot_iout += error * dt * ki * 0.001f;
+        LIMIT_MIN_MAX(rot_iout, -500.0f, 500.0f);
+
+        chassis_cmd_recv.wz = CHASSIS_ROTATE_TARGET_WZ_DEG_S + kp * error + rot_iout;
+        LIMIT_MIN_MAX(chassis_cmd_recv.wz, -CHASSIS_ROTATE_MAX_WZ_DEG_S, CHASSIS_ROTATE_MAX_WZ_DEG_S);
+
+        rot_last_offset = chassis_cmd_recv.offset_angle;
+        rot_last_time = now;
+#endif
 #else
         /* 942a506方案默认停用留存；不叠加到恢复后的PI上。 */
         chassis_cmd_recv.wz=NSERampStep(&spin_ramp,CHASSIS_ROTATE_TARGET_WZ_DEG_S,

@@ -51,6 +51,10 @@ static float DWT_GetDeltaT(uint32_t *p) { *p+=1000;return .001f; }
 static uint32_t HAL_GetTick(void) { return tick; }
 static int INS_IsValid(void) { return 1; }
 static int DaemonIsOnline(DaemonInstance *d) { return d && d->online; }
+static uint32_t test_primask;
+static inline uint32_t __get_PRIMASK(void) { return test_primask; }
+static inline void __disable_irq(void) { test_primask = 1; }
+static inline void __set_PRIMASK(uint32_t mask) { test_primask = mask; }
 #define CANTransmit(a,b) ((void)(a),(void)(b))
 #define SubGetMessage(a,b) ((void)(a),(void)(b))
 #define PubPushMessage(a,b) ((void)(a),(void)(b))

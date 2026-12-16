@@ -17,8 +17,13 @@ void NSEFaultCapture(uint32_t *stack,uint32_t exc_return,uint32_t kind) {
     nse_fault_record.bfar=SCB->BFAR;nse_fault_record.mmfar=SCB->MMFAR;nse_fault_record.icsr=SCB->ICSR;
     nse_fault_record.frame_valid=0;
     uintptr_t address=(uintptr_t)stack;
+    /* 来源a61df64：原实现在EXC_RETURN bit4=0时向高地址跳过18字。
+     * 停用原因：ARMv7E-M异常压栈时基本帧R0..xPSR始终位于低地址SP[0..7]，
+     * FPU扩展帧S0..S15/FPSCR位于高地址SP[8..25]，原偏移导致故障寄存器错位；当前直接读SP[0..7]。 */
+#if 0
     /* EXC_RETURN bit4=0时先跳过S0-S15/FPSCR/保留字共18字，再读取通用寄存器。 */
     if(!(exc_return&16u))address+=18u*sizeof(uint32_t);
+#endif
     if(kind==1u && !(SCB->CFSR&0x3838u) && !(address&3u) &&
        ((address>=0x20000000u && address<=0x20020000u-32u)||
         (address>=0x10000000u && address<=0x10010000u-32u))) {

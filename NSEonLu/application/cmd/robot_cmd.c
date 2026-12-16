@@ -480,7 +480,14 @@ void RobotCMDTask(void)
     if (previous_rezero_id && rezero.id != previous_rezero_id)
         INSRezeroCancel(previous_rezero_id);
     int enabled = BPUpperArmStep(&arm, &input, link, age, local_ok);
+    /* 来源a61df64：原实现在link==0时仍传全零input调用BPThermalUpdate，会清零本地估算热量并改写source_boot；
+     * 当前仅在链路有效时更新热量，见#else。 */
+#if 0
     BPThermalUpdate(&heat_budget, &input, now);
+#else
+    if (link)
+        BPThermalUpdate(&heat_budget, &input, now);
+#endif
 
     /* 每周期先撤销发射意图，防止切模式后遗留上一帧的LOAD_BURSTFIRE/摩擦轮请求。 */
     memset(&shoot_cmd_send, 0, sizeof(shoot_cmd_send));

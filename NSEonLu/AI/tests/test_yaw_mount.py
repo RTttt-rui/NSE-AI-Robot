@@ -58,6 +58,10 @@ static uint64_t DWT_GetTimeline_us(void) { return test_us; }
 static uint32_t HAL_GetTick(void) { return test_ms; }
 #define taskENTER_CRITICAL() ((void)0)
 #define taskEXIT_CRITICAL() ((void)0)
+static uint32_t test_primask;
+static inline uint32_t __get_PRIMASK(void) { return test_primask; }
+static inline void __disable_irq(void) { test_primask = 1; }
+static inline void __set_PRIMASK(uint32_t mask) { test_primask = mask; }
 typedef struct { void *can_handle; uint32_t tx_id; } CAN_Init_Config_s;
 typedef struct { uint8_t tx_buff[8]; } CANInstance;
 typedef struct { int unused; } DaemonInstance;

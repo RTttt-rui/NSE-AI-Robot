@@ -196,6 +196,9 @@ static void RefereeRxCallback()
 {
 	for (uint16_t i = 0; i < referee_usart_instance->recv_len; ++i)
 	{
+		/* 来源a61df64：原实现无RE_RX_BUFFER_SIZE边界检查，异常流或竞态下会越界写；当前满缓冲前先丢弃旧缓冲。 */
+		if (referee_parse_len >= RE_RX_BUFFER_SIZE)
+			referee_parse_len = 0;
 		referee_parse_buf[referee_parse_len++] = referee_usart_instance->recv_buff[i];
 		RefereeParseBuffered();
 	}
@@ -204,10 +207,13 @@ static void RefereeRxCallback()
 static void RefereeLostCallback(void *arg)
 {
 	(void)arg;
+	/* 来源a61df64：原实现在Daemon任务上下文无锁修改状态与referee_parse_len，与USART6 ISR竞态；当前用FreeRTOS临界区保护共享状态。 */
+	taskENTER_CRITICAL();
 	referee_robot_state_valid = 0;
     seen_groups=0;
 	referee_parse_len = 0;
 	memset(&referee_info.BuffMusk, 0, sizeof(referee_info.BuffMusk));
+	taskEXIT_CRITICAL();
 	USARTServiceInit(referee_usart_instance);
 	LOGWARNING("[rm_ref] lost referee data");
 }

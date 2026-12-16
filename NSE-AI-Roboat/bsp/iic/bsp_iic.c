@@ -3,16 +3,21 @@
 #include "stdlib.h"
 
 static uint8_t idx = 0; // 配合中断以及初始化
+/* 来源a61df64：原数组长度为IIC_DEVICE_CNT(2)而上限检查为MX_IIC_SLAVE_CNT(8)，且连续两次malloc泄漏内存；当前修正容量并移除重复malloc。 */
+#if 0
 static IICInstance *iic_instance[IIC_DEVICE_CNT] = {NULL};
+#else
+static IICInstance *iic_instance[MX_IIC_SLAVE_CNT] = {NULL};
+#endif
 
 IICInstance *IICRegister(IIC_Init_Config_s *conf)
 {
-    if (idx >= MX_IIC_SLAVE_CNT) // 超过最大实例数
-        while (1)                // 酌情增加允许的实例上限,也有可能是内存泄漏
-            ;
+    if (conf == NULL || idx >= MX_IIC_SLAVE_CNT) // 超过最大实例数
+        return NULL;
     // 申请到的空间未必是0, 所以需要手动初始化
     IICInstance *instance = (IICInstance *)malloc(sizeof(IICInstance));
-    instance = (IICInstance *)malloc(sizeof(IICInstance));
+    if (instance == NULL)
+        return NULL;
     memset(instance, 0, sizeof(IICInstance));
 
     instance->dev_address = conf->dev_address << 1; // 地址左移一位,最低位为读写位

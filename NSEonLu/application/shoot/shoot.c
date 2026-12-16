@@ -25,14 +25,16 @@ static Shoot_Upload_Data_s shoot_feedback_data; // 来自cmd的发射控制信�
 // dwt定时,计算冷却用
 static uint32_t active_since, completed_cycles, last_boot;
 static uint16_t last_token;
-/* 来源9567be1原active/fault共存；已取消拨盘超时锁存，旧实现见文件末。 */
+/* 来源9567be1原active/fault共存；a61df64取消超时锁存，现恢复为可自恢复的10秒卡弹超时中止保护。 */
+#define NSE_SHOOT_STALL_TIMEOUT_MS 10000u
 static uint8_t active;
+static uint8_t stall_fault;
 static float loader_target;
 static uint8_t active_count;
 static float loader_position_speed_limit;
 /* 连发沿参考工程走速度环；单发仍沿用上方/下方原位置状态。 */
 static uint8_t burst_active;
-/* 连发只保留有效热预算令牌的计时，不再计时触发故障锁存。 */
+static uint32_t burst_progress_since;
 
 void ShootInit()
 {
@@ -176,8 +178,13 @@ static void FrictionControl(DJIMotorInstance *motor)
 }
 uint8_t ShootCanAccept(void)
 {
+    /* 来源2026-12-01工作区临时诊断：原在#if 0中旁路左右摩擦轮达速检查，仅用于排障验证。
+     * 停用原因：未达速或摩擦轮堵转时强推弹丸会导致严重卡弹与机构损坏；当前恢复达速门槛并增加!stall_fault约束。 */
+#if 0 /* NSE_DIAG_BYPASS_FRICTION_READY_20261201_LEGACY：临时诊断旁路留存，停用 */
+    return NSE_FRICTION_SPEED_APS > 0 && !active && ShootFeedbackOnline();
+#else
     float tolerance = fabsf(NSE_FRICTION_SPEED_APS) * 0.05f + 50.0f;
-    if (!ShootFeedbackOnline())
+    if (!ShootFeedbackOnline() || stall_fault)
         return 0;
     float left = friction_l->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE
                      ? -NSE_FRICTION_SPEED_APS
@@ -188,11 +195,13 @@ uint8_t ShootCanAccept(void)
     return NSE_FRICTION_SPEED_APS > 0 && !active &&
            fabsf(friction_l->measure.speed_aps - left) < tolerance &&
            fabsf(friction_r->measure.speed_aps - right) < tolerance;
+#endif
 }
 uint16_t ShootFault(void)
 {
-    /* 兼容既有CMD/诊断接口；反馈离线仍由ShootFeedbackOnline独立报告。 */
-    return 0;
+    /* 来源a61df64：原实现恒返回0，卡弹时无保护且上层不可见；当前返回非永久锁存的卡弹保护标志，
+     * 收到LOAD_STOP/SHOOT_OFF/FRICTION_OFF/禁火/会话切换后自动清零恢复。 */
+    return stall_fault;
 }
 uint32_t ShootCompletedCycles(void)
 {
@@ -288,6 +297,23 @@ void ShootTask(void)
                 (unsigned int)lost_since_log, (unsigned int)ShootFault(), (unsigned int)active,
                 (unsigned int)burst_active, (unsigned int)shoot_cmd_recv.fire_id,
                 (unsigned int)shoot_cmd_recv.fire_count);
+        /* 位于 ShootTask 控制更新前，ref 和电机环量可能是上一轮数据。
+         * cmd/iref 为电机环计算值，不等同于物理转矩；用于区分软件撤销输出
+         * 与“已有控制命令但电机不转”。 */
+        LOGINFO("[FRICTION] t=%u mode=%u Lref=%d Lspd=%d Liref=%d Lcmd=%d Lcur=%d Lecd=%u Lstop=%u Lfeed=%u Rref=%d Rspd=%d Riref=%d Rcmd=%d Rcur=%d Recd=%u Rstop=%u Rfeed=%u",
+                (unsigned int)log_now, (unsigned int)shoot_cmd_recv.friction_mode,
+                isfinite(friction_l->motor_controller.pid_ref) ? (int)friction_l->motor_controller.pid_ref : 0,
+                isfinite(friction_l->measure.speed_aps) ? (int)friction_l->measure.speed_aps : 0,
+                isfinite(friction_l->motor_controller.speed_PID.Output) ? (int)friction_l->motor_controller.speed_PID.Output : 0,
+                isfinite(friction_l->output_command) ? (int)friction_l->output_command : 0,
+                (int)friction_l->measure.real_current, (unsigned int)friction_l->measure.ecd,
+                (unsigned int)(friction_l->stop_flag == MOTOR_STOP), (unsigned int)friction_l->feed_cnt,
+                isfinite(friction_r->motor_controller.pid_ref) ? (int)friction_r->motor_controller.pid_ref : 0,
+                isfinite(friction_r->measure.speed_aps) ? (int)friction_r->measure.speed_aps : 0,
+                isfinite(friction_r->motor_controller.speed_PID.Output) ? (int)friction_r->motor_controller.speed_PID.Output : 0,
+                isfinite(friction_r->output_command) ? (int)friction_r->output_command : 0,
+                (int)friction_r->measure.real_current, (unsigned int)friction_r->measure.ecd,
+                (unsigned int)(friction_r->stop_flag == MOTOR_STOP), (unsigned int)friction_r->feed_cnt);
         /* 此处位于本轮控制前：ref为上轮逻辑目标，cmd为最近电机环计算值，
          * 不代表CAN已成功送达。速度单位deg/s；cur/cmd均为电调原始码值。
          * 拨盘反向配置下，正ref对应负反馈速度。只读观察，不改变控制。 */
@@ -323,6 +349,7 @@ void ShootTask(void)
         DJIMotorStop(loader);
         LoaderPositionFinish();
         burst_active = 0;
+        stall_fault = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
         PubPushMessage(shoot_pub, &shoot_feedback_data);
@@ -334,6 +361,7 @@ void ShootTask(void)
     {
         LoaderPositionFinish();
         burst_active = 0;
+        stall_fault = 0;
         last_token = shoot_cmd_recv.fire_id;
     }
 
@@ -341,8 +369,19 @@ void ShootTask(void)
     {
         LoaderPositionFinish();
         burst_active = 0;
+        stall_fault = 0;
         last_token = shoot_cmd_recv.fire_id;
         last_boot = shoot_cmd_recv.source_boot;
+    }
+    if (stall_fault)
+    {
+        LoaderPositionFinish();
+        burst_active = 0;
+        last_token = shoot_cmd_recv.fire_id;
+        DJIMotorOuterLoop(loader, SPEED_LOOP);
+        DJIMotorSetRef(loader, 0.0f);
+        PubPushMessage(shoot_pub, &shoot_feedback_data);
+        return;
     }
     if (active_count == 3u && shoot_cmd_recv.load_mode != LOAD_3_BULLET)
         LoaderPositionFinish();
@@ -367,6 +406,7 @@ void ShootTask(void)
                 if (!burst_active)
                 {
                     loader_target = loader->measure.total_angle;
+                    burst_progress_since = now;
                 }
                 burst_active = 1;
                 active_since = now;
@@ -383,10 +423,22 @@ void ShootTask(void)
                 uint32_t cycles = (uint32_t)(travel / step);
                 completed_cycles += cycles;
                 loader_target += sign * (float)cycles * step;
+                burst_progress_since = now;
             }
-            /* 9567be1原10秒无进度置fault并停机，旧实现保留于文件末。
-             * 当前由原电流限幅约束输出；无新热预算令牌仍按原周期停止供弹。 */
+            /* 来源a61df64：原实现移除超时后在7A电流上限下会无限期堵转；
+             * 当前恢复10秒无进度卡弹超时中止（非永久锁存，收到停止/关发即自动复位）。 */
+#if 0
             speed = rate * 360.0f * REDUCTION_RATIO_LOADER / NUM_PER_CIRCLE;
+#else
+            if (now - burst_progress_since > NSE_SHOOT_STALL_TIMEOUT_MS)
+            {
+                stall_fault = 1;
+                burst_active = 0;
+                speed = 0.0f;
+            }
+            else
+                speed = rate * 360.0f * REDUCTION_RATIO_LOADER / NUM_PER_CIRCLE;
+#endif
         }
         else
             burst_active = 0;
@@ -424,17 +476,30 @@ void ShootTask(void)
     }
     if (active)
     {
-        DJIMotorOuterLoop(loader, ANGLE_LOOP);
-        /* DJI驱动会在位置环前反转目标，因此把物理目标转换回驱动的逻辑目标。 */
-        float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
-        DJIMotorSetRef(loader, sign * loader_target);
         if (fabsf(loader->measure.total_angle - loader_target) < 2.0f &&
             fabsf(loader->measure.speed_aps) < 50.0f)
         {
             completed_cycles += active_count;
             LoaderPositionFinish();
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorSetRef(loader, 0);
         }
-        /* 超过10秒仍保留同一位置目标及电流限幅，直到到位或收到显式停止。 */
+        else if (HAL_GetTick() - active_since > NSE_SHOOT_STALL_TIMEOUT_MS)
+        {
+            /* 来源a61df64：原实现超10秒仍保持同一位置目标及7A堵转电流；
+             * 当前超10秒中止本次位置动作并置非永久锁存stall_fault，释放堵转电流。 */
+            LoaderPositionFinish();
+            stall_fault = 1;
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorSetRef(loader, 0);
+        }
+        else
+        {
+            DJIMotorOuterLoop(loader, ANGLE_LOOP);
+            /* DJI驱动会在位置环前反转目标，因此把物理目标转换回驱动的逻辑目标。 */
+            float sign = loader->motor_settings.motor_reverse_flag == MOTOR_DIRECTION_REVERSE ? -1.0f : 1.0f;
+            DJIMotorSetRef(loader, sign * loader_target);
+        }
     }
     else
     {

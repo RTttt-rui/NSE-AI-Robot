@@ -29,7 +29,12 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 
 GPIOInstance *GPIORegister(GPIO_Init_Config_s *GPIO_config)
 {
+    /* 来源a61df64：原实现无GPIO_MX_DEVICE_NUM上限检查与malloc判空；当前补齐边界防护。 */
+    if (GPIO_config == NULL || idx >= GPIO_MX_DEVICE_NUM)
+        return NULL;
     GPIOInstance *ins = (GPIOInstance *)malloc(sizeof(GPIOInstance));
+    if (ins == NULL)
+        return NULL;
     memset(ins, 0, sizeof(GPIOInstance));
 
     ins->GPIOx = GPIO_config->GPIOx;

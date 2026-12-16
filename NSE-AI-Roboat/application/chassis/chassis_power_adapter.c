@@ -130,7 +130,11 @@ void ChassisPowerAdapter_UpdateError(void)
 #if 0
         ChassisPower_UpdateError(i, chassis_power_ref_aps[i] - motor->measure.speed_aps);
 #else
-        ChassisPower_UpdateError(i, ChassisPowerAdapter_MotorRef(i) - motor->measure.speed_aps);
+        /* 来源a61df64：掉线或已停机的电机不再向功率分配器上报误差，避免抢占在线轮子预算。 */
+        if (motor->stop_flag == MOTOR_STOP || (motor->daemon != 0 && !DaemonIsOnline(motor->daemon)))
+            ChassisPower_UpdateError(i, 0.0f);
+        else
+            ChassisPower_UpdateError(i, ChassisPowerAdapter_MotorRef(i) - motor->measure.speed_aps);
 #endif
     }
 

@@ -182,12 +182,22 @@ void *operator new[](size_t size)
     void *p=pvPortMalloc(size);if(!p)NSEFaultCapture(nullptr,0,3);return p;
 }
 
-void operator delete(void *ptr)
+void operator delete(void *ptr) noexcept
 {
     vPortFree(ptr);
 }
 
-void operator delete[](void *ptr)
+void operator delete(void *ptr, size_t) noexcept
+{
+    vPortFree(ptr);
+}
+
+void operator delete[](void *ptr) noexcept
+{
+    vPortFree(ptr);
+}
+
+void operator delete[](void *ptr, size_t) noexcept
 {
     vPortFree(ptr);
 }

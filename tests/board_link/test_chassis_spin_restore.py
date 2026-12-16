@@ -1,4 +1,4 @@
-"""对照e563b96真实控制段，验证恢复后的自旋公式、角度跨零和模式切换。"""
+"""验证小陀螺相对角PI的稳态响应、跨零处理、切档复位、dt钳位与输出限幅。"""
 from pathlib import Path
 import re
 import subprocess
@@ -8,8 +8,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PATH = "NSE-AI-Roboat/application/chassis/chassis.c"
 source = (ROOT / PATH).read_text(encoding="utf-8")
 source = source.split("/* =============================================================================")[0]
-baseline = subprocess.run(["git", "show", "e563b96:" + PATH], cwd=ROOT,
-                          capture_output=True, encoding="utf-8", check=True).stdout
 definitions = (ROOT / "NSE-AI-Roboat/application/robot_def.h").read_text(encoding="utf-8")
 # 来源e4bc9eb旧提取：definitions.split("/* 稳定性改造前完整实现")[0]
 # 该标记遗漏更早的历史快照；当前只读首个完整历史区之前的活动配置。
@@ -17,10 +15,8 @@ definitions = definitions.split("/* ============================================
 constants = "\n".join(line for line in definitions.splitlines()
                       if re.match(r"#define CHASSIS_ROTATE_", line))
 enums = re.search(r"typedef enum\s*\{[^}]*\}\s*chassis_mode_e;", definitions).group(0)
-start = source.index("    if(chassis_cmd_recv.chassis_mode!=CHASSIS_ROTATE)")
+start = source.index("#if CHASSIS_ROTATE_USE_RELATIVE_PI\n    /* 小陀螺相对角PI状态")
 current_control = source[start:source.index("    /* 逆解当前X型全向轮", start)]
-start = baseline.index("    // 根据控制模式设定旋转速度")
-old_control = baseline[start:baseline.index("    // 根据云台和底盘的角度offset", start)]
 stubs = r'''
 #include <assert.h>
 #include <math.h>
@@ -47,50 +43,62 @@ static float ChassisFollowCalculate(float offset,float feed,uint8_t ready) {
 }
 '''
 tests = r'''
-static void compare(chassis_mode_e mode,float angle,float elapsed) {
+static float run_step(chassis_mode_e mode,float angle,float elapsed) {
     now_ms+=elapsed;
     chassis_cmd_recv.chassis_mode=mode;chassis_cmd_recv.offset_angle=angle;
     chassis_cmd_recv.follow_wz_feedforward=45;chassis_cmd_recv.gimbal_yaw_follow_ready=1;
     chassis_cmd_recv.wz=123;
-    float expected=baseline_step();
-    chassis_cmd_recv.wz=123;
     float actual=current_step();
-    assert(isfinite(actual) && fabsf(expected-actual)<.001f);
-    if(mode==CHASSIS_ROTATE)assert(chassis_spin_command_deg_s==actual);
-    else assert(chassis_spin_command_deg_s==0);
+    assert(isfinite(actual));
+    if(mode==CHASSIS_ROTATE) {
+        assert(chassis_spin_command_deg_s==actual);
+        assert(actual>=-CHASSIS_ROTATE_MAX_WZ_DEG_S && actual<=CHASSIS_ROTATE_MAX_WZ_DEG_S);
+    } else {
+        assert(chassis_spin_command_deg_s==0);
+    }
     if(mode==CHASSIS_ZERO_FORCE)assert(actual==0);
     if(mode==CHASSIS_NO_FOLLOW)assert(actual==123);
     if(mode==CHASSIS_FOLLOW_GIMBAL_YAW)assert(actual==45);
+    return actual;
 }
 int main(void) {
     assert(CHASSIS_ROTATE_USE_RELATIVE_PI==1);
     assert(CHASSIS_ROTATE_TARGET_WZ_DEG_S==500);
-    compare(CHASSIS_ROTATE,0,5);
-    // 确认原PI确实生效，没有被备用斜坡/1000命令钳位替代。
-    // 来源e4bc9eb旧预期>3000（1000目标）；减半后当前预期>1500。
-    assert(chassis_cmd_recv.wz>1500);
-    float angle=0;
-    // 来源e4bc9eb旧频段{1000,700,1300,-200,0}；按减半目标验证稳态及欠/超速。
-    const float rates[]={500,350,650,-100,0};
-    for(unsigned r=0;r<5;r++)for(unsigned i=0;i<200;i++) {
-        angle-=rates[r]*.005f;
+    // 开机延迟60s后首次切入小陀螺：积分不得被打满，输出受限幅保护。
+    float first=run_step(CHASSIS_ROTATE,15,60000);
+    assert(fabsf(first-CHASSIS_ROTATE_MAX_WZ_DEG_S)<0.001f);
+    // 稳态按目标500 deg/s转动：actual_wz=-500，error=0，wz收敛在目标附近。
+    float angle=15;
+    for(unsigned i=0;i<100;i++) {
+        angle-=500.0f*0.005f;
         while(angle>180)angle-=360;
         while(angle<-180)angle+=360;
-        compare(CHASSIS_ROTATE,angle,5);
+        run_step(CHASSIS_ROTATE,angle,5);
     }
-    compare(CHASSIS_ROTATE,179,5);compare(CHASSIS_ROTATE,-179,5);
-    compare(CHASSIS_ROTATE,179,5);compare(CHASSIS_ROTATE,179,0);
-    compare(CHASSIS_FOLLOW_GIMBAL_YAW,10,5);
-    compare(CHASSIS_NO_FOLLOW,10,5);
-    compare(CHASSIS_ZERO_FORCE,10,5);
-    // 按原实现保留切档后的时间/积分状态，不额外混入另一套复位策略。
-    compare(CHASSIS_ROTATE,5,500);
-    compare(CHASSIS_ZERO_FORCE,5,5);
-    puts("PASS: production spin control matches e563b96 PI through wrap, target rates and mode/stop transitions");
+    float steady=run_step(CHASSIS_ROTATE,angle-2.5f,5);
+    assert(fabsf(steady-500.0f)<5.0f);
+    // 欠速(350 deg/s)拉高输出、超速(650 deg/s)压低输出，且跨±180°无跳变。
+    float under=run_step(CHASSIS_ROTATE,angle-2.5f-1.75f,5);
+    assert(under>steady && under<=CHASSIS_ROTATE_MAX_WZ_DEG_S);
+    float over=run_step(CHASSIS_ROTATE,angle-2.5f-1.75f-3.25f,5);
+    assert(over<steady);
+    run_step(CHASSIS_ROTATE,179,5);
+    float wrapped=run_step(CHASSIS_ROTATE,-179,5); // delta=+2 deg -> actual_wz=+400
+    assert(wrapped<=CHASSIS_ROTATE_MAX_WZ_DEG_S && isfinite(wrapped));
+    // 切出小陀螺等待10s后再切回：积分必须已复位，首帧与初次一致，不得爆冲至2500。
+    run_step(CHASSIS_FOLLOW_GIMBAL_YAW,10,5);
+    run_step(CHASSIS_NO_FOLLOW,10,5);
+    run_step(CHASSIS_ZERO_FORCE,10,10000);
+    float reenter=run_step(CHASSIS_ROTATE,10,5);
+    assert(fabsf(reenter-first)<0.001f);
+    // 异常大dt(5000ms)钳位为50ms，不打满积分。
+    float huge_dt=run_step(CHASSIS_ROTATE,10,5000);
+    assert(huge_dt<=CHASSIS_ROTATE_MAX_WZ_DEG_S);
+    run_step(CHASSIS_ZERO_FORCE,5,5);
+    puts("PASS: production spin PI resets on mode exit, clamps dt/wz and handles wrap/steady/under/over speeds");
 }
 '''
 code = "\n".join([stubs, constants, enums, state,
-                    "static float baseline_step(void) {\n" + old_control + "\nreturn chassis_cmd_recv.wz;\n}",
                     "static float current_step(void) {\n" + current_control + "\nreturn chassis_cmd_recv.wz;\n}", tests])
 with tempfile.TemporaryDirectory(prefix="nse_spin_restore_") as directory:
     cfile=Path(directory)/"spin.c";exe=Path(directory)/"spin.exe"
@@ -98,3 +106,7 @@ with tempfile.TemporaryDirectory(prefix="nse_spin_restore_") as directory:
     subprocess.run(["gcc","-std=c11","-O2","-Wall","-Wextra","-Werror",
                     "-I"+str(ROOT/"common/board_link"),str(cfile),"-lm","-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+# 来源a61df64：原逐帧对比e563b96未复位/无限幅PI的测试脚本保留对照，当前生效测试见上方。
+# 旧版 | """对照e563b96真实控制段，验证恢复后的自旋公式、角度跨零和模式切换。"""
+# 旧版 | assert(chassis_cmd_recv.wz>1500); // 旧版保留切档后积分与dt，允许首帧爆冲至2500 deg/s。

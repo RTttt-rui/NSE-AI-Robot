@@ -15,6 +15,7 @@
 
 static uint8_t *bsp_usb_rx_buffer; // 接收到的数据会被放在这里,buffer size为2048
 // 注意usb单个数据包(Full speed模式下)最大为64byte,超出可能会出现丢包情况
+extern USBD_HandleTypeDef hUsbDeviceFS;
 
 uint8_t *USBInit(USB_Init_Config_s usb_conf)
 {
@@ -27,5 +28,13 @@ uint8_t *USBInit(USB_Init_Config_s usb_conf)
 
 void USBTransmit(uint8_t *buffer, uint16_t len)
 {
+    /* 来源a61df64：原实现未检查USB枚举状态与pClassData，StartINSTASK早于USB初始化执行时解引用NULL。
+     * 当前生效实现见#else，同步上板防护。 */
+#if 0
     CDC_Transmit_FS(buffer, len); // 发送
+#else
+    if (buffer == NULL || len == 0 || hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || hUsbDeviceFS.pClassData == NULL)
+        return;
+    (void)CDC_Transmit_FS(buffer, len); // 发送
+#endif
 }

@@ -187,9 +187,23 @@ static float GimbalEncoderTargetAngle(uint16_t current_ecd, float current_total_
     return current_total_angle - (float)error_counts * YAW_ENCODER_DEG_PER_COUNT;
 }
 
+/* 在短关中断区内读取电机编码器与总角度快照，防止跨圈瞬间被CAN1 ISR打断造成±360°跳变。 */
+static float GimbalEncoderTargetFromMotor(const LKMotorInstance *motor)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint16_t ecd = motor->measure.ecd;
+    float total_angle = motor->measure.total_angle;
+    __set_PRIMASK(primask);
+    return GimbalEncoderTargetAngle(ecd, total_angle);
+}
+
 /* LK编码器角度/速度双环，用于上电回零和右拨杆上档的机械对齐保持。 */
 static void GimbalSetEncoderAngleReference(float reference, float speed_limit)
 {
+    /* 来源a61df64：原实现无临界区且先Enable后SetRef，与1kHz LKMotorControl并发可产生瞬态冲击；
+     * 当前在关中断内先配环与Ref再Enable，见#else。 */
+#if 0
     LKMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
     LKMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
     yaw_motor->angle_PID.DeadBand = YAW_ENCODER_HOLD_DEADBAND_DEG;
@@ -197,6 +211,18 @@ static void GimbalSetEncoderAngleReference(float reference, float speed_limit)
     LKMotorOuterLoop(yaw_motor, ANGLE_LOOP);
     LKMotorEnable(yaw_motor);
     LKMotorSetRef(yaw_motor, reference);
+#else
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    LKMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
+    LKMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
+    yaw_motor->angle_PID.DeadBand = YAW_ENCODER_HOLD_DEADBAND_DEG;
+    yaw_motor->angle_PID.MaxOut = speed_limit;
+    LKMotorOuterLoop(yaw_motor, ANGLE_LOOP);
+    LKMotorSetRef(yaw_motor, reference);
+    LKMotorEnable(yaw_motor);
+    __set_PRIMASK(primask);
+#endif
 }
 
 /*
@@ -535,8 +561,7 @@ void GimbalTask()
 
         if (yaw_home_state == YAW_HOME_PENDING)
         {
-            yaw_home_target_angle = GimbalEncoderTargetAngle(
-                yaw_motor->measure.ecd, yaw_motor->measure.total_angle);
+            yaw_home_target_angle = GimbalEncoderTargetFromMotor(yaw_motor);
             yaw_home_start_time_ms = now_ms;
             yaw_home_last_ecd = yaw_motor->measure.ecd;
             yaw_home_travel_counts = 0;
@@ -639,8 +664,7 @@ void GimbalTask()
 
                 if (encoder_follow_mode)
                 {
-                    yaw_encoder_hold_ref = GimbalEncoderTargetAngle(
-                        yaw_motor->measure.ecd, yaw_motor->measure.total_angle);
+                    yaw_encoder_hold_ref = GimbalEncoderTargetFromMotor(yaw_motor);
                     yaw_requested_ref = yaw_encoder_hold_ref;
                     yaw_applied_ref = yaw_encoder_hold_ref;
                 }
@@ -671,8 +695,7 @@ void GimbalTask()
                     if (yaw_remote_speed_active)
                     {
                         LKMotorStop(yaw_motor);
-                        yaw_encoder_hold_ref = GimbalEncoderTargetAngle(
-                            yaw_motor->measure.ecd, yaw_motor->measure.total_angle);
+                        yaw_encoder_hold_ref = GimbalEncoderTargetFromMotor(yaw_motor);
                         yaw_remote_speed_active = 0U;
                     }
 
@@ -700,11 +723,16 @@ void GimbalTask()
 
                     yaw_remote_speed_ref = new_speed_ref;
                     yaw_remote_speed_active = 1U;
-                    LKMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
-                    yaw_motor->speed_PID.Kp = LK_YAW_SPEED_KP;
-                    LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
-                    LKMotorEnable(yaw_motor);
-                    LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                    {
+                        uint32_t primask = __get_PRIMASK();
+                        __disable_irq();
+                        LKMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+                        yaw_motor->speed_PID.Kp = LK_YAW_SPEED_KP;
+                        LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
+                        LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                        LKMotorEnable(yaw_motor);
+                        __set_PRIMASK(primask);
+                    }
                 }
                 break;
             }
@@ -731,9 +759,14 @@ void GimbalTask()
                 }
 
                 yaw_remote_speed_ref = 0.0f;
-                LKMotorOuterLoop(yaw_motor, ANGLE_LOOP);
-                LKMotorEnable(yaw_motor);
-                LKMotorSetRef(yaw_motor, yaw_applied_ref);
+                {
+                    uint32_t primask = __get_PRIMASK();
+                    __disable_irq();
+                    LKMotorOuterLoop(yaw_motor, ANGLE_LOOP);
+                    LKMotorSetRef(yaw_motor, yaw_applied_ref);
+                    LKMotorEnable(yaw_motor);
+                    __set_PRIMASK(primask);
+                }
             }
             else
             {
@@ -754,9 +787,14 @@ void GimbalTask()
                 yaw_requested_ref = yaw_imu_control_angle;
                 yaw_applied_ref = yaw_requested_ref;
 
-                LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
-                LKMotorEnable(yaw_motor);
-                LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                {
+                    uint32_t primask = __get_PRIMASK();
+                    __disable_irq();
+                    LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
+                    LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                    LKMotorEnable(yaw_motor);
+                    __set_PRIMASK(primask);
+                }
             }
         }
         break;

@@ -105,6 +105,9 @@ static void LKMotorLostCallback(void *motor_ptr)
     LKMotorInstance *motor = (LKMotorInstance *)motor_ptr;
     if (motor == NULL)
         return;
+    /* 来源a61df64：原实现无锁修改stop_flag与PID积分，与1kHz LKMotorControl/CAN1 ISR并发竞态；当前加关中断保护。 */
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
     motor->feedback_received = 0U;
     motor->stop_flag = MOTOR_STOP;
     motor->pid_ref = 0.0f;
@@ -113,6 +116,7 @@ static void LKMotorLostCallback(void *motor_ptr)
     LKMotorResetPID(&motor->angle_PID);
     LKMotorResetPID(&motor->speed_PID);
     LKMotorResetPID(&motor->current_PID);
+    __set_PRIMASK(primask);
     LOGWARNING("[LKMotor] motor lost, motor id: %d, feedback id: 0x%03X", motor->motor_id, motor->feedback_id);
 }
 
@@ -163,6 +167,11 @@ LKMotorInstance *LKMotorInit(Motor_Init_Config_s *config)
     };
     motor->daemon = DaemonRegister(&daemon_config);
     motor->motor_can_ins = CANRegister(&config->can_init_config);
+    if (motor->daemon == NULL || motor->motor_can_ins == NULL)
+    {
+        free(motor);
+        return NULL;
+    }
 
     LKMotorEnable(motor);
     DWT_GetDeltaT(&motor->measure.feed_dwt_cnt);
@@ -246,18 +255,17 @@ void LKMotorControl()
         if (motor == NULL || motor->motor_can_ins == NULL)
             continue;
 
-        measure = &motor->measure;
-        setting = &motor->motor_settings;
-
-        /*
-         * 停止/掉线时不再执行任何PID，避免积分在零输出期间继续累积。
-         * 仍周期发送A1零转矩，确保电机不会保持最后一次非零命令。
-         */
-        if (motor->stop_flag == MOTOR_STOP)
+        /* 来源a61df64：原实现跨任务无锁读取stop_flag、pid_ref、settings与measure，
+         * 与GimbalTask模式切换及CAN1 ISR反馈更新存在竞态；当前在短关中断内快照本拍状态。 */
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        Motor_Working_Type_e stop_flag = motor->stop_flag;
+        if (stop_flag == MOTOR_STOP)
         {
             motor->pid_ref = 0.0f;
             motor->output_current_unlimited = 0.0f;
             motor->output_current = 0.0f;
+            __set_PRIMASK(primask);
 
             uint8_t *stop_tx_buff = motor->motor_can_ins->tx_buff;
             memset(stop_tx_buff, 0, 8U);
@@ -265,8 +273,14 @@ void LKMotorControl()
             CANTransmit(motor->motor_can_ins, 0.2f);
             continue;
         }
-
+        LKMotor_Measure_t measure_snap = motor->measure;
+        Motor_Control_Setting_s setting_snap = motor->motor_settings;
         pid_ref = motor->pid_ref;
+        __set_PRIMASK(primask);
+
+        measure = &measure_snap;
+        setting = &setting_snap;
+
         if (setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
             pid_ref *= -1;
 
@@ -318,6 +332,9 @@ void LKMotorStop(LKMotorInstance *motor)
 {
     if (motor == NULL)
         return;
+    /* 来源a61df64：原实现无锁停机清零PID，与1kHz LKMotorControl并发竞态；当前加关中断保护。 */
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
     motor->stop_flag = MOTOR_STOP;
     motor->pid_ref = 0.0f;
     motor->output_current = 0.0f;
@@ -325,6 +342,7 @@ void LKMotorStop(LKMotorInstance *motor)
     LKMotorResetPID(&motor->angle_PID);
     LKMotorResetPID(&motor->speed_PID);
     LKMotorResetPID(&motor->current_PID);
+    __set_PRIMASK(primask);
 }
 
 void LKMotorEnable(LKMotorInstance *motor)

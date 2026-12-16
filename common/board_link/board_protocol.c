@@ -194,6 +194,9 @@ void BPLocalArmStep(BPLocalArm *a, int control_ok, int stop, int neutral, uint32
     {
         if (a->enabled)
             a->require_stop = 1;
+        /* 来源a61df64：非stop故障退出时原实现未清除残留stop_seen；当前同步清零以强制故障后重新拨停。 */
+        if (!stop)
+            a->stop_seen = 0;
         a->enabled = 0;
         a->neutral_timing = 0;
         return;
@@ -224,6 +227,8 @@ void BPLowerArmStep(BPLowerArm *a, const BPUpper *p, int link, int rc, int stop,
     {
         if (a->ever_armed)
             a->require_stop = 1;
+        if (!stop)
+            a->stop_seen = 0;
         a->peer_boot = p->boot;
         a->phase = 0;
         a->neutral_timing = 0;
@@ -237,6 +242,9 @@ void BPLowerArmStep(BPLowerArm *a, const BPUpper *p, int link, int rc, int stop,
     {
         if (a->phase || a->ever_armed)
             a->require_stop = 1;
+        /* 来源a61df64：非stop故障退出时原实现未清除残留stop_seen；当前同步清零以强制故障后重新拨停。 */
+        if (!stop)
+            a->stop_seen = 0;
         a->phase = 0;
         a->neutral_timing = 0;
         return;
@@ -323,6 +331,9 @@ int BPUpperArmStep(BPUpperArm *a, const BPLower *s, int link, uint32_t age, int 
 }
 void BPThermalUpdate(BPThermal *t, const BPLower *s, uint32_t now)
 {
+    /* 来源a61df64：原实现未拦截空帧(s->boot==0)，断链调用时误清本地记账与source_boot；当前增加入口防御。 */
+    if (!t || !s || !s->boot)
+        return;
     if (t->initialized)
     {
         float decay = (float)(now - t->last_ms) * s->cooling / 1000.0f;

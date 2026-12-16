@@ -330,6 +330,8 @@ void INS_Task(void)
         for(unsigned i=0;i<3;i++)acc_norm2+=BMI088.Accel[i]*BMI088.Accel[i];
         if(!isfinite(dt)||dt<=0||dt>0.05f||!isfinite(acc_norm2)||acc_norm2<1e-6f||
            !isfinite(BMI088.Gyro[0])||!isfinite(BMI088.Gyro[1])||!isfinite(BMI088.Gyro[2])){
+            /* 来源a61df64：原异常提前返回跳过温控且保持原加热PWM，SPI异常时可能持续满载加热；当前先关闭加热PWM。 */
+            IMUPWMSet(0);
             INSRezeroFail();
             ins_attitude_valid=0;return;
         }

@@ -291,7 +291,11 @@ static inline void NSERezeroUpperStep(NSERezeroUpper *s, uint32_t now,
         break;
     case RZ_SAMPLE:
         if (ins == RZ_INS_PREPARED)
+        {
             s->phase = RZ_PREPARED;
+            /* 来源a61df64：原实现漏重置s->since导致RZ_SAMPLE与RZ_PREPARED共享30s超时；当前进入新阶段重置计时。 */
+            s->since = now;
+        }
         else if (command != RZ_SAMPLE)
             NSERezeroUpperAbort(s, now);
         break;

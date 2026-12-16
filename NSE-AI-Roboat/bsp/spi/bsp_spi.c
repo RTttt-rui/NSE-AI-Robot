@@ -3,16 +3,25 @@
 #include "stdlib.h"
 
 /* 所有的spi instance保存于此,用于callback时判断中断来源*/
+/* 来源a61df64：原数组长度为SPI_DEVICE_CNT(2)而上限检查为MX_SPI_BUS_SLAVE_CNT(4)，且SPIDeviceOnGoing缺volatile且[1]为0导致SPI2死循环；
+ * 当前修正数组容量、补volatile并全初始化为1，malloc增加判空。 */
+#if 0
 static SPIInstance *spi_instance[SPI_DEVICE_CNT] = {NULL};
 static uint8_t idx = 0;                         // 配合中断以及初始化
 uint8_t SPIDeviceOnGoing[SPI_DEVICE_CNT] = {1}; // 用于判断当前spi是否正在传输,防止多个模块同时使用一个spi总线 (0: 正在传输, 1: 未传输)
+#else
+static SPIInstance *spi_instance[MX_SPI_BUS_SLAVE_CNT] = {NULL};
+static uint8_t idx = 0;                               // 配合中断以及初始化
+volatile uint8_t SPIDeviceOnGoing[SPI_DEVICE_CNT] = {1, 1}; // 用于判断当前spi是否正在传输,防止多个模块同时使用一个spi总线 (0: 正在传输, 1: 未传输)
+#endif
 
 SPIInstance *SPIRegister(SPI_Init_Config_s *conf)
 {
-    if (idx >= MX_SPI_BUS_SLAVE_CNT) // 超过最大实例数
-        while (1)
-            ;
+    if (conf == NULL || idx >= MX_SPI_BUS_SLAVE_CNT) // 超过最大实例数
+        return NULL;
     SPIInstance *instance = (SPIInstance *)malloc(sizeof(SPIInstance));
+    if (instance == NULL)
+        return NULL;
     memset(instance, 0, sizeof(SPIInstance));
 
     instance->spi_handle = conf->spi_handle;

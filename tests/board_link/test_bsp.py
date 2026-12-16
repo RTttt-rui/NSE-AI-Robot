@@ -27,6 +27,7 @@ typedef struct {uint32_t gState;DMA_HandleTypeDef *hdmarx;} UART_HandleTypeDef;
 #define DMA_IT_HT 1u
 #define __HAL_DMA_DISABLE_IT(p,m) ((void)(p),(void)(m))
 HAL_StatusTypeDef HAL_UARTEx_ReceiveToIdle_DMA(UART_HandleTypeDef*,uint8_t*,uint16_t);
+HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef*);
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef*,uint8_t*,uint16_t,uint32_t);
 HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef*,uint8_t*,uint16_t);
 HAL_StatusTypeDef HAL_UART_Transmit_DMA(UART_HandleTypeDef*,uint8_t*,uint16_t);
@@ -124,6 +125,7 @@ UART_TEST=r'''
 #include <string.h>
 static uint8_t*last_tx;static unsigned received;
 HAL_StatusTypeDef HAL_UARTEx_ReceiveToIdle_DMA(UART_HandleTypeDef*h,uint8_t*d,uint16_t n){(void)h;(void)d;(void)n;return HAL_OK;}
+HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef*h){(void)h;return HAL_OK;}
 HAL_StatusTypeDef HAL_UART_Transmit_DMA(UART_HandleTypeDef*h,uint8_t*d,uint16_t n){(void)n;last_tx=d;h->gState=2;return HAL_OK;}
 HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef*h,uint8_t*d,uint16_t n){return HAL_UART_Transmit_DMA(h,d,n);}
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef*h,uint8_t*d,uint16_t n,uint32_t t){(void)t;return HAL_UART_Transmit_DMA(h,d,n);}

@@ -26,10 +26,11 @@ void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim)
 
 PWMInstance *PWMRegister(PWM_Init_Config_s *config)
 {
-    if (idx >= PWM_DEVICE_CNT) // 超过最大实例数,考虑增加或查看是否有内存泄漏
-        while (1)
-            ;
+    if (config == NULL || idx >= PWM_DEVICE_CNT) // 超过最大实例数,考虑增加或查看是否有内存泄漏
+        return NULL;
     PWMInstance *pwm = (PWMInstance *)malloc(sizeof(PWMInstance));
+    if (pwm == NULL)
+        return NULL;
     memset(pwm, 0, sizeof(PWMInstance));
 
     pwm->htim = config->htim;
@@ -103,7 +104,8 @@ static uint32_t PWMSelectTclk(TIM_HandleTypeDef *htim )
             ((tclk_temp <= (APB2PERIPH_BASE + 0x4800UL)) &&
              (tclk_temp >= (APB2PERIPH_BASE + 0x4000UL))))
     {
-        return (HAL_RCC_GetPCLK2Freq() * (APBPrescTable[(RCC->CFGR & RCC_CFGR_PPRE1)>> RCC_CFGR_PPRE1_Pos] == 0 ? 1 : 2));
+        /* 来源a61df64：原APB2分支误读RCC_CFGR_PPRE1；当前修正为RCC_CFGR_PPRE2。 */
+        return (HAL_RCC_GetPCLK2Freq() * (APBPrescTable[(RCC->CFGR & RCC_CFGR_PPRE2)>> RCC_CFGR_PPRE2_Pos] == 0 ? 1 : 2));
     }
     return 0;
 }

@@ -65,9 +65,18 @@ static void ReceiveFragment(CANInstance *ins)
         return;
     if ((unsigned)partial_count + n > (unsigned)expected + 4u)
     {
+        /* 来源a61df64：原实现在残包溢出时直接return丢弃当前帧，导致下一包合法首片被连带吞掉；
+         * 当前清空残包后若当前帧符合新帧头则原地重同步，见#else。 */
+#if 0
         ResetPartial();
         board_link_statistics.frame_errors++;
         return;
+#else
+        ResetPartial();
+        board_link_statistics.frame_errors++;
+        if (n < 2 || ins->rx_buff[0] != 0x73 || ins->rx_buff[1] != expected)
+            return;
+#endif
     }
     memcpy(partial + partial_count, ins->rx_buff, n);
     partial_count += n;
@@ -110,18 +119,20 @@ uint32_t BoardLinkBoot(void)
 }
 void BoardLinkPoll(void)
 {
-    uint8_t bytes[60], pending;
-    uint32_t arrival;
+    uint8_t bytes[60], pending, ready;
+    uint32_t arrival, gen;
     taskENTER_CRITICAL();
     pending = published_pending;
     arrival = published_at;
+    ready = bus_ready;
+    gen = bus_generation;
     if (pending)
     {
         memcpy(bytes, published, expected);
         published_pending = 0;
     }
     taskEXIT_CRITICAL();
-    if (!pending || !bus_ready)
+    if (!pending || !ready)
         return;
     uint32_t boot;
     uint16_t seq;
@@ -147,9 +158,18 @@ void BoardLinkPoll(void)
         boot = u.boot;
         seq = u.seq;
     }
+    /* 来源a61df64：原实现在临界区外直接置accepted=1，若期间Daemon触发Bus-Off清零accepted会被覆写回1；
+     * 当前提交前在短临界区内复核bus_ready与bus_generation。 */
+    taskENTER_CRITICAL();
+    if (!bus_ready || bus_generation != gen)
+    {
+        taskEXIT_CRITICAL();
+        return;
+    }
     /* 重复序号绝不刷新最后接收时间。会话变化交给业务授权状态机强制重新握手。 */
     if (accepted && boot == accepted_boot && !BPSequenceNew(seq, accepted_seq))
     {
+        taskEXIT_CRITICAL();
         board_link_statistics.duplicate_packets++;
         return;
     }
@@ -161,6 +181,7 @@ void BoardLinkPoll(void)
     accepted_seq = seq;
     accepted_at = arrival;
     accepted = 1;
+    taskEXIT_CRITICAL();
 }
 static int Fresh(uint32_t *age)
 {
@@ -257,11 +278,23 @@ void BoardLinkService(void)
     uint32_t generation=can_bus_diagnostics[1].generation;
     int ready=CANBusReady(&hcan2);
     if(!ready || generation!=bus_generation) {
+        /* 来源a61df64：原实现在临界区外置bus_ready=0与bus_generation，间隙中ISR仍可发布旧帧；
+         * 当前统一在临界区内原子切换，见#else。 */
+#if 0
         taskENTER_CRITICAL();
         accepted=0;published_pending=0;ResetPartial();
         taskEXIT_CRITICAL();
         if(bus_ready)board_link_statistics.bus_offs++;
         bus_ready=0;bus_generation=generation;
+#else
+        uint8_t was_ready;
+        taskENTER_CRITICAL();
+        was_ready=bus_ready;
+        bus_ready=0;bus_generation=generation;
+        accepted=0;published_pending=0;ResetPartial();
+        taskEXIT_CRITICAL();
+        if(was_ready)board_link_statistics.bus_offs++;
+#endif
     }
     if(ready&&!bus_ready){bus_ready=1;board_link_statistics.recoveries++;}
 }

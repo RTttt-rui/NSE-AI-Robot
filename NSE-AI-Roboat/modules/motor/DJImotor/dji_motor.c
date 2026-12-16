@@ -220,14 +220,24 @@ void DJIMotorChangeFeed(DJIMotorInstance *motor, Closeloop_Type_e loop, Feedback
 
 void DJIMotorStop(DJIMotorInstance *motor)
 {
-    if(motor->stop_flag!=MOTOR_STOP){
-        PIDInstance *loops[3]={&motor->motor_controller.angle_PID,&motor->motor_controller.speed_PID,&motor->motor_controller.current_PID};
-        for(unsigned i=0;i<3;i++){
-            PID_Init_Config_s cfg;memcpy(&cfg,loops[i],sizeof(cfg));PIDInit(loops[i],&cfg);
+    /* 来源a61df64：原实现无临界区且先重置三环PID后置MOTOR_STOP，与1kHz MotorControlTask并发竞态；
+     * 当前在关中断内先置MOTOR_STOP与清零输出，再重置三环PID。 */
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint8_t was_running = (motor->stop_flag != MOTOR_STOP);
+    motor->stop_flag = MOTOR_STOP;
+    motor->output_current = 0;
+    if (was_running)
+    {
+        PIDInstance *loops[3] = {&motor->motor_controller.angle_PID, &motor->motor_controller.speed_PID, &motor->motor_controller.current_PID};
+        for (unsigned i = 0; i < 3; i++)
+        {
+            PID_Init_Config_s cfg;
+            memcpy(&cfg, loops[i], sizeof(cfg));
+            PIDInit(loops[i], &cfg);
         }
     }
-    motor->output_current=0;
-    motor->stop_flag = MOTOR_STOP;
+    __set_PRIMASK(primask);
 }
 
 void DJIMotorEnable(DJIMotorInstance *motor)

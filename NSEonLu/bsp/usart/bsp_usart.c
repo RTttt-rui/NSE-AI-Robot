@@ -54,7 +54,13 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *h,uint16_t size)
 }
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *h)
 {
-    for(unsigned i=0;i<count;i++)if(instances[i].usart_handle==h){instances[i].rx_errors++;USARTServiceInit(&instances[i]);return;}
+    /* 来源a61df64：原实现未先中止异常残留接收态，HAL_BUSY时重启DMA失败导致串口停摆；当前先AbortReceive再重启。 */
+    for(unsigned i=0;i<count;i++)if(instances[i].usart_handle==h){
+        instances[i].rx_errors++;
+        (void)HAL_UART_AbortReceive(h);
+        USARTServiceInit(&instances[i]);
+        return;
+    }
 }
 
 /* 稳定性改造前完整实现，来源e563b96。停用原因：用上方经过边界检查的实现替换；仅供对照。 */

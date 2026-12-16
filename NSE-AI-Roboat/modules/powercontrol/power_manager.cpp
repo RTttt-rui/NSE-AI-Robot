@@ -146,7 +146,12 @@ double MotorPower::limiter(double *desired_current, const double current_speed,
     const double k1 = (-b - std::sqrt(discriminant)) / (2 * a);
     const double k2 = (-b + std::sqrt(discriminant)) / (2 * a);
 
+    /* 来源a61df64：原开区间(0,1)在浮点舍入恰等于1.0时落入兜底将输出电流突变为0；当前改为闭区间[0,1]。 */
+#if 0
     auto in_range = [](double k) { return k > 0.0 && k < 1.0; };
+#else
+    auto in_range = [](double k) { return k >= 0.0 && k <= 1.0; };
+#endif
 
     if (in_range(k1) && in_range(k2)) {
         *desired_current *= std::max(k1, k2);
@@ -313,6 +318,8 @@ MovingAverageFilter::MovingAverageFilter(const size_t size)
 }
 
 double MovingAverageFilter::update(const double new_value) {
+    /* 来源a61df64：防止size==0时对0取模触发硬件除零异常。 */
+    if (size == 0) return new_value;
     sum -= buffer[index];
     buffer[index] = new_value;
     sum += new_value;
