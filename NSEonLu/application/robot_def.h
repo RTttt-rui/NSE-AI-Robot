@@ -77,6 +77,13 @@
 /* 来源63ec93d旧值：#define GIMBAL_YAW_SCAN_PERIOD_MS 5000u
  * 用户要求在5秒基础上再次提高轮扫频率至两倍，当前周期2.5秒。 */
 #define GIMBAL_YAW_SCAN_PERIOD_MS 2500u
+/* 双Yaw协同扫描配置：大Yaw以1圈/2s旋转时，小Yaw扫幅收敛至±20°（离1520/3894机械端点留>31°余量，
+ * 且位于±25°大Yaw跟随死区内），叠加下板base_wz前馈抵消底座牵连角速度。 */
+#define GIMBAL_YAW_SCAN_CO_RANGE_DEG 20.0f
+#define GIMBAL_BASE_WZ_FF_ENABLE 1U
+#define GIMBAL_BASE_WZ_FF_K 1.0f
+#define GIMBAL_BASE_WZ_FF_DIR (1.0f)
+#define GIMBAL_BASE_WZ_FF_MAX_RAD_S 6.0f
 #define GIMBAL_PITCH_SCAN_MIN_DEG -30.0f // 无视觉扫描：低头30°，沿用Roll抬枪为正
 #define GIMBAL_PITCH_SCAN_MAX_DEG 10.0f  // 无视觉扫描：抬头10°
 #define GIMBAL_PITCH_SCAN_PERIOD_MS 4000u

@@ -743,6 +743,18 @@ void RobotCMDTask(void)
                 (unsigned int)input.ref_valid);
     }
 #endif
+    /* 底座牵连角速度前馈：下板上报大Yaw平台IMU Gyro[2]（mdeg/s），换算rad/s后写入既有字段。 */
+    gimbal_cmd_send.chassis_rotate_wz = 0.0f;
+#if GIMBAL_BASE_WZ_FF_ENABLE
+    if (link && enabled && !NSERezeroActive(rezero.phase))
+    {
+        float base_wz_rad_s = (float)input.base_wz_mdeg_s * (0.01745329252f * 0.001f) *
+                              GIMBAL_BASE_WZ_FF_DIR * GIMBAL_BASE_WZ_FF_K;
+        if (isfinite(base_wz_rad_s))
+            gimbal_cmd_send.chassis_rotate_wz =
+                LimitFloat(base_wz_rad_s, -GIMBAL_BASE_WZ_FF_MAX_RAD_S, GIMBAL_BASE_WZ_FF_MAX_RAD_S);
+    }
+#endif
     GimbalLimitCommand();
     PubPushMessage(gimbal_cmd_pub, &gimbal_cmd_send);
     PubPushMessage(shoot_cmd_pub, &shoot_cmd_send);

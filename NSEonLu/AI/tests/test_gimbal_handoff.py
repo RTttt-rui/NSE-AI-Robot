@@ -23,7 +23,7 @@ def function(source, name):
 
 constants = "\n".join(
     line for line in definitions.splitlines()
-    if re.match(r"#define (?:GIMBAL_YAW_|GIMBAL_PITCH_(?:ABS_|TRAJECTORY_|SCAN_)|GYRO2GIMBAL_DIR_PITCH|GIMBAL_CONTROL_DEBUG_LOG)", line)
+    if re.match(r"#define (?:GIMBAL_YAW_|GIMBAL_BASE_WZ_FF_|GIMBAL_PITCH_(?:ABS_|TRAJECTORY_|SCAN_)|GYRO2GIMBAL_DIR_PITCH|GIMBAL_CONTROL_DEBUG_LOG)", line)
 )
 enums = "\n".join(
     re.search(r"typedef enum\s*\{[^}]*\}\s*" + name + r";", definitions).group(0)
@@ -78,7 +78,7 @@ typedef struct {
     DJIMotorTraceContext trace_context;
 } DJIMotorInstance;
 /* 来源ef61d93旧Cmd只有角度/速度/模式；新增本板同帧诊断字段。 */
-typedef struct { float yaw, pitch, yaw_speed_feedforward, pitch_speed_feedforward; gimbal_mode_e gimbal_mode;
+typedef struct { float yaw, pitch, yaw_speed_feedforward, pitch_speed_feedforward, chassis_rotate_wz; gimbal_mode_e gimbal_mode;
     float yaw_target_acceleration,pitch_target_acceleration;
     uint32_t vision_rx_tick_ms, reset_id; uint8_t vision_control_valid, reset_phase; } Cmd;
 // 来源3719544旧替身为空操作；现在检查坐标源切换时必须持有临界区。
@@ -443,9 +443,10 @@ int main(void) {
     now+=5;GimbalTask();near(yaw_home.imu_zero_deg,new_zero);
     // 来源a4d5d4a旧断言：pid_ref==new_zero；轮扫参考只由机械中心和经过时间确定。
     // 来源d97d093旧式：center+60*sinf(asinf((20*360/8192)/60)+2pi*.0005)。
-    const float scan_left_deg=1194*360.0f/8192.0f,scan_right_deg=-1180*360.0f/8192.0f;
+    /* 9e40a48旧扫描幅度为实测全行程1194/-1180格；现双Yaw协同收敛至±GIMBAL_YAW_SCAN_CO_RANGE_DEG。 */
+    const float scan_left_deg=GIMBAL_YAW_SCAN_CO_RANGE_DEG,scan_right_deg=-GIMBAL_YAW_SCAN_CO_RANGE_DEG;
     // 来源63ec93d旧相位增量2pi*.001；周期减半后5ms为周期的.002。
-    near(yaw_motor->motor_controller.pid_ref,center+scan_left_deg*sinf(asinf(20.0f/1194)+6.28318530718f*.002f));
+    near(yaw_motor->motor_controller.pid_ref,center+scan_left_deg*sinf(asinf((20*360.0f/8192.0f)/scan_left_deg)+6.28318530718f*.002f));
 
 #if 0 /* 来源d97d093完整轮扫回归：旧2600/±60°/10秒；当前2700/实测端点/5秒验证见下方。 */
     // 完整GimbalTask：从机械保持转中档，忽略冻结IMU零位及CMD残留的限位目标/前馈。
@@ -545,9 +546,11 @@ int main(void) {
     now+=5;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
     near(yaw_motor->motor_controller.angle_PID.Last_Measure,yaw_motor->measure.total_angle);
     near(yaw_motor->motor_controller.angle_PID.Iout,0);near(yaw_motor->motor_controller.speed_PID.Iout,0);
-    near(yaw_motor->motor_controller.angle_PID.Kp,GIMBAL_YAW_POSITION_KP);
-    near(yaw_motor->motor_controller.speed_PID.Kp,GIMBAL_YAW_SPEED_KP);
-    near(yaw_motor->motor_controller.speed_PID.MaxOut,GIMBAL_YAW_TORQUE_LIMIT);
+    /* 9e40a48旧断言：assert(angle_PID.Kp==GIMBAL_YAW_POSITION_KP && speed_PID.Kp==GIMBAL_YAW_SPEED_KP && speed_PID.MaxOut==GIMBAL_YAW_TORQUE_LIMIT);
+     * 现无目标扫描切保守机械参数5/60/5000；有效视觉目标另行验证恢复正常参数。 */
+    near(yaw_motor->motor_controller.angle_PID.Kp,5.0f);
+    near(yaw_motor->motor_controller.speed_PID.Kp,60.0f);
+    near(yaw_motor->motor_controller.speed_PID.MaxOut,GIMBAL_YAW_HOME_DRIVE_LIMIT);
     uint32_t scan_start=now;
     // 来源63ec93d旧offsets={0,625,1250,2500,3750,5000,15000,16234}，相位以5000ms计算。
     const uint32_t offsets[]={0,312,625,1250,1875,2500,15000,16234};
@@ -710,6 +713,40 @@ int main(void) {
     gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;
     now+=5;GimbalTask(); // 取消上档恢复原归中状态，从当前机械位置重新接入。
     near(yaw_motor->motor_controller.pid_ref,yaw_motor->measure.total_angle);
+    // 底座角速度前馈：扫描和机械保持注入±π、超限与NAN；仅抵消牵连速度，不加模型前馈。
+    const float base_wz_inputs[]={3.14159f,-3.14159f,100.0f,NAN};
+    const float base_wz_expected[]={3.14159f,-3.14159f,GIMBAL_BASE_WZ_FF_MAX_RAD_S,0.0f};
+    for(unsigned i=0;i<4;++i) {
+        gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;
+        gimbal_cmd_send.vision_control_valid=0;
+        gimbal_cmd_send.chassis_rotate_wz=base_wz_inputs[i];
+        now+=5;GimbalTask();
+        near(yaw_speed_feedforward,base_wz_expected[i]);
+        near(yaw_model_feedforward,0);
+        gimbal_cmd_send.gimbal_mode=GIMBAL_MECHANICAL_MODE;
+        now+=5;GimbalTask();
+        near(yaw_speed_feedforward,base_wz_expected[i]);
+        near(yaw_model_feedforward,0);
+    }
+    // Rezero模式即使有注入也不前馈。
+    gimbal_cmd_recv.gimbal_mode=GIMBAL_REZERO_MODE;
+    gimbal_cmd_recv.chassis_rotate_wz=3.14159f;
+    GimbalSetYawMechanicalRef(0);
+    near(yaw_speed_feedforward,0);near(yaw_model_feedforward,0);
+    // 扫描→有效视觉接管首周期前馈归零，并恢复正常视觉PID参数。
+    gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;
+    gimbal_cmd_send.vision_control_valid=0;
+    gimbal_cmd_send.chassis_rotate_wz=3.14159f;
+    now+=5;GimbalTask();
+    near(yaw_speed_feedforward,3.14159f);
+    gimbal_cmd_send.vision_control_valid=1;
+    gimbal_cmd_send.yaw_speed_feedforward=0;
+    gimbal_cmd_send.yaw_target_acceleration=0;
+    now+=5;GimbalTask();
+    near(yaw_speed_feedforward,0);near(yaw_model_feedforward,0);
+    near(yaw_motor->motor_controller.angle_PID.Kp,GIMBAL_YAW_POSITION_KP);
+    near(yaw_motor->motor_controller.speed_PID.Kp,GIMBAL_YAW_SPEED_KP);
+    near(yaw_motor->motor_controller.speed_PID.MaxOut,GIMBAL_YAW_TORQUE_LIMIT);
     gimbal_cmd_send.gimbal_mode=GIMBAL_ZERO_FORCE;now+=5;GimbalTask();
     assert(yaw_motor->stop_flag==MOTOR_STOP && critical_depth==0);
     near(yaw_model_feedforward,0);

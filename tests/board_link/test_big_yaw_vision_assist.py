@@ -443,6 +443,24 @@ int main(void) {
     assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_OFF);
     assert(motor.stop_flag == MOTOR_STOP && motor.output_current == 0.0f);
 
+    /* 8. 下板上报大Yaw平台IMU Gyro[2]：rad/s -> mdeg/s，±1000deg/s钳位，NAN清零。 */
+    imu.Gyro[2] = 3.14159265f;
+    step(5);
+    step(5);
+    assert(sent.base_wz_mdeg_s >= 179999 && sent.base_wz_mdeg_s <= 180001);
+    imu.Gyro[2] = -3.14159265f;
+    step(5);
+    step(5);
+    assert(sent.base_wz_mdeg_s >= -180001 && sent.base_wz_mdeg_s <= -179999);
+    imu.Gyro[2] = 50.0f;
+    step(5);
+    step(5);
+    assert(sent.base_wz_mdeg_s == 1000000);
+    imu.Gyro[2] = NAN;
+    step(5);
+    step(5);
+    assert(sent.base_wz_mdeg_s == 0);
+
     puts("PASS: production big-yaw vision follow (25->5 deg hysteresis), 2s/rev 360-deg scan, tick wrap and safety gates");
     return 0;
 }

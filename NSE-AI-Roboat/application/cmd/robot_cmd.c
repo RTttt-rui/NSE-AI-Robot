@@ -477,8 +477,24 @@ void RobotCMDTask(void)
      * 当前补齐发送字段（与历史对照区一致，IDLE时两者均为0）。 */
     out.reset_id = rezero.id;
     out.reset_phase = rezero.phase;
-    /* chassis_wz_for_gimbal来自偏角差分，未完成惯性实测标定，因此本版不声称该速度有效。 */
+    /* 来源9e40a48：底盘角速度字段固定为0，未完成惯性实测标定。
+     * 当前改为实时上报大Yaw平台IMU Gyro[2]（rad/s -> mdeg/s），供上板注入底座牵连角速度前馈。 */
+#if 0 /* 9e40a48 */
     out.base_wz_mdeg_s = 0;
+#else
+    if (INS_IsValid() && isfinite(gimbal_fetch_data.gimbal_imu_data.Gyro[2]))
+    {
+        float base_wz_mdeg_s = gimbal_fetch_data.gimbal_imu_data.Gyro[2] * 57295.7795f;
+        if (base_wz_mdeg_s > 1000000.0f)
+            base_wz_mdeg_s = 1000000.0f;
+        else if (base_wz_mdeg_s < -1000000.0f)
+            base_wz_mdeg_s = -1000000.0f;
+        out.base_wz_mdeg_s =
+            (int32_t)(base_wz_mdeg_s >= 0.0f ? base_wz_mdeg_s + 0.5f : base_wz_mdeg_s - 0.5f);
+    }
+    else
+        out.base_wz_mdeg_s = 0;
+#endif
     /* 来源eafd2b0旧条件：arm.phase == 2 && (peer.status & BP_U_HOMED) &&
      * gimbal_fetch_data.yaw_follow_ready && 热量有效。现显式补充本地授权和link，避免降级时发许可。 */
     if (local_arm.enabled && link && arm.phase == 2 && (peer.status & BP_U_HOMED) && gimbal_fetch_data.yaw_follow_ready &&

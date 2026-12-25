@@ -782,10 +782,19 @@ static void GimbalResetYawPID(float max_out, uint8_t home_completed)
     angle.MaxOut = max_out;
     /* 来源3719544仅在SEEK使用归中参数；左下机械保持/左上标定保持同样使用
      * 原5/60纯P及5000输出，切回视觉恢复正常跟踪参数。 */
+#if 0 /* 9e40a48 */
     if (yaw_home.state == YAW_HOME_SEEK ||
         gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE ||
         (gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
          gimbal_cmd_recv.reset_phase >= RZ_SMALL))
+#else
+    /* 双Yaw协同：无目标扫描切保守机械参数，有效视觉目标恢复上方正常跟踪参数。 */
+    if (yaw_home.state == YAW_HOME_SEEK ||
+        gimbal_cmd_recv.gimbal_mode == GIMBAL_MECHANICAL_MODE ||
+        (gimbal_cmd_recv.gimbal_mode == GIMBAL_REZERO_MODE &&
+         gimbal_cmd_recv.reset_phase >= RZ_SMALL) ||
+        (gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE && !gimbal_cmd_recv.vision_control_valid))
+#endif
     {
         angle.MaxOut = GIMBAL_YAW_HOME_MAX_SPEED_REF;
         angle.Kp = 5.0f; angle.Ki = angle.Kd = 0.0f;
@@ -814,8 +823,27 @@ static void GimbalSetYawMechanicalRef(float relative_deg)
     float center = yaw_motor->measure.total_angle -
         (float)GimbalYawEncoderDelta(yaw_motor->measure.ecd, yaw_home_config.center_ecd) *
         (360.0f / 8192.0f);
+#if 0 /* 9e40a48 */
     yaw_speed_feedforward = yaw_velocity_voltage_feedforward = 0.0f;
     yaw_acceleration_feedforward = yaw_friction_feedforward = yaw_model_feedforward = 0.0f;
+#else
+    /* 双Yaw协同：仅注入底座牵连转速抵消项，不注入电压/摩擦模型前馈。 */
+    float base_wz_ff = 0.0f;
+#if GIMBAL_BASE_WZ_FF_ENABLE
+    if (gimbal_cmd_recv.gimbal_mode != GIMBAL_REZERO_MODE &&
+        isfinite(gimbal_cmd_recv.chassis_rotate_wz))
+    {
+        base_wz_ff = gimbal_cmd_recv.chassis_rotate_wz;
+        if (base_wz_ff > GIMBAL_BASE_WZ_FF_MAX_RAD_S)
+            base_wz_ff = GIMBAL_BASE_WZ_FF_MAX_RAD_S;
+        else if (base_wz_ff < -GIMBAL_BASE_WZ_FF_MAX_RAD_S)
+            base_wz_ff = -GIMBAL_BASE_WZ_FF_MAX_RAD_S;
+    }
+#endif
+    yaw_speed_feedforward = base_wz_ff;
+    yaw_velocity_voltage_feedforward = yaw_acceleration_feedforward =
+        yaw_friction_feedforward = yaw_model_feedforward = 0.0f;
+#endif
     yaw_motor->trace_context = (DJIMotorTraceContext){.angle_zero_deg = center};
     DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, MOTOR_FEED);
     DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
@@ -830,10 +858,20 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
     static float start_phase;
     static uint32_t last_ms, phase_ms;
     const float two_pi = 6.28318530718f;
+#if 0 /* 9e40a48 */
     float left_deg = (float)GimbalYawEncoderDelta(
         GIMBAL_YAW_SCAN_LEFT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
     float right_deg = (float)GimbalYawEncoderDelta(
         GIMBAL_YAW_SCAN_RIGHT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+#else
+    /* 双Yaw协同：扫描幅度收敛至±20°，并用实测物理端点兜底绝不越界。 */
+    float max_left_deg = (float)GimbalYawEncoderDelta(
+        GIMBAL_YAW_SCAN_LEFT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+    float max_right_deg = (float)GimbalYawEncoderDelta(
+        GIMBAL_YAW_SCAN_RIGHT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+    float left_deg = fminf(max_left_deg, GIMBAL_YAW_SCAN_CO_RANGE_DEG);
+    float right_deg = fmaxf(max_right_deg, -GIMBAL_YAW_SCAN_CO_RANGE_DEG);
+#endif
     if (entering)
     {
         float relative_deg = (float)GimbalYawEncoderDelta(

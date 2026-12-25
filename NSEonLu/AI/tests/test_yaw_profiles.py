@@ -32,7 +32,7 @@ state = r'''
 static struct { float YawTotalAngle,Gyro[3]; } imu,*gimba_IMU_data=&imu;
 static DJIMotorInstance yaw_storage,pitch_storage,*yaw_motor=&yaw_storage,*pitch_motor=&pitch_storage;
 static GimbalYawHome yaw_home;
-static struct { gimbal_mode_e gimbal_mode; uint8_t reset_phase; } gimbal_cmd_recv;
+static struct { gimbal_mode_e gimbal_mode; uint8_t reset_phase, vision_control_valid; } gimbal_cmd_recv;
 static PID_Init_Config_s yaw_normal_angle_config,yaw_normal_speed_config;
 static float pitch_angle_feed,pitch_speed_feed;
 '''
@@ -61,10 +61,17 @@ int main(void) {
     assert(yaw_motor->motor_controller.speed_PID.Kp==60 && yaw_motor->motor_controller.speed_PID.MaxOut==5000);
     gimbal_cmd_recv.gimbal_mode=GIMBAL_REZERO_MODE;gimbal_cmd_recv.reset_phase=RZ_SAMPLE;
     GimbalResetYawPID(1000,0);assert(yaw_motor->motor_controller.speed_PID.MaxOut==5000);
-    gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;GimbalResetYawPID(1000,0);
+    /* 9e40a48旧行为：GIMBAL_VISION_MODE始终恢复normal；现无目标扫描用保守5/60/5000，有目标才normal。 */
+    gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;gimbal_cmd_recv.vision_control_valid=0;
+    GimbalResetYawPID(1000,0);
+    assert(yaw_motor->motor_controller.angle_PID.Kp==5 && yaw_motor->motor_controller.speed_PID.Kp==60);
+    assert(yaw_motor->motor_controller.speed_PID.Ki==0 && yaw_motor->motor_controller.speed_PID.MaxOut==5000);
+    assert(yaw_motor->motor_controller.angle_PID.MaxOut==100);
+    gimbal_cmd_recv.vision_control_valid=1;GimbalResetYawPID(1000,0);
     assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
-    /* 来源f48c3da旧断言同上；检查视觉接管确实恢复本轮生产参数。 */
+    /* 来源f48c3da旧断言同上；检查视觉有效目标确实恢复本轮生产参数。 */
     assert(yaw_motor->motor_controller.speed_PID.Kp==GIMBAL_YAW_SPEED_KP && yaw_motor->motor_controller.speed_PID.Ki==GIMBAL_YAW_SPEED_KI);
+    assert(yaw_motor->motor_controller.speed_PID.MaxOut==GIMBAL_YAW_TORQUE_LIMIT);
     /* 来源3c0948f旧提示normal restores 0.4/3000/6000/10000；对应旧参数只供对照。 */
     /* 来源f48c3da旧提示normal restores 0.4/4500/6000/10000；避免后续参数更新留下失真提示。 */
     puts("PASS: production home/mechanical profiles preserve 5/60/5000, normal restores configured PID gains and clears history");
