@@ -1,4 +1,5 @@
 #include "runtime_support.h"
+#include "nse_board_config.h"
 #include "gimbal.h"
 #include "stability_control.h"
 #include "rezero_control.h"
@@ -873,13 +874,19 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
     float right_deg = (float)GimbalYawEncoderDelta(
         GIMBAL_YAW_SCAN_RIGHT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
 #else
-    /* 双Yaw协同：扫描幅度收敛至±20°，并用实测物理端点兜底绝不越界。 */
+    /* 双Yaw协同：宏1时扫描幅度收敛至±20°，并用实测物理端点兜底绝不越界；
+     * 宏0（默认）时使用完整实测行程1520~3894（约-51.86°~+52.47°），仅上板小云台全行程扫描。 */
     float max_left_deg = (float)GimbalYawEncoderDelta(
         GIMBAL_YAW_SCAN_LEFT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
     float max_right_deg = (float)GimbalYawEncoderDelta(
         GIMBAL_YAW_SCAN_RIGHT_ECD, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
     float left_deg = fminf(max_left_deg, GIMBAL_YAW_SCAN_CO_RANGE_DEG);
     float right_deg = fmaxf(max_right_deg, -GIMBAL_YAW_SCAN_CO_RANGE_DEG);
+#else
+    float left_deg = max_left_deg;
+    float right_deg = max_right_deg;
+#endif
 #endif
 #if 0 /* bb4dc53 */
     if (entering)

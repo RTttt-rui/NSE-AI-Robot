@@ -1,4 +1,5 @@
 #include "runtime_support.h"
+#include "nse_board_config.h"
 #include "stability_control.h"
 #include "rezero_control.h"
 NSEHomeTiming yaw_home_timing;
@@ -845,12 +846,20 @@ void GimbalTask()
                     __set_PRIMASK(primask);
                 }
             }
-            else if ((gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW ||
-                      gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_SCAN) &&
+            else if ((gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
+                      || gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_SCAN
+#endif
+                     ) &&
                      isfinite(gimbal_cmd_recv.vision_yaw_speed_rad_s))
             {
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
                 float max_speed = gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_SCAN ?
                     YAW_VISION_SCAN_SPEED_RAD_S : YAW_VISION_FOLLOW_MAX_SPEED_RAD_S;
+#else
+                /* 宏0（默认）：仅接受 FOLLOW，禁止任何扫描速度进入速度环；上限保持跟随最大值。 */
+                float max_speed = YAW_VISION_FOLLOW_MAX_SPEED_RAD_S;
+#endif
                 float new_speed_ref = GimbalClamp(gimbal_cmd_recv.vision_yaw_speed_rad_s,
                                                   -max_speed, max_speed);
                 if (!yaw_remote_speed_active ||

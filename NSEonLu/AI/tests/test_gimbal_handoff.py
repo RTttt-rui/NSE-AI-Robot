@@ -443,8 +443,17 @@ int main(void) {
     now+=5;GimbalTask();near(yaw_home.imu_zero_deg,new_zero);
     // 来源a4d5d4a旧断言：pid_ref==new_zero；轮扫参考只由机械中心和经过时间确定。
     // 来源d97d093旧式：center+60*sinf(asinf((20*360/8192)/60)+2pi*.0005)。
-    /* 9e40a48旧扫描幅度为实测全行程1194/-1180格；现双Yaw协同收敛至±GIMBAL_YAW_SCAN_CO_RANGE_DEG。 */
+    /* 9e40a48旧扫描幅度为实测全行程1194/-1180格；
+     * T6：宏NSE_BIG_YAW_VISION_SCAN_ENABLE=1 时收敛至±GIMBAL_YAW_SCAN_CO_RANGE_DEG，
+     * 宏0（默认）时使用完整实测行程1520~3894（约-51.86°~+52.47°）。 */
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
     const float scan_left_deg=GIMBAL_YAW_SCAN_CO_RANGE_DEG,scan_right_deg=-GIMBAL_YAW_SCAN_CO_RANGE_DEG;
+#else
+    const float scan_left_deg=(float)GimbalYawEncoderDelta(GIMBAL_YAW_SCAN_LEFT_ECD,2700)*360.0f/8192.0f;
+    const float scan_right_deg=(float)GimbalYawEncoderDelta(GIMBAL_YAW_SCAN_RIGHT_ECD,2700)*360.0f/8192.0f;
+    assert(scan_left_deg>52.4f && scan_left_deg<52.6f);
+    assert(scan_right_deg<-51.7f && scan_right_deg>-52.0f);
+#endif
     // 来源63ec93d旧相位增量2pi*.001；周期减半后5ms为周期的.002。
     near(yaw_motor->motor_controller.pid_ref,center+scan_left_deg*sinf(asinf((20*360.0f/8192.0f)/scan_left_deg)+6.28318530718f*.002f));
 
@@ -797,15 +806,19 @@ parts = ['#define GIMBAL_PITCH_OPEN_LOOP_TEST_ENABLE 0\n#define GIMBAL_PITCH_PID
          function(gimbal, "GimbalYawScanStep"), function(gimbal, "GimbalPitchScanStep"),
          function(gimbal, "GimbalSetYawIMUTakeoverRef"),
          function(gimbal, "GimbalUpdateYawHome"), function(gimbal, "GimbalTask"), tests]
-with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
-    cfile = Path(directory) / "test.c"
-    exe = Path(directory) / "test.exe"
-    cfile.write_text("\n".join(parts), encoding="utf-8")
-    # RemoteControlSet has existing empty TODO branches for the magazine servo.
-    subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-empty-body",
-                    "-I"+str(common), str(cfile), str(common/"board_protocol.c"), "-lm", "-o", str(exe)], check=True)
-    # 来源3c0948f原调用无timeout；限制断言异常时的等待时间。
-    subprocess.run([str(exe)], check=True, timeout=20)
+for scan_enable in (0, 1):
+    marker = "/* 宏态 NSE_BIG_YAW_VISION_SCAN_ENABLE=%d 回归完成 */" % scan_enable
+    with tempfile.TemporaryDirectory(prefix="gimbal_handoff_") as directory:
+        cfile = Path(directory) / "test.c"
+        exe = Path(directory) / "test.exe"
+        cfile.write_text("\n".join(parts) + "\n" + marker, encoding="utf-8")
+        # RemoteControlSet has existing empty TODO branches for the magazine servo.
+        subprocess.run(["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-empty-body",
+                        "-DNSE_BIG_YAW_VISION_SCAN_ENABLE=%d" % scan_enable,
+                        "-I" + str(common), str(cfile), str(common / "board_protocol.c"),
+                        "-lm", "-o", str(exe)], check=True)
+        # 来源3c0948f原调用无timeout；限制断言异常时的等待时间。
+        subprocess.run([str(exe)], check=True, timeout=20)
 
 
 # NSE_LEGACY_SNAPSHOT_6D6860F_BEGIN

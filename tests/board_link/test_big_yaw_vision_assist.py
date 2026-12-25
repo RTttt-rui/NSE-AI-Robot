@@ -470,6 +470,168 @@ int main(void) {
 }
 '''.replace("CONFIG", lk_config)
 
+# T6：宏 NSE_BIG_YAW_VISION_SCAN_ENABLE=0（默认关闭）回归：有目标跟随完全保留，
+# 无目标持续 1000 ms（含小云台扫到 ±5000 cdeg）时大云台绝不扫描旋转，锁住当前 IMU 角度。
+test_main_off = r'''
+static CANInstance motor_can;
+static DaemonInstance daemon = { 1 };
+static attitude_t imu;
+
+static void near(float a, float b) { assert(fabsf(a - b) < 0.005f); }
+
+static void step(uint32_t dt_ms) {
+    tick += dt_ms;
+    motor.feedback_sequence++;
+    RobotCMDTask();
+    GimbalTask();
+    LKMotorControl();
+}
+
+static void expect_hold(float angle_deg) {
+    assert(gimbal_cmd_send.gimbal_mode == GIMBAL_GYRO_MODE);
+    assert(gimbal_cmd_send.chassis_follow_active == 0U);
+    assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_OFF);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s, 0.0f);
+    assert(motor.motor_settings.outer_loop_type == ANGLE_LOOP);
+    assert(yaw_vision_assist_mode_debug == YAW_VISION_ASSIST_OFF);
+    near(yaw_vision_speed_ref_debug, 0.0f);
+    near(motor.pid_ref, angle_deg);
+}
+
+static void init_system(void) {
+    gimba_IMU_data = &imu;
+    yaw_motor = &motor;
+    gimbal_pub = (Publisher_t *)10;
+    gimbal_sub = (Subscriber_t *)11;
+    Motor_Init_Config_s cfg = CONFIG;
+    PIDInit(&motor.angle_PID, &cfg.controller_param_init_config.angle_PID);
+    PIDInit(&motor.speed_PID, &cfg.controller_param_init_config.speed_PID);
+    motor.motor_settings = cfg.controller_setting_init_config;
+    motor.other_angle_feedback_ptr = &yaw_imu_control_angle;
+    motor.other_speed_feedback_ptr = &imu.Gyro[2];
+    motor.motor_can_ins = &motor_can;
+    motor.daemon = &daemon;
+    motor.feedback_received = 1U;
+    LKMotorSetOutputLimit(&motor, LK_YAW_STARTUP_OUTPUT_LIMIT);
+    motor.measure.ecd = YAW_CHASSIS_ALIGN_ECD;
+    motor.measure.total_angle = (float)YAW_CHASSIS_ALIGN_ECD * YAW_ENCODER_DEG_PER_COUNT;
+    yaw_last_feedback_ecd = YAW_CHASSIS_ALIGN_ECD;
+    yaw_home_state = YAW_HOME_DONE;
+    yaw_feedback_stable = 1U;
+    yaw_feedback_sample_seen = 1U;
+    yaw_follow_ready = 1U;
+    yaw_was_online = 1U;
+    bus_gimbal_feed.yaw_follow_ready = 1U;
+    bus_gimbal_feed.yaw_feedback_online = 1U;
+
+    receiver.rc.switch_left = RC_SW_MID;
+    receiver.rc.switch_right = RC_SW_UP;
+    for (unsigned i = 0; i < 65; ++i)
+        step(5);
+    assert(local_arm.enabled && arm.phase == 2 && upper_arm.enabled);
+}
+
+int main(void) {
+    assert(NSE_BIG_YAW_VISION_SCAN_ENABLE == 0);
+    init_system();
+
+    /* 1. 有目标且 |small_yaw| <= 25°：不跟随，大Yaw维持 ANGLE_LOOP 锁住 IMU。 */
+    upper_vision_target = 1;
+    imu.YawTotalAngle = 42.0f;
+    imu.Gyro[2] = 0.0f;
+    const int16_t deadband_angles[] = { 0, 1000, -1000, 2500, -2500 };
+    float idle_hold = 0.0f;
+    for (unsigned i = 0; i < 5; ++i) {
+        upper_small_yaw_cdeg = deadband_angles[i];
+        step(5);
+        assert(gimbal_cmd_send.gimbal_mode == GIMBAL_GYRO_MODE);
+        assert(gimbal_cmd_send.chassis_follow_active == 0U);
+        assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_OFF);
+        near(gimbal_cmd_send.vision_yaw_speed_rad_s, 0.0f);
+        assert(motor.motor_settings.outer_loop_type == ANGLE_LOOP);
+        assert(yaw_vision_assist_mode_debug == YAW_VISION_ASSIST_OFF);
+        near(yaw_vision_speed_ref_debug, 0.0f);
+        if (i == 0) idle_hold = motor.pid_ref;
+        near(motor.pid_ref, idle_hold);
+    }
+
+    /* 2. 超过 +25°：有目标仍执行柔和跟随，切 SPEED_LOOP (OTHER_FEED)。 */
+    upper_small_yaw_cdeg = 2600;
+    step(5);
+    assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s, 26.0f * YAW_VISION_FOLLOW_KP * YAW_VISION_FOLLOW_DIR);
+    assert(motor.motor_settings.outer_loop_type == SPEED_LOOP);
+    assert(motor.motor_settings.speed_feedback_source == OTHER_FEED);
+    near(motor.pid_ref, 26.0f * YAW_VISION_FOLLOW_KP * YAW_VISION_FOLLOW_DIR);
+    assert(motor.output_current > 0.0f);
+    assert(yaw_vision_assist_mode_debug == YAW_VISION_ASSIST_FOLLOW);
+
+    upper_small_yaw_cdeg = 4000;
+    step(5);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s, YAW_VISION_FOLLOW_MAX_SPEED_RAD_S * YAW_VISION_FOLLOW_DIR);
+    near(motor.pid_ref, YAW_VISION_FOLLOW_MAX_SPEED_RAD_S * YAW_VISION_FOLLOW_DIR);
+
+    /* 3. 迟滞居中回拉 25° -> 8° 完全保留。 */
+    upper_small_yaw_cdeg = 1500;
+    step(5);
+    assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s, 15.0f * YAW_VISION_FOLLOW_KP * YAW_VISION_FOLLOW_DIR);
+
+    upper_small_yaw_cdeg = 810;
+    step(5);
+    assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s, YAW_VISION_FOLLOW_MIN_SPEED_RAD_S * YAW_VISION_FOLLOW_DIR);
+
+    imu.YawTotalAngle = 77.5f;
+    unsigned stops_before = lk_stop_calls;
+    upper_small_yaw_cdeg = 800;
+    step(5);
+    expect_hold(77.5f);
+    assert(lk_stop_calls > stops_before);
+
+    upper_small_yaw_cdeg = 2400;
+    step(5);
+    expect_hold(77.5f);
+
+    /* 4. 负向触发（-30°）与跨零跳变（-30° -> +30°）清积分。 */
+    upper_small_yaw_cdeg = -3000;
+    step(5);
+    assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s, -30.0f * YAW_VISION_FOLLOW_KP * YAW_VISION_FOLLOW_DIR);
+    assert(motor.output_current < 0.0f);
+
+    stops_before = lk_stop_calls;
+    upper_small_yaw_cdeg = 3000;
+    step(5);
+    assert(lk_stop_calls > stops_before);
+    assert(gimbal_cmd_send.vision_yaw_speed_rad_s > 0.0f);
+    assert(motor.output_current > 0.0f);
+
+    /* 5. 无目标持续 1000 ms（远超 300 ms 防抖），小云台扫到 ±5000 cdeg：
+     * 宏0下大云台必须始终保持 YAW_VISION_ASSIST_OFF + ANGLE_LOOP，pid_ref 锁住当前 IMU 角度 123.25°。 */
+    imu.YawTotalAngle = 123.25f;
+    upper_vision_target = 0;
+    upper_small_yaw_cdeg = 5000;
+    step(5);
+    expect_hold(123.25f);
+    for (unsigned i = 0; i < 200; ++i) {
+        upper_small_yaw_cdeg = (i & 1u) ? -5000 : 5000;
+        step(5); /* 200 * 5 ms = 1000 ms */
+        expect_hold(123.25f);
+    }
+
+    /* 6. 即使上游误发 YAW_VISION_ASSIST_SCAN，宏0的 gimbal.c 也必须拒绝扫描速度进入速度环。 */
+    bus_gimbal_cmd.gimbal_mode = GIMBAL_GYRO_MODE;
+    bus_gimbal_cmd.vision_yaw_assist_active = YAW_VISION_ASSIST_SCAN;
+    bus_gimbal_cmd.vision_yaw_speed_rad_s = YAW_VISION_SCAN_SPEED_RAD_S * YAW_VISION_SCAN_DIR;
+    GimbalTask();
+    expect_hold(123.25f);
+
+    puts("PASS: macro=0 keeps follow (25->8 deg), holds world IMU angle for 1000 ms no-target sweep and rejects SCAN");
+    return 0;
+}
+'''.replace("CONFIG", lk_config)
+
 gimbal_prefix = gimbal_src.split("// static BMI088Instance")[0]
 lk_stop_wrapped = function(driver_src, "LKMotorStop").replace(
     "void LKMotorStop(LKMotorInstance *motor)\n{",
@@ -501,21 +663,24 @@ for name in ("CalcOffsetAngle", "RemoteControlSet", "NavigationControlSet",
              "ControlSourceIdleSet", "BigYawVisionAssistUpdate", "RobotCMDTask"):
     parts.append(function(cmd_src, name))
 parts.append(function(gimbal_src, "GimbalTask"))
-parts.append(test_main)
 
-with tempfile.TemporaryDirectory(prefix="nse_big_yaw_vision_") as directory:
-    cfile = Path(directory) / "test.c"
-    exe = Path(directory) / "test.exe"
-    cfile.write_text("\n".join(parts), encoding="utf-8")
-    subprocess.run([
-        "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-DRTT_MONITOR_MODE=1",
-        "-I" + str(COMMON),
-        "-I" + str(LOWER / "application/chassis"),
-        "-I" + str(LOWER / "bsp/jscope"),
-        str(cfile),
-        str(COMMON / "board_protocol.c"),
-        str(LOWER / "application/chassis/chassis_kinematics.c"),
-        "-lm", "-o", str(exe),
-    ], check=True)
-    subprocess.run([str(exe)], check=True, timeout=20)
+# T6：分别以宏 0（默认关闭）与宏 1（开启）编译运行，确保两种宏态均零告警且行为符合规格。
+for scan_enable, main_src in ((0, test_main_off), (1, test_main)):
+    code = "\n".join(parts + [main_src, "/* 宏态 NSE_BIG_YAW_VISION_SCAN_ENABLE=%d 回归完成 */" % scan_enable])
+    with tempfile.TemporaryDirectory(prefix="nse_big_yaw_vision_%d_" % scan_enable) as directory:
+        cfile = Path(directory) / "test.c"
+        exe = Path(directory) / "test.exe"
+        cfile.write_text(code, encoding="utf-8")
+        subprocess.run([
+            "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-DRTT_MONITOR_MODE=1",
+            "-DNSE_BIG_YAW_VISION_SCAN_ENABLE=%d" % scan_enable,
+            "-I" + str(COMMON),
+            "-I" + str(LOWER / "application/chassis"),
+            "-I" + str(LOWER / "bsp/jscope"),
+            str(cfile),
+            str(COMMON / "board_protocol.c"),
+            str(LOWER / "application/chassis/chassis_kinematics.c"),
+            "-lm", "-o", str(exe),
+        ], check=True)
+        subprocess.run([str(exe)], check=True, timeout=20)

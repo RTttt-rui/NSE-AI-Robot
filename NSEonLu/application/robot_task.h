@@ -160,12 +160,22 @@ __attribute__((noreturn)) void StartROBOTTASK(void const *argument)
         robot_start = DWT_GetTimeline_ms();
         RobotTask();
         robot_dt = DWT_GetTimeline_ms() - robot_start;
+#if 0 /* 7e38d39 */
         if (robot_dt > 5)
             (void)robot_dt; // 超期计数见nse_task_metrics[3]。
         NSETaskEnd(3,5000);
         /* 超期后不忙等追赶历史周期，恢复下一固定唤醒基准。 */
         if((TickType_t)(xTaskGetTickCount()-wake)>pdMS_TO_TICKS(5))wake=xTaskGetTickCount();
         vTaskDelayUntil(&wake,pdMS_TO_TICKS(5));
+#else
+        /* T6-gimbal-500hz：核心控制任务周期由 5 ms(200 Hz) 提升至 2 ms(500 Hz)。 */
+        if (robot_dt > 2)
+            (void)robot_dt; // 超期计数见nse_task_metrics[3]。
+        NSETaskEnd(3,2000);
+        /* 超期后不忙等追赶历史周期，恢复下一固定唤醒基准。 */
+        if((TickType_t)(xTaskGetTickCount()-wake)>pdMS_TO_TICKS(2))wake=xTaskGetTickCount();
+        vTaskDelayUntil(&wake,pdMS_TO_TICKS(2));
+#endif
     }
 }
 

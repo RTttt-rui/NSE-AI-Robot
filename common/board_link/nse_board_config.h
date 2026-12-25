@@ -17,4 +17,14 @@
  * 改枪型/协议时需同时核对裁判字段、每发代价、机械分度及摩擦轮标定。 */
 #define NSE_HEAT_PER_SHOT 10.0f
 #define NSE_MAX_SHOOT_RATE 8.0f
+/* 自瞄无目标扫描时是否允许下板大Yaw 360°旋转扫描：
+ * 0（默认）= 大云台不进行扫描，仅上板小云台全行程(1520~3894) + Pitch 扫描；有目标仍执行±25°外柔和跟随。
+ * 1        = 开启下板大Yaw 360°扫描(1圈/2s) + 上板小云台±20°协同扫描。
+ * 修改后须同步重新编译并烧录上下板固件。 */
+#ifndef NSE_BIG_YAW_VISION_SCAN_ENABLE
+#define NSE_BIG_YAW_VISION_SCAN_ENABLE 0
+#endif
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE != 0 && NSE_BIG_YAW_VISION_SCAN_ENABLE != 1
+#error NSE_BIG_YAW_VISION_SCAN_ENABLE must be 0 or 1
+#endif
 #endif

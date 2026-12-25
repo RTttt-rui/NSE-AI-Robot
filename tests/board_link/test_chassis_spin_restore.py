@@ -122,6 +122,28 @@ int main(void) {
         assert(fabsf(wz-500.0f)<0.05f);
     }
     test_gimbal_wz=0.0f;
+    // T6-gimbal-500hz：500 Hz(dt=2 ms)稳态自旋，actual_wz 正常微分，wz 收敛在目标 500 deg/s 附近。
+    run_step(CHASSIS_ZERO_FORCE,0,5);
+    float angle_500=0.0f;
+    run_step(CHASSIS_ROTATE,angle_500,5);
+    for(unsigned i=0;i<100;i++) {
+        angle_500-=500.0f*0.002f;            // 500 deg/s * 2 ms = 1 deg/拍
+        while(angle_500<-180)angle_500+=360;
+        while(angle_500>180)angle_500-=360;
+        float wz=run_step(CHASSIS_ROTATE,angle_500,2);
+        assert(fabsf(wz-500.0f)<0.05f);
+    }
+    // 500 Hz 稳态下注入 0.8 ms 调度抖动短拍(如上一拍刚执行 CAN2 发包)：offset_angle 未更新，
+    // 必须沿用上一拍 actual_wz=-500，wz 保持 500 附近，而不是 actual_wz 归零后跳到 1000 deg/s 限幅。
+    float jitter=run_step(CHASSIS_ROTATE,angle_500,0.8f);
+    assert(fabsf(jitter-500.0f)<0.05f);
+    assert(jitter<CHASSIS_ROTATE_MAX_WZ_DEG_S-100.0f);
+    // 紧接着 1.2 ms 拍(距上次有效微分累计 2.0 ms)：按累计 delta=-1.2 deg(600 deg/s) 恢复微分更新，
+    // actual_wz=-600、error=-100，输出应被拉低到 500+3*(-100)+(-0.06)=199.94，证明基准时刻未被短拍覆盖。
+    angle_500-=600.0f*0.002f;
+    float recovered=run_step(CHASSIS_ROTATE,angle_500,1.2f);
+    assert(fabsf(recovered-199.94f)<0.5f);
+    puts("PASS: 500Hz spin holds actual_wz across 0.8ms jitter beat and resumes differential on cumulative 2.0ms");
     puts("PASS: production spin PI resets on mode exit, clamps dt/wz and handles wrap/steady/under/over speeds");
 }
 '''

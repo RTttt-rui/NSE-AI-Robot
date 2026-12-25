@@ -384,7 +384,8 @@ static uint8_t VisionQuaternionValid(const float quaternion[4])
  *
  * q 位于 packed 帧的偏移 3，不能直接把成员当作 float* 读取；这里使用
  * VisionReadPackedFloat() 从最终发送结构体逐字节读回，RTT 看到的就是
- * 即将复制到 USB/UART DMA 缓冲区的协议值。每 20 次调用打印一次，约 10 Hz，
+ * 即将复制到 USB/UART DMA 缓冲区的协议值。每 50 次调用打印一次，500 Hz 下约 10 Hz
+ * （200 Hz 周期时为每 20 次，旧实现保留于下方 #if 0），
  * 避免日志输出阻塞 RobotCMDTask。浮点数统一经过 Float2Str() 转换。
  */
 static void VisionDebugLogTxQuaternion(uint8_t source_valid)
@@ -395,8 +396,14 @@ static void VisionDebugLogTxQuaternion(uint8_t source_valid)
     float wire_q[4];
     float norm2 = 0.0f;
 
+#if 0 /* 7e38d39 */
     if (++log_divider < 20u)
         return;
+#else
+    /* T6-gimbal-500hz：控制任务 500 Hz 下每 50 次打印一次维持约 10 Hz，避免 RTT 日志刷频挤占 2 ms 周期。 */
+    if (++log_divider < 50u)
+        return;
+#endif
     log_divider = 0u;
 
     for (uint8_t i = 0u; i < 4u; ++i)

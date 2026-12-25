@@ -216,17 +216,21 @@ static void ControlSourceIdleSet()
     chassis_cmd_send.wz = 0.0f;
 }
 
-/* 大Yaw视觉协同：小Yaw偏差>25°柔和跟随，回拉至±5°内停止；无目标300ms后按1圈/2s扫描。 */
+/* 大Yaw视觉协同：小Yaw偏差>25°柔和跟随，回拉至±8°内停止；无目标300ms后按1圈/2s扫描（仅宏NSE_BIG_YAW_VISION_SCAN_ENABLE=1）。 */
 static void BigYawVisionAssistUpdate(int eligible, const BPUpper *peer, uint32_t now)
 {
     static uint8_t follow_active;
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
     static uint8_t no_target_timing;
     static uint32_t no_target_since_ms;
+#endif
 
     if (!eligible || !peer)
     {
         follow_active = 0U;
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
         no_target_timing = 0U;
+#endif
         gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
         gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
         return;
@@ -238,7 +242,9 @@ static void BigYawVisionAssistUpdate(int eligible, const BPUpper *peer, uint32_t
 
     if ((peer->status & BP_U_VISION_TARGET) != 0u)
     {
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
         no_target_timing = 0U;
+#endif
         float small_yaw_deg = (float)peer->small_yaw_cdeg * 0.01f;
         if (!isfinite(small_yaw_deg) || fabsf(small_yaw_deg) > YAW_VISION_SMALL_YAW_MAX_VALID_DEG)
         {
@@ -277,6 +283,8 @@ static void BigYawVisionAssistUpdate(int eligible, const BPUpper *peer, uint32_t
     else
     {
         follow_active = 0U;
+#if NSE_BIG_YAW_VISION_SCAN_ENABLE
+        /* 宏1：无目标满 YAW_VISION_SCAN_DELAY_MS(300 ms) 后以 π rad/s(1圈/2s) 360°扫描。 */
         if (!no_target_timing)
         {
             no_target_timing = 1U;
@@ -292,6 +300,13 @@ static void BigYawVisionAssistUpdate(int eligible, const BPUpper *peer, uint32_t
             gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
             gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
         }
+#else
+        /* 宏0（默认）：无目标时停用下板大Yaw 360°扫描，不输出扫描速度，大云台保持当前世界IMU角度；
+         * 原7e38d39的300 ms防抖+π rad/s扫描代码保留在上方 #if 分支（宏1时生效）。 */
+        (void)now;
+        gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
+        gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
+#endif
     }
 }
 

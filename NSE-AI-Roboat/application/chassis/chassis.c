@@ -536,6 +536,7 @@ void ChassisTask()
 #if CHASSIS_ROTATE_USE_RELATIVE_PI
     /* 小陀螺相对角PI状态：切出模式时必须复位，避免再次切入时把非小陀螺时长计入dt导致积分打满爆冲。 */
     static float rot_last_offset = 0.0f, rot_last_time = 0.0f, rot_iout = 0.0f;
+    static float rot_last_actual_wz = 0.0f;
     static uint8_t rot_active = 0U;
 #endif
     if(chassis_cmd_recv.chassis_mode!=CHASSIS_ROTATE) {
@@ -544,6 +545,7 @@ void ChassisTask()
 #else
         rot_active = 0U;
         rot_iout = 0.0f;
+        rot_last_actual_wz = 0.0f;
 #endif
         chassis_spin_command_deg_s=0;
     }
@@ -602,6 +604,7 @@ void ChassisTask()
             rot_last_offset = chassis_cmd_recv.offset_angle;
             rot_last_time = now;
             rot_iout = 0.0f;
+            rot_last_actual_wz = 0.0f;
             rot_active = 1U;
         }
         else
@@ -616,6 +619,7 @@ void ChassisTask()
              * 该夹角减小，所以 offset_angle 变化率 = 底盘真实转速的相反数。因此闭环用
              * 「目标 + actual_wz」，不能用「目标 - actual_wz」，后者是正反馈会疯转。
              */
+#if 0 /* 7e38d39 */
             if (dt > 1.0f)
             {
                 float delta = chassis_cmd_recv.offset_angle - rot_last_offset;
@@ -623,6 +627,24 @@ void ChassisTask()
                 if (delta < -180.0f) delta += 360.0f;
                 actual_wz = delta / dt * 1000.0f;        // °/s
             }
+#else
+            /* T6-gimbal-500hz：500 Hz(2 ms) 周期下偶发 dt<=1 ms 短拍(如上一拍刚执行 CAN2 发包)时，
+             * offset_angle 未更新，沿用上一拍 actual_wz 且不推进基准时刻，避免 actual_wz 归零使 wz 突跳至限幅。 */
+            if (dt > 1.0f)
+            {
+                float delta = chassis_cmd_recv.offset_angle - rot_last_offset;
+                if (delta > 180.0f)  delta -= 360.0f;   // 处理 ±180° 跳变
+                if (delta < -180.0f) delta += 360.0f;
+                actual_wz = delta / dt * 1000.0f;        // °/s
+                rot_last_actual_wz = actual_wz;
+                rot_last_offset = chassis_cmd_recv.offset_angle;
+                rot_last_time = now;
+            }
+            else
+            {
+                actual_wz = rot_last_actual_wz;
+            }
+#endif
         }
 
         // PI 闭环：目标自旋速度，实际不够就加输出，超了就减
@@ -634,6 +656,7 @@ void ChassisTask()
         float error = CHASSIS_ROTATE_TARGET_WZ_DEG_S + (actual_wz - gimbal_wz);
 #endif
         float kp = 3.0f, ki = 0.3f;
+#if 0 /* 7e38d39 */
         rot_iout += error * dt * ki * 0.001f;
         LIMIT_MIN_MAX(rot_iout, -500.0f, 500.0f);
 
@@ -642,6 +665,18 @@ void ChassisTask()
 
         rot_last_offset = chassis_cmd_recv.offset_angle;
         rot_last_time = now;
+#else
+        /* T6-gimbal-500hz：积分仅在 dt>1 ms 的有效微分拍按 dt 推进，避免短拍重复累加同一 dt；
+         * rot_last_offset/rot_last_time 已在有效微分拍同步更新，不再无条件覆盖。 */
+        if (dt > 1.0f)
+        {
+            rot_iout += error * dt * ki * 0.001f;
+            LIMIT_MIN_MAX(rot_iout, -500.0f, 500.0f);
+        }
+
+        chassis_cmd_recv.wz = CHASSIS_ROTATE_TARGET_WZ_DEG_S + kp * error + rot_iout;
+        LIMIT_MIN_MAX(chassis_cmd_recv.wz, -CHASSIS_ROTATE_MAX_WZ_DEG_S, CHASSIS_ROTATE_MAX_WZ_DEG_S);
+#endif
 #endif
 #else
         /* 942a506方案默认停用留存；不叠加到恢复后的PI上。 */
