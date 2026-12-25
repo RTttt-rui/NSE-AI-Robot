@@ -13,6 +13,9 @@ LOWER = ROOT / "NSE-AI-Roboat"
 COMMON = ROOT / "common/board_link"
 source = (LOWER / "application/cmd/robot_cmd.c").read_text(encoding="utf-8")
 definitions = (LOWER / "application/robot_def.h").read_text(encoding="utf-8")
+# 保留 bb4dc53 的 #if 0 对照时，只提取当前 #else 生效定义，避免重定义。
+definitions = re.sub(r"#if 0 /\* bb4dc53 \*/.*?#else(.*?)#endif", r"\1",
+                     definitions, flags=re.S)
 remote = (LOWER / "modules/remote/remote_control.h").read_text(encoding="utf-8")
 
 
@@ -47,6 +50,7 @@ typedef struct {
     float vx, vy, wz, follow_wz_feedforward, offset_angle;
     int chassis_speed_buff;
     uint8_t gimbal_yaw_follow_ready;
+    float gimbal_wz_deg_s;
 } Chassis_Ctrl_Cmd_s;
 typedef struct {
     gimbal_mode_e gimbal_mode;
@@ -320,8 +324,8 @@ int main(void) {
         assert(gimbal_cmd_send.gimbal_mode==GIMBAL_GYRO_MODE);
         assert(gimbal_cmd_send.chassis_follow_active==0);
         assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_FOLLOW);
-        assert(gimbal_cmd_send.vision_yaw_speed_rad_s>0.15f &&
-               gimbal_cmd_send.vision_yaw_speed_rad_s<=0.80f);
+        assert(gimbal_cmd_send.vision_yaw_speed_rad_s>0.40f &&
+               gimbal_cmd_send.vision_yaw_speed_rad_s<=0.90f);
     }
     // 切回左下手动立即撤销协同，并恢复右上随动原行为。
     receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;centered();step();
@@ -331,6 +335,14 @@ int main(void) {
            gimbal_cmd_send.chassis_follow_active==1);
     receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_UP;centered();step();
     assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_FOLLOW);
+    // 大Yaw自身IMU世界角速度逐帧换算为deg/s写入底盘命令，供小陀螺扣除。
+    gimbal_fetch_data.gimbal_imu_data.Gyro[2]=1.5f;step();
+    near(chassis_cmd_send.gimbal_wz_deg_s,1.5f*57.2957795f);
+    gimbal_fetch_data.gimbal_imu_data.Gyro[2]=-2.0f;step();
+    near(chassis_cmd_send.gimbal_wz_deg_s,-2.0f*57.2957795f);
+    gimbal_fetch_data.gimbal_imu_data.Gyro[2]=NAN;step();
+    near(chassis_cmd_send.gimbal_wz_deg_s,0.0f);
+    gimbal_fetch_data.gimbal_imu_data.Gyro[2]=0.0f;step();
     // 上板未归中立即撤销协同；恢复归中后重新激活。
     upper_homed=0;peer.status&=~BP_U_HOMED;step();
     assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_OFF);

@@ -533,6 +533,8 @@ int main(void) {
     assert(GIMBAL_YAW_SCAN_LEFT_ECD==3894 && GIMBAL_YAW_SCAN_RIGHT_ECD==1520);
     // 旧断言：assert(GIMBAL_YAW_SCAN_PERIOD_MS==5000);
     assert(GIMBAL_YAW_SCAN_PERIOD_MS==2500);
+    near(GIMBAL_YAW_SCAN_RETURN_RATE_DEG_S, 60.0f);
+    near(GIMBAL_YAW_SCAN_MAX_SPEED_REF, 3.5f);
     yaw_motor->measure.ecd=2700;
     yaw_motor->measure.total_angle=360.0f+2700*360.0f/8192.0f;
     gimbal_cmd_send.gimbal_mode=GIMBAL_MECHANICAL_MODE;
@@ -551,6 +553,7 @@ int main(void) {
     near(yaw_motor->motor_controller.angle_PID.Kp,5.0f);
     near(yaw_motor->motor_controller.speed_PID.Kp,60.0f);
     near(yaw_motor->motor_controller.speed_PID.MaxOut,GIMBAL_YAW_HOME_DRIVE_LIMIT);
+    near(yaw_motor->motor_controller.angle_PID.MaxOut,GIMBAL_YAW_SCAN_MAX_SPEED_REF);
     uint32_t scan_start=now;
     // 来源63ec93d旧offsets={0,625,1250,2500,3750,5000,15000,16234}，相位以5000ms计算。
     const uint32_t offsets[]={0,312,625,1250,1875,2500,15000,16234};
@@ -588,7 +591,7 @@ int main(void) {
     now+=625;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center+scan_right_deg);
     now+=625;GimbalTask();near(yaw_motor->motor_controller.pid_ref,center);
 
-    // 边界两侧、非零角度、旧中心2600和编码器回绕：从当前角度或最近端点接入。
+    // 边界两侧、非零角度、旧中心2600和编码器回绕：从当前角度接入，越界先按60deg/s平滑收回。
     const unsigned encoders[]={3000,2200,2600,2700,3893,3894,3895,1519,1520,1521,8191,0,4000,1200};
     for(unsigned i=0;i<sizeof(encoders)/sizeof(encoders[0]);++i) {
         gimbal_cmd_send.gimbal_mode=GIMBAL_ZERO_FORCE;now+=5;GimbalTask();
@@ -596,14 +599,36 @@ int main(void) {
         yaw_motor->measure.total_angle=720.0f+(float)encoders[i]*360.0f/8192.0f;
         float delta=(float)GimbalYawEncoderDelta(encoders[i],2700)*360.0f/8192.0f;
         float mechanical_center=yaw_motor->measure.total_angle-delta;
-        float clamped=fmaxf(scan_right_deg,fminf(scan_left_deg,delta));
         gimbal_cmd_send.gimbal_mode=GIMBAL_VISION_MODE;now+=5;GimbalTask();
-        near(yaw_motor->motor_controller.pid_ref,mechanical_center+clamped);
-        float first=yaw_motor->motor_controller.pid_ref;
-        now+=5;GimbalTask(); // 端点1ms位移小于多圈float分辨率，5ms可明确分辨换向。
-        if(delta<scan_left_deg)assert(yaw_motor->motor_controller.pid_ref>first);
-        else assert(yaw_motor->motor_controller.pid_ref<first);
+        near(yaw_motor->motor_controller.pid_ref,mechanical_center+delta);
         near(yaw_motor->trace_context.angle_zero_deg,mechanical_center);
+        if(delta>scan_left_deg || delta<scan_right_deg) {
+            float endpoint=delta>scan_left_deg?scan_left_deg:scan_right_deg;
+            float direction=delta>scan_left_deg?-1.0f:1.0f;
+            float previous=delta;
+            unsigned guard=0;
+            while(fabsf(previous-endpoint)>1e-4f && guard++<1000u) {
+                now+=10;GimbalTask();
+                float relative=yaw_motor->motor_controller.pid_ref-mechanical_center;
+                assert((relative-previous)*direction>0.0f);
+                float step=GIMBAL_YAW_SCAN_RETURN_RATE_DEG_S*0.010f;
+                if(fabsf(previous-endpoint)>step+1e-3f)
+                    near(relative,previous+direction*step);
+                else
+                    near(relative,endpoint);
+                previous=relative;
+            }
+            near(previous,endpoint);
+            now+=10;GimbalTask();
+            float inward=yaw_motor->motor_controller.pid_ref-mechanical_center;
+            assert(endpoint>0.0f?inward<endpoint:inward>endpoint);
+            assert(inward>=scan_right_deg && inward<=scan_left_deg);
+        } else {
+            float first=yaw_motor->motor_controller.pid_ref;
+            now+=5;GimbalTask(); // 端点1ms位移小于多圈float分辨率，5ms可明确分辨换向。
+            if(delta<scan_left_deg)assert(yaw_motor->motor_controller.pid_ref>first);
+            else assert(yaw_motor->motor_controller.pid_ref<first);
+        }
     }
     // 同一次8191->0多圈编码器跨界不能使机械中心跳360度。
     taskENTER_CRITICAL();

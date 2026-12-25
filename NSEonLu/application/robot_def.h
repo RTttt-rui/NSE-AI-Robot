@@ -80,6 +80,8 @@
 /* 双Yaw协同扫描配置：大Yaw以1圈/2s旋转时，小Yaw扫幅收敛至±20°（离1520/3894机械端点留>31°余量，
  * 且位于±25°大Yaw跟随死区内），叠加下板base_wz前馈抵消底座牵连角速度。 */
 #define GIMBAL_YAW_SCAN_CO_RANGE_DEG 20.0f
+#define GIMBAL_YAW_SCAN_RETURN_RATE_DEG_S 60.0f // 越过±20°进入扫描时向端点平滑收回的角速度，deg/s
+#define GIMBAL_YAW_SCAN_MAX_SPEED_REF 3.5f      // 无目标扫描位置环速度参考上限(rad/s)，避免阶跃打满5000
 #define GIMBAL_BASE_WZ_FF_ENABLE 1U
 #define GIMBAL_BASE_WZ_FF_K 1.0f
 #define GIMBAL_BASE_WZ_FF_DIR (1.0f)

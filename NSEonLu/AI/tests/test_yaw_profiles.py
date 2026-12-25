@@ -48,6 +48,7 @@ int main(void) {
     assert(yaw_motor->motor_controller.angle_PID.Kp==5 && yaw_motor->motor_controller.speed_PID.Kp==60);
     assert(yaw_motor->motor_controller.speed_PID.Ki==0 && yaw_motor->motor_controller.speed_PID.MaxOut==5000);
     assert(yaw_motor->motor_controller.angle_PID.MaxOut==100);
+    assert(fabsf(GIMBAL_YAW_SCAN_MAX_SPEED_REF-3.5f)<1e-6f);
     yaw_motor->motor_controller.speed_PID.Iout=999;
     yaw_home.state=YAW_HOME_READY;GimbalResetYawPID(1000,1);
     assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
@@ -61,14 +62,16 @@ int main(void) {
     assert(yaw_motor->motor_controller.speed_PID.Kp==60 && yaw_motor->motor_controller.speed_PID.MaxOut==5000);
     gimbal_cmd_recv.gimbal_mode=GIMBAL_REZERO_MODE;gimbal_cmd_recv.reset_phase=RZ_SAMPLE;
     GimbalResetYawPID(1000,0);assert(yaw_motor->motor_controller.speed_PID.MaxOut==5000);
+    assert(yaw_motor->motor_controller.angle_PID.MaxOut==GIMBAL_YAW_HOME_MAX_SPEED_REF);
     /* 9e40a48旧行为：GIMBAL_VISION_MODE始终恢复normal；现无目标扫描用保守5/60/5000，有目标才normal。 */
     gimbal_cmd_recv.gimbal_mode=GIMBAL_VISION_MODE;gimbal_cmd_recv.vision_control_valid=0;
     GimbalResetYawPID(1000,0);
     assert(yaw_motor->motor_controller.angle_PID.Kp==5 && yaw_motor->motor_controller.speed_PID.Kp==60);
     assert(yaw_motor->motor_controller.speed_PID.Ki==0 && yaw_motor->motor_controller.speed_PID.MaxOut==5000);
-    assert(yaw_motor->motor_controller.angle_PID.MaxOut==100);
+    assert(yaw_motor->motor_controller.angle_PID.MaxOut==GIMBAL_YAW_SCAN_MAX_SPEED_REF);
     gimbal_cmd_recv.vision_control_valid=1;GimbalResetYawPID(1000,0);
     assert(yaw_motor->motor_controller.angle_PID.Kp==GIMBAL_YAW_POSITION_KP);
+    assert(yaw_motor->motor_controller.angle_PID.MaxOut==1000.0f);
     /* 来源f48c3da旧断言同上；检查视觉有效目标确实恢复本轮生产参数。 */
     assert(yaw_motor->motor_controller.speed_PID.Kp==GIMBAL_YAW_SPEED_KP && yaw_motor->motor_controller.speed_PID.Ki==GIMBAL_YAW_SPEED_KI);
     assert(yaw_motor->motor_controller.speed_PID.MaxOut==GIMBAL_YAW_TORQUE_LIMIT);

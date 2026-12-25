@@ -2,8 +2,8 @@
 
 覆盖：
 1. 自瞄有目标且 |small_yaw| <= 25°（含边界 ±25.00°）：不跟随，维持 IMU ANGLE_LOOP 保持；
-2. 超过 +25° / -25°：启动柔和跟随，切 SPEED_LOOP (OTHER_FEED)，速度方向正确且位于 [0.15, 0.80] rad/s；
-3. 迟滞居中回拉：超过 ±25° 触发后，降回 +15°/+6° 仍持续跟随，直至 <= ±5° 退出并切回 ANGLE_LOOP；
+2. 超过 +25° / -25°：启动柔和跟随，切 SPEED_LOOP (OTHER_FEED)，速度方向正确且位于 [0.40, 0.90] rad/s；
+3. 迟滞居中回拉：超过 ±25° 触发后，降回 +15°/+8.1° 仍持续跟随，直至 <= ±8° 退出并切回 ANGLE_LOOP；
 4. 跟随中目标跨零跳变（+30° -> -30°）：速度反号且清积分；
 5. 无目标 300ms 防抖与 HAL_GetTick 32 位回绕后启动 360° 扫描（1 圈/2s = π rad/s）；
 6. 扫描中突然锁定目标：<=25° 立即停扫保持，>25° 立即转入跟随；
@@ -37,6 +37,9 @@ cmd_src = read_active("application/cmd/robot_cmd.c")
 gimbal_src = read_active("application/gimbal/gimbal.c")
 driver_src = read_active("modules/motor/LKmotor/LK9025.c")
 definitions = read_active("application/robot_def.h")
+# 保留 bb4dc53 的 #if 0 对照时，只提取当前 #else 生效定义，避免重定义。
+definitions = re.sub(r"#if 0 /\* bb4dc53 \*/.*?#else(.*?)#endif", r"\1",
+                     definitions, flags=re.S)
 remote_hdr = (LOWER / "modules/remote/remote_control.h").read_text(encoding="utf-8")
 
 macros = "\n".join(line for line in definitions.splitlines()
@@ -124,6 +127,7 @@ typedef struct {
     float vx, vy, wz, follow_wz_feedforward, offset_angle;
     int chassis_speed_buff;
     uint8_t gimbal_yaw_follow_ready;
+    float gimbal_wz_deg_s;
 } Chassis_Ctrl_Cmd_s;
 
 typedef struct {
@@ -288,7 +292,7 @@ int main(void) {
         assert(yaw_vision_assist_mode_debug == YAW_VISION_ASSIST_OFF);
     }
 
-    /* 2. 超过 +25°（+26°、+40°）：启动柔和跟随，切 SPEED_LOOP (OTHER_FEED)，速度在 [0.15, 0.80] rad/s。 */
+    /* 2. 超过 +25°（+26°、+40°）：启动柔和跟随，切 SPEED_LOOP (OTHER_FEED)，速度在 [0.40, 0.90] rad/s。 */
     upper_small_yaw_cdeg = 2600;
     step(5);
     assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
@@ -304,20 +308,20 @@ int main(void) {
     near(gimbal_cmd_send.vision_yaw_speed_rad_s, YAW_VISION_FOLLOW_MAX_SPEED_RAD_S * YAW_VISION_FOLLOW_DIR);
     near(motor.pid_ref, YAW_VISION_FOLLOW_MAX_SPEED_RAD_S * YAW_VISION_FOLLOW_DIR);
 
-    /* 3. 迟滞居中回拉：+15° / +6° 持续跟随并逐步减速至最小速度，<= +5° 才退出并切回 ANGLE_LOOP。 */
+    /* 3. 迟滞居中回拉：+15° / +8.1° 持续跟随并逐步减速至最小速度，<= +8° 才退出并切回 ANGLE_LOOP。 */
     upper_small_yaw_cdeg = 1500;
     step(5);
     assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
     near(gimbal_cmd_send.vision_yaw_speed_rad_s, 15.0f * YAW_VISION_FOLLOW_KP * YAW_VISION_FOLLOW_DIR);
 
-    upper_small_yaw_cdeg = 510; /* 5.1° > 5.0°：按最小速度继续回拉 */
+    upper_small_yaw_cdeg = 810; /* 8.1° > 8.0°：按最小速度继续回拉 */
     step(5);
     assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW);
     near(gimbal_cmd_send.vision_yaw_speed_rad_s, YAW_VISION_FOLLOW_MIN_SPEED_RAD_S * YAW_VISION_FOLLOW_DIR);
 
     imu.YawTotalAngle = 77.5f;
     unsigned stops_before = lk_stop_calls;
-    upper_small_yaw_cdeg = 500; /* 5.0° <= 5.0°：退出跟随、清积分并锁住 77.5° */
+    upper_small_yaw_cdeg = 800; /* 8.0° <= 8.0°：退出跟随、清积分并锁住 77.5° */
     step(5);
     assert(gimbal_cmd_send.vision_yaw_assist_active == YAW_VISION_ASSIST_OFF);
     assert(lk_stop_calls > stops_before);
@@ -461,7 +465,7 @@ int main(void) {
     step(5);
     assert(sent.base_wz_mdeg_s == 0);
 
-    puts("PASS: production big-yaw vision follow (25->5 deg hysteresis), 2s/rev 360-deg scan, tick wrap and safety gates");
+    puts("PASS: production big-yaw vision follow (25->8 deg hysteresis), 2s/rev 360-deg scan, tick wrap and safety gates");
     return 0;
 }
 '''.replace("CONFIG", lk_config)

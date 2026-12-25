@@ -385,6 +385,9 @@ void RobotCMDTask(void)
     if (previous_rezero_id && rezero.id != previous_rezero_id)
         INSRezeroCancel(previous_rezero_id);
     CalcOffsetAngle();
+    chassis_cmd_send.gimbal_wz_deg_s =
+        (INS_IsValid() && isfinite(gimbal_fetch_data.gimbal_imu_data.Gyro[2])) ?
+            gimbal_fetch_data.gimbal_imu_data.Gyro[2] * 57.2957795f : 0.0f;
     gimbal_cmd_send.chassis_follow_active = 0;
     gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
     gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;

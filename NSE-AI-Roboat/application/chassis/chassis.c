@@ -626,7 +626,13 @@ void ChassisTask()
         }
 
         // PI 闭环：目标自旋速度，实际不够就加输出，超了就减
+#if 0 /* bb4dc53 */
         float error = CHASSIS_ROTATE_TARGET_WZ_DEG_S + actual_wz;
+#else
+        float gimbal_wz = isfinite(chassis_cmd_recv.gimbal_wz_deg_s) ?
+            chassis_cmd_recv.gimbal_wz_deg_s * CHASSIS_ROTATE_GIMBAL_WZ_DIR : 0.0f;
+        float error = CHASSIS_ROTATE_TARGET_WZ_DEG_S + (actual_wz - gimbal_wz);
+#endif
         float kp = 3.0f, ki = 0.3f;
         rot_iout += error * dt * ki * 0.001f;
         LIMIT_MIN_MAX(rot_iout, -500.0f, 500.0f);

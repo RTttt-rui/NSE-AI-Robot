@@ -31,8 +31,9 @@ static struct {
     chassis_mode_e chassis_mode;
     float wz,offset_angle,follow_wz_feedforward;
     uint8_t gimbal_yaw_follow_ready;
+    float gimbal_wz_deg_s;
 } chassis_cmd_recv;
-static float now_ms,chassis_spin_command_deg_s;
+static float now_ms,chassis_spin_command_deg_s,test_gimbal_wz;
 #if !CHASSIS_ROTATE_USE_RELATIVE_PI
 static NSERamp spin_ramp;
 #endif
@@ -47,6 +48,7 @@ static float run_step(chassis_mode_e mode,float angle,float elapsed) {
     now_ms+=elapsed;
     chassis_cmd_recv.chassis_mode=mode;chassis_cmd_recv.offset_angle=angle;
     chassis_cmd_recv.follow_wz_feedforward=45;chassis_cmd_recv.gimbal_yaw_follow_ready=1;
+    chassis_cmd_recv.gimbal_wz_deg_s=test_gimbal_wz;
     chassis_cmd_recv.wz=123;
     float actual=current_step();
     assert(isfinite(actual));
@@ -95,6 +97,31 @@ int main(void) {
     float huge_dt=run_step(CHASSIS_ROTATE,10,5000);
     assert(huge_dt<=CHASSIS_ROTATE_MAX_WZ_DEG_S);
     run_step(CHASSIS_ZERO_FORCE,5,5);
+    // 大Yaw以+180deg/s同向扫描时offset_angle以-320deg/s变化，扣除gimbal_wz后误差为0、wz稳定500。
+    assert(CHASSIS_ROTATE_GIMBAL_WZ_DIR==1.0f);
+    test_gimbal_wz=180.0f;
+    float angle_scan=20.0f;
+    run_step(CHASSIS_ROTATE,angle_scan,5);
+    for(unsigned i=0;i<80;i++) {
+        angle_scan-=320.0f*0.005f;
+        while(angle_scan<-180)angle_scan+=360;
+        while(angle_scan>180)angle_scan-=360;
+        float wz=run_step(CHASSIS_ROTATE,angle_scan,5);
+        assert(fabsf(wz-500.0f)<0.05f);
+    }
+    // 大Yaw以-180deg/s反向扫描时offset_angle以-680deg/s变化，扣除后同样稳定500而非跑偏至680/320。
+    run_step(CHASSIS_ZERO_FORCE,5,5);
+    test_gimbal_wz=-180.0f;
+    angle_scan=20.0f;
+    run_step(CHASSIS_ROTATE,angle_scan,5);
+    for(unsigned i=0;i<80;i++) {
+        angle_scan-=680.0f*0.005f;
+        while(angle_scan<-180)angle_scan+=360;
+        while(angle_scan>180)angle_scan-=360;
+        float wz=run_step(CHASSIS_ROTATE,angle_scan,5);
+        assert(fabsf(wz-500.0f)<0.05f);
+    }
+    test_gimbal_wz=0.0f;
     puts("PASS: production spin PI resets on mode exit, clamps dt/wz and handles wrap/steady/under/over speeds");
 }
 '''

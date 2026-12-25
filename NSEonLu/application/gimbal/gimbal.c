@@ -796,7 +796,15 @@ static void GimbalResetYawPID(float max_out, uint8_t home_completed)
         (gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE && !gimbal_cmd_recv.vision_control_valid))
 #endif
     {
+        #if 0 /* bb4dc53 */
         angle.MaxOut = GIMBAL_YAW_HOME_MAX_SPEED_REF;
+#else
+        /* 无目标扫描使用单独位置环速度上限，归中/机械保持/Rezero保持原100.0f。 */
+        angle.MaxOut = (yaw_home.state != YAW_HOME_SEEK &&
+            gimbal_cmd_recv.gimbal_mode == GIMBAL_VISION_MODE &&
+            !gimbal_cmd_recv.vision_control_valid) ?
+            GIMBAL_YAW_SCAN_MAX_SPEED_REF : GIMBAL_YAW_HOME_MAX_SPEED_REF;
+#endif
         angle.Kp = 5.0f; angle.Ki = angle.Kd = 0.0f;
         speed.Kp = 60.0f; speed.Ki = speed.Kd = 0.0f;
         speed.MaxOut = GIMBAL_YAW_HOME_DRIVE_LIMIT;
@@ -856,6 +864,7 @@ static void GimbalSetYawMechanicalRef(float relative_deg)
 static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
 {
     static float start_phase;
+    static float entry_offset_deg;
     static uint32_t last_ms, phase_ms;
     const float two_pi = 6.28318530718f;
 #if 0 /* 9e40a48 */
@@ -872,6 +881,7 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
     float left_deg = fminf(max_left_deg, GIMBAL_YAW_SCAN_CO_RANGE_DEG);
     float right_deg = fmaxf(max_right_deg, -GIMBAL_YAW_SCAN_CO_RANGE_DEG);
 #endif
+#if 0 /* bb4dc53 */
     if (entering)
     {
         float relative_deg = (float)GimbalYawEncoderDelta(
@@ -895,6 +905,51 @@ static float GimbalYawScanStep(uint32_t now_ms, uint8_t entering)
      * 当前左右半周按各自幅度缩放，过零点对应2700，端点仍精确为1520和3894。 */
     float sine = sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_YAW_SCAN_PERIOD_MS);
     return (sine >= 0.0f ? left_deg : -right_deg) * sine;
+#else
+    if (entering)
+    {
+        float relative_deg = (float)GimbalYawEncoderDelta(
+            yaw_motor->measure.ecd, yaw_home_config.center_ecd) * (360.0f / 8192.0f);
+        if (relative_deg > left_deg)
+        {
+            start_phase = 1.57079632679f;
+            entry_offset_deg = relative_deg - left_deg;
+        }
+        else if (relative_deg < right_deg)
+        {
+            start_phase = -1.57079632679f;
+            entry_offset_deg = relative_deg - right_deg;
+        }
+        else
+        {
+            entry_offset_deg = 0.0f;
+            float scan_range_deg = relative_deg >= 0.0f ? left_deg : -right_deg;
+            float ratio = fmaxf(-1.0f, fminf(1.0f, relative_deg / scan_range_deg));
+            start_phase = asinf(ratio);
+        }
+        phase_ms = 0U;
+    }
+    else
+    {
+        uint32_t dt_ms = (uint32_t)(now_ms - last_ms);
+        if (entry_offset_deg != 0.0f)
+        {
+            float step = GIMBAL_YAW_SCAN_RETURN_RATE_DEG_S * ((float)dt_ms * 0.001f);
+            if (fabsf(entry_offset_deg) <= step)
+                entry_offset_deg = 0.0f;
+            else
+                entry_offset_deg -= copysignf(step, entry_offset_deg);
+        }
+        else
+        {
+            phase_ms = (phase_ms + (dt_ms % GIMBAL_YAW_SCAN_PERIOD_MS)) %
+                GIMBAL_YAW_SCAN_PERIOD_MS;
+        }
+    }
+    last_ms = now_ms;
+    float sine = sinf(start_phase + two_pi * (float)phase_ms / GIMBAL_YAW_SCAN_PERIOD_MS);
+    return (sine >= 0.0f ? left_deg : -right_deg) * sine + entry_offset_deg;
+#endif
 }
 
 /* Pitch保持原IMU闭环，只生成无视觉扫描目标；进入时从当前Roll姿态接入。

@@ -71,16 +71,23 @@
 #define YAW_FOLLOW_MAX_SPEED_RAD_S 2.0f  // 参考6e96341，随动时云台/底盘共同目标角速度上限
 #define YAW_FOLLOW_MAX_SPEED_DEG_S (YAW_FOLLOW_MAX_SPEED_RAD_S * 57.2957795f)
 
-/* 下板大Yaw视觉协同：小Yaw偏差超过25°柔和跟随，回拉至±5°内停止；无目标300ms后按1圈/2s扫描。 */
+/* 下板大Yaw视觉协同：小Yaw偏差超过25°柔和跟随，回拉至±8°内停止；无目标300ms后按1圈/2s扫描。 */
 #define YAW_VISION_ASSIST_OFF    0U
 #define YAW_VISION_ASSIST_FOLLOW 1U
 #define YAW_VISION_ASSIST_SCAN   2U
 
 #define YAW_VISION_FOLLOW_ENTER_DEG 25.0f
+#if 0 /* bb4dc53 */
 #define YAW_VISION_FOLLOW_EXIT_DEG 5.0f
 #define YAW_VISION_FOLLOW_KP 0.025f
 #define YAW_VISION_FOLLOW_MIN_SPEED_RAD_S 0.15f
 #define YAW_VISION_FOLLOW_MAX_SPEED_RAD_S 0.80f
+#else
+#define YAW_VISION_FOLLOW_EXIT_DEG 8.0f
+#define YAW_VISION_FOLLOW_KP 0.030f
+#define YAW_VISION_FOLLOW_MIN_SPEED_RAD_S 0.40f
+#define YAW_VISION_FOLLOW_MAX_SPEED_RAD_S 0.90f
+#endif
 #define YAW_VISION_FOLLOW_DIR (1.0f)
 #define YAW_VISION_SCAN_PERIOD_S 2.0f
 #define YAW_VISION_SCAN_SPEED_RAD_S (6.2831853f / YAW_VISION_SCAN_PERIOD_S)
@@ -196,6 +203,8 @@ extern float chassis_wz_for_gimbal;  // 底盘实际 yaw 角速度，单位 deg/
 /* 来源e4bc9eb旧值：CHASSIS_ROTATE_TARGET_WZ_DEG_S 1000.0f；
  * 2026-11-18按用户要求减半，当前生效值见下方，原PI及备用斜坡参数保持。 */
 #define CHASSIS_ROTATE_TARGET_WZ_DEG_S 500.0f
+/* 小陀螺估算底盘世界角速度时扣除大Yaw自身IMU世界角速度的方向系数（与offset_angle同向为+1.0f）。 */
+#define CHASSIS_ROTATE_GIMBAL_WZ_DIR (1.0f)
 
 // 单轮测试模式。
 // 启用后 ChassisTask 会忽略正常 vx/vy/wz，仅让 CHASSIS_WHEEL_TEST_TARGET 指定的轮子
@@ -283,6 +292,7 @@ typedef struct
     uint8_t gimbal_yaw_follow_ready;  // LK反馈通过上电安全检查后为1，否则底盘随动必须保持0
     chassis_mode_e chassis_mode;  // 底盘控制模式
     int chassis_speed_buff;  // 速度/功率档位预留字段，当前主要由键鼠模式赋值
+    float gimbal_wz_deg_s; // 大Yaw平台自身IMU世界角速度，deg/s，供小陀螺扣除大Yaw扫描/跟随耦合
 } Chassis_Ctrl_Cmd_s;
 
 typedef struct
