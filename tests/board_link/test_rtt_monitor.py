@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-LOWER = ROOT / "NSE-AI-Roboat"
+LOWER = ROOT / "lower_board"
 BSP = LOWER / "bsp/jscope"
 CHASSIS = LOWER / "application/chassis"
 NAV = LOWER / "modules/navigation"

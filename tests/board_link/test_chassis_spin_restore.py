@@ -5,10 +5,10 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PATH = "NSE-AI-Roboat/application/chassis/chassis.c"
+PATH = "lower_board/application/chassis/chassis.c"
 source = (ROOT / PATH).read_text(encoding="utf-8")
 source = source.split("/* =============================================================================")[0]
-definitions = (ROOT / "NSE-AI-Roboat/application/robot_def.h").read_text(encoding="utf-8")
+definitions = (ROOT / "lower_board/application/robot_def.h").read_text(encoding="utf-8")
 # 来源e4bc9eb旧提取：definitions.split("/* 稳定性改造前完整实现")[0]
 # 该标记遗漏更早的历史快照；当前只读首个完整历史区之前的活动配置。
 definitions = definitions.split("/* =============================================================================")[0]

@@ -4,7 +4,7 @@ import re
 import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[2]
-header = (ROOT/"NSE-AI-Roboat/modules/referee/rm_referee.h").read_text(encoding="utf-8")
+header = (ROOT/"lower_board/modules/referee/rm_referee.h").read_text(encoding="utf-8")
 def block(name):
     return re.search(r"typedef struct\s*\{[^}]*\}\s*"+name+r";",header).group(0)
 prefix = r'''
@@ -65,10 +65,10 @@ int main(void){
 with tempfile.TemporaryDirectory(prefix="nse_referee_") as directory:
     source=Path(directory)/"test.c"
     source.write_text(prefix+block("referee_id_t")+block("referee_info_t")+block("RefereeBoardStatus")+
-        '\n#include "'+(ROOT/"NSE-AI-Roboat/modules/referee/rm_referee.c").as_posix()+'"\n'+test,encoding="utf-8")
+        '\n#include "'+(ROOT/"lower_board/modules/referee/rm_referee.c").as_posix()+'"\n'+test,encoding="utf-8")
     exe=Path(directory)/"test.exe"
     subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-Werror","-Wno-unused-parameter",
         "-I"+str(ROOT/"tests/board_link/mocks"),"-I"+str(ROOT/"common/board_link"),
-        "-I"+str(ROOT/"NSE-AI-Roboat/modules/referee"),str(source),
-        str(ROOT/"NSE-AI-Roboat/modules/referee/crc_ref.c"),"-o",str(exe)],check=True)
+        "-I"+str(ROOT/"lower_board/modules/referee"),str(source),
+        str(ROOT/"lower_board/modules/referee/crc_ref.c"),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

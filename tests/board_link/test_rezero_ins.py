@@ -71,7 +71,7 @@ int main(void) {
 '''
 
 with tempfile.TemporaryDirectory(prefix="nse_rezero_ins_") as directory:
-    for board in ("NSEonLu", "NSE-AI-Roboat"):
+    for board in ("upper_board", "lower_board"):
         source = (ROOT / board / "modules/imu/ins_task.c").read_text(encoding="utf-8")
         header = (ROOT / board / "modules/imu/ins_task.h").read_text(encoding="utf-8")
         enum = re.search(r"typedef enum\s*\{[^}]*\}\s*INSRezeroState;", header).group(0)

@@ -2,8 +2,8 @@
 
 本仓库整合了以下本地工程及其当前分支历史：
 
-- 底盘工程：`https://github.com/RTttt-rui/NSE-AI-Roboat.git`，目录 `NSE-AI-Roboat/`。
-- 云台工程：`https://gitee.com/blue-has-qing/NSEonLu.git`，目录 `NSEonLu/`。
+- 底盘工程：`https://github.com/RTttt-rui/NSE-AI-Roboat.git`，目录 `lower_board/`（原 `NSE-AI-Roboat/`）。
+- 云台工程：`https://gitee.com/blue-has-qing/NSEonLu.git`，目录 `upper_board/`（原 `NSEonLu/`）。
 
 两个工程均基于湖南大学 RoboMaster 跃鹿战队的 basic_framework，原项目地址记录在各工程 README 中。原根许可证均为 MIT，版权行为 `Copyright (c) 2022 NeoZng`；原许可文本、源码署名和上游文档保留，新根目录 LICENSE 沿用相同文本。
 

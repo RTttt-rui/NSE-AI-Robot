@@ -11,16 +11,28 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-UPPER = ROOT / "NSEonLu"
-LOWER = ROOT / "NSE-AI-Roboat"
+UPPER = ROOT / "upper_board"
+LOWER = ROOT / "lower_board"
 COMMON = ROOT / "common/board_link"
 BASELINE = "--baseline" in sys.argv
+# 8ce5853 历史提交内路径仍为旧目录名 NSEonLu / NSE-AI-Roboat；仅 --baseline 兼容映射。
+LEGACY_PATHS = {
+    "upper_board/": "NSEonLu/",
+    "lower_board/": "NSE-AI-Roboat/",
+}
+
+
+def legacy_path(relative):
+    for new, old in LEGACY_PATHS.items():
+        if relative.startswith(new):
+            return old + relative[len(new):]
+    return relative
 
 
 def read(relative):
     if BASELINE:
         return subprocess.check_output(
-            ["git", "show", "8ce5853:" + relative], cwd=ROOT
+            ["git", "show", "8ce5853:" + legacy_path(relative)], cwd=ROOT
         ).decode("utf-8")
     return (ROOT / relative).read_text(encoding="utf-8")
 
@@ -30,9 +42,9 @@ def function(source, name):
                      source, re.M | re.S).group(0)
 
 
-shoot_init = function(read("NSEonLu/application/shoot/shoot.c"), "ShootInit")
-upper_tasks = function(read("NSEonLu/application/robot_task.h"), "OSTaskInit")
-lower_tasks = function(read("NSE-AI-Roboat/application/robot_task.h"), "OSTaskInit")
+shoot_init = function(read("upper_board/application/shoot/shoot.c"), "ShootInit")
+upper_tasks = function(read("upper_board/application/robot_task.h"), "OSTaskInit")
+lower_tasks = function(read("lower_board/application/robot_task.h"), "OSTaskInit")
 
 MAIN_H = r'''
 #ifndef TEST_MAIN_H
@@ -226,7 +238,7 @@ with tempfile.TemporaryDirectory(prefix="nse_upper_startup_") as directory:
     (directory / "master_process.h").write_text(MASTER_H, encoding="utf-8")
     if BASELINE:
         (directory / "robot_def.h").write_text(
-            read("NSEonLu/application/robot_def.h"), encoding="utf-8")
+            read("upper_board/application/robot_def.h"), encoding="utf-8")
     source = directory / "startup.c"
     source.write_text("\n".join((
         STUBS, shoot_init,

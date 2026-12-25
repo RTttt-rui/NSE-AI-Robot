@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-LOWER = ROOT / "NSE-AI-Roboat"
+LOWER = ROOT / "lower_board"
 NAV = LOWER / "modules/navigation"
 definitions = (LOWER / "application/robot_def.h").read_text(encoding="utf-8")
 # 直接提取生产配置区，验证默认1及命令行覆盖0，而非在测试内复制默认值。

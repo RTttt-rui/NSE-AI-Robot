@@ -4,7 +4,7 @@ import re
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2] / "NSE-AI-Roboat"
+ROOT = Path(__file__).resolve().parents[2] / "lower_board"
 
 
 def read(path):

@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory(prefix="nse_real_bsp_") as directory:
         ("message1",MESSAGE_TEST,"modules/message_center/message_center",[]),
         ("message3",MESSAGE_TEST,"modules/message_center/message_center",["-DQUEUE_SIZE=3"]),
         ("time",TIME_TEST,"bsp/dwt/bsp_dwt",[])):
-        folder=ROOT/"NSE-AI-Roboat"/module
+        folder=ROOT/"lower_board"/module
         c=d/(name+"_test.c");exe=d/(name+".exe")
         c.write_text(body,encoding="utf-8")
         if name=="time":(d/"bsp_dwt.h").unlink()

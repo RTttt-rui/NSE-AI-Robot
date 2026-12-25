@@ -1,8 +1,8 @@
 {
   "folders": [
     { "name": "repository", "path": "." },
-    { "name": "chassis", "path": "NSE-AI-Roboat" },
-    { "name": "gimbal", "path": "NSEonLu" }
+    { "name": "lower_board (下板)", "path": "lower_board" },
+    { "name": "upper_board (上板)", "path": "upper_board" }
   ],
   "settings": {
     "cmake.configureOnOpen": false,

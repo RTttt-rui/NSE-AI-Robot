@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-LOWER = ROOT / "NSE-AI-Roboat"
+LOWER = ROOT / "lower_board"
 
 
 def read(path):
@@ -24,7 +24,27 @@ def function(text, name):
 gimbal = read("application/gimbal/gimbal.c")
 driver = read("modules/motor/LKmotor/LK9025.c")
 definitions = read("application/robot_def.h")
-macros = "\n".join(line for line in definitions.splitlines()
+def active_lines(text):
+    """过滤 #if 0 保留区，避免历史快照中的同名宏与当前生效定义重复。"""
+    active = []
+    stack = []  # (parent_disabled, current_branch_disabled)
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#if"):
+            parent = (stack[-1][0] or stack[-1][1]) if stack else False
+            cond = stripped.split(None, 1)[1].strip() if len(stripped.split(None, 1)) > 1 else ""
+            stack.append((parent, parent or bool(re.match(r"0(?:\W|$)", cond))))
+        elif stripped.startswith("#else") and stack:
+            parent = stack[-1][0]
+            stack[-1] = (parent, parent)
+        elif stripped.startswith("#endif") and stack:
+            stack.pop()
+        elif not (stack and (stack[-1][0] or stack[-1][1])):
+            active.append(line)
+    return active
+
+
+macros = "\n".join(line for line in active_lines(definitions)
                    if re.match(r"#define (?:YAW_|GYRO2GIMBAL_)", line))
 enums = re.search(r"typedef enum\s*\{[^}]*\}\s*gimbal_mode_e;", definitions).group(0)
 config = re.search(r"Motor_Init_Config_s lk_yaw_config = (\{.*?\.motor_type = LK9025,\s*\});",
@@ -36,6 +56,7 @@ stubs = r'''
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "nse_board_config.h"
 #include "stability_control.h"
 #include "rezero_control.h"
 #include "rtt_monitor_config.h"
@@ -86,6 +107,8 @@ typedef struct {
     uint8_t chassis_follow_active;
     uint32_t reset_id;
     uint8_t reset_phase;
+    float vision_yaw_speed_rad_s;
+    uint8_t vision_yaw_assist_active;
 } Gimbal_Ctrl_Cmd_s;
 '''
 state = r'''
@@ -100,7 +123,8 @@ static void step(float relative_deg) {
     motor.feedback_sequence++;tick+=5;GimbalTask();LKMotorControl();
     // 来源4274436旧断言<=400；当前同时检查新限幅和实际A1命令。
     // 本轮上一候选：assert(isfinite(motor.output_current) && fabsf(motor.output_current)<=2000);
-    assert(isfinite(motor.output_current) && fabsf(motor.output_current)<=1500);
+    // 9567be1前旧限幅1500；当前生产LK_YAW_STARTUP_OUTPUT_LIMIT=400。
+    assert(isfinite(motor.output_current) && fabsf(motor.output_current)<=400);
     int16_t sent=(int16_t)((uint16_t)motor_can.tx_buff[4] | (uint16_t)motor_can.tx_buff[5]<<8);
     assert(sent==(int16_t)motor.output_current);
 }
@@ -117,23 +141,23 @@ int main(void) {
     motor.motor_can_ins=&motor_can;motor.daemon=&daemon;
     // 来源4274436：motor.feedback_received=1;motor.output_limit=400;
     motor.feedback_received=1;LKMotorSetOutputLimit(&motor,LK_YAW_STARTUP_OUTPUT_LIMIT);
-    // 真实速度PID小误差响应：1rad/s产生400码P项；正反向大误差均受1500码限制。
+    // 9567be1前旧值：1rad/s产生400码P项、输出限制1500码；当前生产LK_YAW_SPEED_KP=90、LK_YAW_STARTUP_OUTPUT_LIMIT=400。
     motor.motor_settings.outer_loop_type=SPEED_LOOP;
     for(unsigned i=0;i<2;i++) {
         LKMotorStop(&motor);LKMotorEnable(&motor);
         LKMotorSetRef(&motor,i?-1.0f:1.0f);LKMotorControl();
-        near(motor.speed_PID.Pout,i?-400.0f:400.0f);
+        near(motor.speed_PID.Pout,i?-90.0f:90.0f);
         LKMotorSetRef(&motor,i?-100.0f:100.0f);LKMotorControl();
         // 本轮上一候选：near(motor.output_current,i?-2000.0f:2000.0f);
-        near(motor.output_current,i?-1500.0f:1500.0f);
+        near(motor.output_current,i?-400.0f:400.0f);
         int16_t sent=(int16_t)((uint16_t)motor_can.tx_buff[4] | (uint16_t)motor_can.tx_buff[5]<<8);
         // 本轮上一候选：assert(sent==(i?-2000:2000));
-        assert(sent==(i?-1500:1500));
+        assert(sent==(i?-400:400));
     }
     // PID上限临时高于应用限制，单独验证最终驱动钳位；随后恢复真实配置。
     motor.speed_PID.MaxOut=5000;LKMotorControl();
     // 本轮上一候选：assert(motor.output_current_unlimited < -2000);near(motor.output_current,-2000);
-    assert(motor.output_current_unlimited < -1500);near(motor.output_current,-1500);
+    assert(motor.output_current_unlimited < -400);near(motor.output_current,-400);
     motor.speed_PID.MaxOut=cfg.controller_param_init_config.speed_PID.MaxOut;
     LKMotorStop(&motor);
     motor.motor_settings=cfg.controller_setting_init_config;
@@ -148,9 +172,9 @@ int main(void) {
     step(90);assert(yaw_mode_return_active);
     near(motor.angle_PID.MaxOut,1.5f);near(motor.angle_PID.Output,-1.5f);
     // 来源4274436：near(motor.angle_PID.Kp,3);near(motor.speed_PID.Kp,90);near(motor.speed_PID.MaxOut,400);
-    // 旧测试位置P=3已落后于实际6；保持当前位置环，更新速度增益和力矩限幅预期。
-    // 本轮上一候选：near(motor.angle_PID.Kp,6);near(motor.speed_PID.Kp,400);near(motor.speed_PID.MaxOut,2000);
-    near(motor.angle_PID.Kp,6);near(motor.speed_PID.Kp,400);near(motor.speed_PID.MaxOut,1500);
+    // 9567be1前旧断言6/400/1500保留对照；9567be1改回后当前生产值恢复为3/90/400。
+    // 本轮上一候选：near(motor.angle_PID.Kp,6);near(motor.speed_PID.Kp,400);near(motor.speed_PID.MaxOut,1500);
+    near(motor.angle_PID.Kp,3);near(motor.speed_PID.Kp,90);near(motor.speed_PID.MaxOut,400);
     step(75);step(60);step(45);step(30);step(15);step(6);
     assert(motor.angle_PID.MaxOut>1 && motor.angle_PID.MaxOut<1.5f);
     step(2);near(motor.angle_PID.MaxOut,1);

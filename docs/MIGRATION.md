@@ -6,7 +6,7 @@
 
 ### chassis
 
-- 原目录：`NSE-AI-Roboat/`。
+- 原目录：`NSE-AI-Roboat/`。2026-12-25 已重命名为 `lower_board/`，历史导入名保留作溯源记录。
 - 原远程：`https://github.com/RTttt-rui/NSE-AI-Roboat.git`。
 - 原分支：`哨兵底盘初步`。
 - 导入 HEAD：`2046987ceada3fd50c4e065a655b6d32701fca07`，可达提交数：18。
@@ -19,7 +19,7 @@
 
 ### gimbal
 
-- 原目录：`NSEonLu/`。
+- 原目录：`NSEonLu/`。2026-12-25 已重命名为 `upper_board/`，历史导入名保留作溯源记录。
 - 原远程：`https://gitee.com/blue-has-qing/NSEonLu.git`。
 - 原分支：`nsetr自瞄初步版本`。
 - 导入 HEAD：`bb44372699516c3ac7059c3b8ddaebd217ee6ae5`，可达提交数：48。

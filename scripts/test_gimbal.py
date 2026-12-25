@@ -5,7 +5,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-TESTS = ROOT / "NSEonLu/AI/tests"
+TESTS = ROOT / "upper_board/AI/tests"
 names = ("sp_protocol", "jscope_frames", "feedforward_identification", "vision_auto_aim",
          "vision_timestamp", "gimbal_handoff", "yaw_mount", "yaw_profiles", "gimbal_limits", "remote_channels")
 names += ("waveform_spectrum",)

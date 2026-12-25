@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'chassis', 'gimbal')]
+    [ValidateSet('all', 'lower', 'upper', 'chassis', 'gimbal')]
     [string]$Project = 'all',
     [ValidateRange(1, 64)]
     [int]$Jobs = 8
@@ -8,9 +8,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
+# 目录重命名前的旧别名保留兼容：chassis -> lower，gimbal -> upper。
+if ($Project -eq 'chassis') { $Project = 'lower' }
+if ($Project -eq 'gimbal') { $Project = 'upper' }
 $projects = [ordered]@{
-    chassis = 'NSE-AI-Roboat'
-    gimbal = 'NSEonLu'
+    lower = 'lower_board'
+    upper = 'upper_board'
 }
 
 foreach ($tool in @('cmake', 'ninja', 'arm-none-eabi-gcc', 'arm-none-eabi-objcopy', 'arm-none-eabi-size')) {

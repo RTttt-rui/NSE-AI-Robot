@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-source = (ROOT / "NSE-AI-Roboat/modules/remote/remote_control.c").read_text(encoding="utf-8")
+source = (ROOT / "lower_board/modules/remote/remote_control.c").read_text(encoding="utf-8")
 functions = "\n".join(re.search(r"^(?:static )?(?:void|uint8_t) " + name + r"\([^\n]*\)\s*\{.*?^\}",
                                source, re.M | re.S).group(0)
                         for name in ("RCLostCallback", "RemoteControlSnapshot"))

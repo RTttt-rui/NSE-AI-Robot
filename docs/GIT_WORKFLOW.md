@@ -7,8 +7,8 @@
 ```text
 NSE-AI-Robot/              一个 Git 仓库 → 一个 GitHub 远程
 ├── .git/                  统一索引、分支和历史
-├── NSE-AI-Roboat/          底盘 / 导航项目
-└── NSEonLu/               云台 / 视觉项目
+├── lower_board/            底盘 / 导航项目（原 NSE-AI-Roboat）
+└── upper_board/            云台 / 视觉项目（原 NSEonLu）
 ```
 
 两个文件夹可以有不同的构建文件和机器人配置，也可以在不同的提交中修改。**文件夹分开，不等于 Git 仓库分开。**
@@ -23,7 +23,7 @@ NSE-AI-Robot/              一个 Git 仓库 → 一个 GitHub 远程
 
 ## 可以只提交一个项目吗
 
-可以。先把目标项目的文件暂存，再提交。例如只暂存 `NSEonLu/application/gimbal/gimbal.c`，底盘的未暂存改动就不会进入这次提交。提交前还应检查暂存区里是否已有其他文件。
+可以。先把目标项目的文件暂存，再提交。例如只暂存 `upper_board/application/gimbal/gimbal.c`，底盘的未暂存改动就不会进入这次提交。提交前还应检查暂存区里是否已有其他文件。
 
 可以先做一次云台提交，再做一次底盘提交；跨板协议的两端修改则适合放在同一变更中。分支与推送属于整个仓库：`git push` 会上传当前分支上全部尚未上传的提交，不能通过选择文件夹来跳过其中某次提交。
 
@@ -43,7 +43,7 @@ git status
 `main` 保存可继续开发的统一版本。修改前先检查所在分支及 `git status`；按功能创建分支，提交时只选本次修改的文件。
 
 ```powershell
-git add NSEonLu/application/gimbal/gimbal.c
+git add upper_board/application/gimbal/gimbal.c
 git commit -m "fix(gimbal): describe the control change"
 git push -u origin HEAD
 ```
@@ -60,7 +60,7 @@ git show legacy/chassis:application/robot_def.h
 git show legacy/gimbal:application/robot_def.h
 ```
 
-旧提交保留原路径和原提交 ID；迁移后的路径多了一层工程目录。因此检查旧记录时使用标签与旧路径，不能期待 `git log -- NSEonLu/...` 自动展示所有旧提交。
+旧提交保留原路径和原提交 ID；迁移后的路径多了一层工程目录，2026-12-25 起工程目录名又由 `NSEonLu` / `NSE-AI-Roboat` 改为 `upper_board` / `lower_board`。因此检查旧记录时使用标签与旧路径，不能期待 `git log -- upper_board/...` 自动展示全部旧提交；历史 `git show <old_hash>:NSEonLu/...` 路径保持原样。
 
 ## 构建与发布
 

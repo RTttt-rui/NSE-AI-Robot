@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = ROOT / "NSEonLu/modules/daemon"
+MODULE = ROOT / "upper_board/modules/daemon"
 MAIN = r'''
 #include <stdint.h>
 extern uint32_t test_primask;
@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix="nse_daemon_irq_") as directory:
         (folder / name).write_text("", encoding="utf-8")
     harness = folder / "test.c"
     harness.write_text(HARNESS, encoding="utf-8")
-    for project, suffix in (("NSEonLu", "8CE5853"), ("NSE-AI-Roboat", "D8132B8")):
+    for project, suffix in (("upper_board", "8CE5853"), ("lower_board", "D8132B8")):
         module = ROOT / project / "modules/daemon"
         source = (module / "daemon.c").read_text(encoding="utf-8")
         marker = "#if 0 /* NSE_DAEMON_TASK_UNGUARDED_" + suffix + " */"

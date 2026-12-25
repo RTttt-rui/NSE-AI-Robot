@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-CHASSIS = ROOT / "NSE-AI-Roboat/application/chassis"
+CHASSIS = ROOT / "lower_board/application/chassis"
 definitions = (CHASSIS.parent / "robot_def.h").read_text(encoding="utf-8")
 config = "\n".join(line for line in definitions.split("/* =============================================================================")[0].splitlines()
                    if re.match(r"#define (?:RADIUS_WHEEL|REDUCTION_RATIO_WHEEL|CHASSIS_WHEEL_LINEAR_TO_MOTOR_APS|CHASSIS_OMNI_|CHASSIS_MOTOR_CURRENT_LIMIT_RAW)", line))

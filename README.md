@@ -34,17 +34,17 @@ NSE 机器人统一代码仓库，集中管理 **底盘 / 导航固件、云台 
 
 | 项目 | 主要用途 | 当前配置 / 重点入口 |
 | --- | --- | --- |
-| [NSE-AI-Roboat](NSE-AI-Roboat/) | 底盘运动、LK Yaw 随动、导航串口、裁判信息与功率管理 | 当前为 `ONE_BOARD`；看 `application/chassis/`、`application/cmd/`、`modules/navigation/`、`modules/powercontrol/` |
-| [NSEonLu](NSEonLu/) | 云台 Yaw / Pitch、视觉自瞄、归中、发射与 DJI 电机 | 当前为 `GIMBAL_BOARD`；看 `application/gimbal/`、`application/cmd/`、`modules/master_machine/`、`AI/tests/` |
+| [lower_board](lower_board/)（原工程名 `NSE-AI-Roboat`） | 底盘运动、LK Yaw 随动、导航串口、裁判信息与功率管理 | 当前为 `ONE_BOARD`；看 `application/chassis/`、`application/cmd/`、`modules/navigation/`、`modules/powercontrol/` |
+| [upper_board](upper_board/)（原工程名 `NSEonLu`） | 云台 Yaw / Pitch、视觉自瞄、归中、发射与 DJI 电机 | 当前为 `GIMBAL_BOARD`；看 `application/gimbal/`、`application/cmd/`、`modules/master_machine/`、`AI/tests/` |
 
-`NSE-AI-Roboat` 沿用旧工程目录拼写，新 GitHub 仓库名为 `NSE-AI-Robot`。两边同名文件已有实际差异，不能直接互相覆盖。当前已接入共用CAN2协议和双板任务分工，尚待实机接线、抓包与整车验证。
+`lower_board` 沿用旧工程名 `NSE-AI-Roboat` 的源流，新 GitHub 仓库名为 `NSE-AI-Robot`。两边同名文件已有实际差异，不能直接互相覆盖。当前已接入共用CAN2协议和双板任务分工，尚待实机接线、抓包与整车验证。
 
 ## 仓库目录
 
 ```text
 NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有外层目录名可能仍是 NSE-AI-Roboat
 ├── README.md                      # 新仓库总入口：结构、构建、提交与资料导航
-├── NSE-AI-Robot.code-workspace     # VS Code 工作区：repository / chassis / gimbal 三个视图
+├── NSE-AI-Robot.code-workspace     # VS Code 工作区：repository / lower_board / upper_board 三个视图
 ├── .gitignore                     # 全仓库忽略规则：构建输出、虚拟环境、缓存等
 ├── LICENSE                        # 沿用原工程 MIT 许可文本
 ├── THIRD_PARTY_NOTICES.md          # 两个工程及第三方组件的来源 / 许可说明
@@ -60,7 +60,7 @@ NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有�
 ├── scripts/
 │   ├── build.ps1                  # 分别调用两套 CMake 构建
 │   └── test_board_link.py          # 协议、传输、裁判和拨弹的主机测试
-├── NSE-AI-Roboat/                  # 底盘 / 导航工程，独立编译
+├── lower_board/                    # 底盘 / 导航工程，独立编译（原 NSE-AI-Roboat）
 │   ├── application/               # 命令、底盘、云台、发射及机器人任务
 │   ├── bsp/                       # 板级外设封装
 │   ├── modules/                   # 电机、算法、通信、导航、功率管理等
@@ -70,7 +70,7 @@ NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有�
 │   ├── memory/                    # 功率管理集成记录
 │   ├── .Doc/、.assets/            # 原框架教程与图片
 │   └── .vscode/                   # 原工程构建任务、调试及代码分析配置
-└── NSEonLu/                       # 云台 / 视觉工程，独立编译
+└── upper_board/                    # 云台 / 视觉工程，独立编译（原 NSEonLu）
     ├── application/、bsp/、modules/ # 与底盘工程同层次，但源码 / 参数分别维护
     ├── Src/、Inc/、Drivers/、Middlewares/
     ├── AI/                        # 云台技术笔记、视觉串口工具和已有测试
@@ -155,10 +155,10 @@ NSE-AI-Robot/                      # 克隆后的仓库根目录，本机现有�
 
 ```powershell
 # 独立输出目录；首次验证时为空，不复用原构建结果
-New-Item -ItemType Directory -Force NSE-AI-Roboat/build/make-validation, NSEonLu/build/make-validation | Out-Null
+New-Item -ItemType Directory -Force lower_board/build/make-validation, upper_board/build/make-validation | Out-Null
 
-mingw32-make -C NSE-AI-Roboat all -j8 BUILD_DIR=build/make-validation
-mingw32-make -C NSEonLu all -j8 BUILD_DIR=build/make-validation
+mingw32-make -C lower_board all -j8 BUILD_DIR=build/make-validation
+mingw32-make -C upper_board all -j8 BUILD_DIR=build/make-validation
 ```
 
 两套输出分别位于各自 `build/make-validation/basic_framework.elf/.hex/.bin`。在工程自己的目录执行 `mingw32-make all -j8` 时，默认输出到该工程的 `build/`；已有调试配置多指向这个默认位置，不会自动改为验证目录。
@@ -168,25 +168,27 @@ mingw32-make -C NSEonLu all -j8 BUILD_DIR=build/make-validation
 根目录 `scripts/build.ps1` 分别调用两套 CMake，要求 CMake 3.16+、Ninja 和 Arm 工具链：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project chassis
-powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project gimbal
+powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project lower
+powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Project upper
 ```
+
+旧别名 `chassis`→`lower`、`gimbal`→`upper` 仍保持向后兼容。
 
 这是严格构建入口。CAN2接入已补齐共用源文件、底盘C++构建，并处理阻断构建的原有未使用符号/枚举覆盖问题；没有关闭 `-Wall -Werror`。当前结果见 [CAN2实现说明](ai_md/CAN2双板通信实现说明_2026-11-07.md)，迁移时的原始错误仍保存在问题记录中。
 
-导航串口工具源码在 [tools/nav_serial_sender](NSE-AI-Roboat/tools/nav_serial_sender/README.md)，另需对应 .NET SDK；视觉串口工具在 `NSEonLu/AI/`，依赖见各工具说明。离线控制测试需要 Python 和主机 GCC，例如：
+导航串口工具源码在 [tools/nav_serial_sender](lower_board/tools/nav_serial_sender/README.md)，另需对应 .NET SDK；视觉串口工具在 `upper_board/AI/`，依赖见各工具说明。离线控制测试需要 Python 和主机 GCC，例如：
 
 ```powershell
-python NSEonLu/AI/tests/test_gimbal_handoff.py
-python NSEonLu/AI/tests/test_remote_channels.py
-python NSEonLu/AI/tests/test_yaw_mount.py
+python upper_board/AI/tests/test_gimbal_handoff.py
+python upper_board/AI/tests/test_remote_channels.py
+python upper_board/AI/tests/test_yaw_mount.py
 ```
 
 ## 怎么分开提交两个工程
 
 在 VS Code 打开 `NSE-AI-Robot.code-workspace`，或直接打开仓库外层目录。按 `Ctrl+Shift+G` 打开源代码管理，只将这次要提交的文件点 `+` 暂存，然后填写说明并提交。之后通过“推送”上传本地提交。
 
-例如只暂存 `NSEonLu/application/gimbal/gimbal.c`，这次提交就只包含该文件已暂存的修改，底盘的未暂存修改继续留在工作区。两个工程可分成两次提交；推送会上传当前分支上全部尚未上传的提交，不按文件夹分别推送。完整步骤与示例见 [VS Code 提交教程](docs/VSCODE_GIT.md)。
+例如只暂存 `upper_board/application/gimbal/gimbal.c`，这次提交就只包含该文件已暂存的修改，底盘的未暂存修改继续留在工作区。两个工程可分成两次提交；推送会上传当前分支上全部尚未上传的提交，不按文件夹分别推送。完整步骤与示例见 [VS Code 提交教程](docs/VSCODE_GIT.md)。
 
 ## 来源和当前边界
 

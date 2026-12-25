@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-LOWER = ROOT / "NSE-AI-Roboat"
+LOWER = ROOT / "lower_board"
 COMMON = ROOT / "common/board_link"
 source = (LOWER / "application/cmd/robot_cmd.c").read_text(encoding="utf-8")
 definitions = (LOWER / "application/robot_def.h").read_text(encoding="utf-8")

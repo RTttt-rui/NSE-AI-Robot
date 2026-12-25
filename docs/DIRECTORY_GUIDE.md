@@ -1,6 +1,6 @@
 # 目录与文件说明
 
-本说明按 2026-11-07 仓库实际文件整理。路径区分大小写；下面的“工程根目录”指 `NSE-AI-Roboat/` 或 `NSEonLu/`，不是统一仓库的外层根目录。
+本说明按 2026-11-07 仓库实际文件整理，目录名已同步为 2026-12-25 重命名后的 `lower_board/` 与 `upper_board/`。路径区分大小写；下面的“工程根目录”指 `lower_board/` 或 `upper_board/`，不是统一仓库的外层根目录。
 
 目录存在不代表对应功能正在运行：先核对 `application/robot_def.h` 的宏、初始化调用和 Makefile 源文件列表。第三方代码按组件解释，不逐个列出 HAL / CMSIS 头文件。
 
@@ -10,8 +10,8 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `NSE-AI-Roboat/` | 保留原名的底盘 / 导航固件工程 |
-| `NSEonLu/` | 云台 / 视觉固件工程 |
+| `lower_board/` | 底盘 / 导航固件工程（原 `NSE-AI-Roboat`） |
+| `upper_board/` | 云台 / 视觉固件工程（原 `NSEonLu`） |
 | `ai_md/` | 跨项目分析、参考协议、验证结论与待办；问题记录统一放这里 |
 | `docs/PROJECT_OVERVIEW.md` | 两工程职责、代码分层与配置差异 |
 | `docs/GIT_WORKFLOW.md` | 单仓库管理与按项目提交的约定 |
@@ -21,7 +21,7 @@
 | `scripts/test_board_link.py` | 共用协议、真实CAN2适配器、裁判解析和拨弹执行的主机测试入口 |
 | `common/board_link/` | 两板共用的线协议、序号/授权/热预算、CAN2分片和恢复及配置 |
 | `tests/board_link/` | 主机测试、假CAN/UART/电机接口与故障注入 |
-| `NSE-AI-Robot.code-workspace` | VS Code 同时显示根目录、底盘、云台三个文件夹视图；三个视图共用一个 Git 仓库 |
+| `NSE-AI-Robot.code-workspace` | VS Code 同时显示根目录、下板、上板三个文件夹视图（`repository` / `lower_board (下板)` / `upper_board (上板)`）；三个视图共用一个 Git 仓库 |
 | `.gitignore` | 全仓库后续文件跟踪规则，子工程的 `.gitignore` 也继续生效 |
 | `LICENSE`、`THIRD_PARTY_NOTICES.md` | 原许可文本、来源与组件许可说明 |
 | `.git/` | 本地 Git 对象、索引、分支和远程配置；不会成为远程源码文件 |

@@ -4,13 +4,13 @@ import re
 import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
-source=(ROOT/"NSEonLu/application/shoot/shoot.c").read_text(encoding="utf-8")
+source=(ROOT/"upper_board/application/shoot/shoot.c").read_text(encoding="utf-8")
 def function(name):
     return re.search(r"^(?:static )?(?:void|uint8_t|uint16_t|uint32_t) "+name+r"\([^\n]*\)\s*\{.*?^\}",source,re.M|re.S).group(0)
 
 # 确认达速门槛已恢复；若仍存在旧旁路宏仅作兼容标记。
 ready_bypass = "#if 0 /* NSE_DIAG_BYPASS_FRICTION_READY_20261201：" in function("ShootCanAccept")
-definitions=(ROOT/"NSEonLu/application/robot_def.h").read_text(encoding="utf-8")
+definitions=(ROOT/"upper_board/application/robot_def.h").read_text(encoding="utf-8")
 # 来源acac6b4：旧抽取会连同默认关闭历史快照一起读取，七槽派生宏还依赖NUM_PER_CIRCLE。
 # constants="\n".join(line for line in definitions.splitlines() if line.startswith(("#define ONE_BULLET_DELTA_ANGLE ","#define REDUCTION_RATIO_LOADER ")))
 active_definitions=definitions.split("#endif // !ROBOT_DEF_H",1)[0]
@@ -250,7 +250,7 @@ static void TestBurst(int reverse){
     tick++;ShootTask();assert(loader_motor.ref==0);
 }
 """
-cmd_source=(ROOT/"NSEonLu/application/cmd/robot_cmd.c").read_text(encoding="utf-8")
+cmd_source=(ROOT/"upper_board/application/cmd/robot_cmd.c").read_text(encoding="utf-8")
 schedule=cmd_source.split("    uint8_t count = 0;",1)[1].split("    if (!gimbal_fetch_data.yaw_homed)",1)[0]
 three_tests=r"""
 static void TestThreeShot(int reverse);

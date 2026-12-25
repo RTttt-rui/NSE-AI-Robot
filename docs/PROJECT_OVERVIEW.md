@@ -6,7 +6,7 @@
 
 ## 两个工程的职责
 
-| 项目 | `NSE-AI-Roboat` | `NSEonLu` |
+| 项目 | `lower_board`（原 `NSE-AI-Roboat`） | `upper_board`（原 `NSEonLu`） |
 | --- | --- | --- |
 | 原远程 | `https://github.com/RTttt-rui/NSE-AI-Roboat.git` | `https://gitee.com/blue-has-qing/NSEonLu.git` |
 | 原分支 | `哨兵底盘初步` | `nsetr自瞄初步版本` |
@@ -74,15 +74,15 @@ cmake --build build/unified --parallel 8
 导航模拟器在底盘工程中构建，另需 .NET SDK（项目目标为 Windows）：
 
 ```powershell
-dotnet build NSE-AI-Roboat/tools/nav_serial_sender/NavSerialSender.csproj -c Release
+dotnet build lower_board/tools/nav_serial_sender/NavSerialSender.csproj -c Release
 ```
 
 云台已有测试使用主机 GCC，固件使用 Arm GCC。在根目录可运行例如：
 
 ```powershell
-python NSEonLu/AI/tests/test_gimbal_handoff.py
-python NSEonLu/AI/tests/test_remote_channels.py
-python NSEonLu/AI/tests/test_yaw_mount.py
+python upper_board/AI/tests/test_gimbal_handoff.py
+python upper_board/AI/tests/test_remote_channels.py
+python upper_board/AI/tests/test_yaw_mount.py
 ```
 
 测试的具体覆盖范围以各脚本说明为准；构建或主机测试通过不代表完成硬件联调。此次实际问题和验证结果统一记录在 `ai_md/2026-11-07_仓库整合问题与待办.md`。

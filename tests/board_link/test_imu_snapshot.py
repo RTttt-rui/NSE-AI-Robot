@@ -4,7 +4,7 @@ import re
 import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
-source=(ROOT/"NSEonLu/modules/imu/ins_task.c").read_text(encoding="utf-8")
+source=(ROOT/"upper_board/modules/imu/ins_task.c").read_text(encoding="utf-8")
 def function(name):
     return re.search(r"(?:int|void) "+name+r"\([^\n]*\)\s*\{.*?\n\}",source,re.S).group(0)
 code=r'''

@@ -1,6 +1,6 @@
 # 在 VS Code 中分开提交底盘和云台修改
 
-本仓库使用 Monorepo：**一套 Git 管理两个工程，可以按文件选择每次提交的内容**。VS Code 工作区中的 `repository`、`chassis`、`gimbal` 是三个文件夹视图，它们指向同一个外层 Git 仓库。
+本仓库使用 Monorepo：**一套 Git 管理两个工程，可以按文件选择每次提交的内容**。VS Code 工作区中的 `repository`、`lower_board (下板)`、`upper_board (上板)` 是三个文件夹视图，它们指向同一个外层 Git 仓库。
 
 ## 1. 打开正确的位置
 
@@ -19,12 +19,12 @@ https://github.com/RTttt-rui/NSE-AI-Robot.git
 假设同时修改了：
 
 ```text
-NSEonLu/application/gimbal/gimbal.c
-NSE-AI-Roboat/application/chassis/chassis.c
+upper_board/application/gimbal/gimbal.c
+lower_board/application/chassis/chassis.c
 ```
 
 1. 保存文件，在源代码管理的“更改 / Changes”中逐个打开差异，确认修改。
-2. 只对云台 `NSEonLu/...` 文件点旁边的 `+`，将它移入“暂存的更改 / Staged Changes”。底盘文件先留在“更改”中。
+2. 只对云台 `upper_board/...` 文件点旁边的 `+`，将它移入“暂存的更改 / Staged Changes”。底盘文件先留在“更改”中。
 3. 核对暂存列表只包含这次需要的文件，填写说明，例如 `fix(gimbal): 修正云台目标角处理`。
 4. 点击普通“提交 / Commit”。这次提交只记录已暂存的内容；底盘未暂存的修改继续保留。
 5. 需要提交底盘时，再对底盘文件点 `+`，填写 `fix(chassis): 修正底盘速度解算`，创建第二次提交。
@@ -52,8 +52,8 @@ NSE-AI-Roboat/application/chassis/chassis.c
 
 | 修改内容 | 一次提交建议包含 | 示例说明 |
 | --- | --- | --- |
-| 仅云台控制 | 对应的 `NSEonLu/...` 源码和相关测试 / 笔记 | `fix(gimbal): 修正归中完成后的目标切换` |
-| 仅底盘控制 | 对应的 `NSE-AI-Roboat/...` 文件 | `fix(chassis): 调整底盘随动死区` |
+| 仅云台控制 | 对应的 `upper_board/...` 源码和相关测试 / 笔记 | `fix(gimbal): 修正归中完成后的目标切换` |
+| 仅底盘控制 | 对应的 `lower_board/...` 文件 | `fix(chassis): 调整底盘随动死区` |
 | 同时改板间协议 | 两端对应字段、发送 / 接收实现与协议说明 | `feat(protocol): 统一板间控制消息格式` |
 | 仅仓库文档 | 本次改动的 `README.md`、`docs/...` 或 `ai_md/...` | `docs: 更新编译与调试说明` |
 
@@ -68,12 +68,12 @@ git status
 git diff --cached --stat
 
 # 只暂存云台的指定文件；不存在修改时不会创建有效新提交
-git add -- NSEonLu/application/gimbal/gimbal.c
+git add -- upper_board/application/gimbal/gimbal.c
 git diff --cached
 git commit -m "fix(gimbal): 修正云台目标角处理"
 
 # 再单独记录底盘修改
-git add -- NSE-AI-Roboat/application/chassis/chassis.c
+git add -- lower_board/application/chassis/chassis.c
 git diff --cached
 git commit -m "fix(chassis): 修正底盘速度解算"
 
@@ -81,12 +81,12 @@ git commit -m "fix(chassis): 修正底盘速度解算"
 git push
 ```
 
-也可以 `git add -- NSEonLu/` 暂存云台目录内全部修改、增加和删除；这会包含该目录所有未被忽略的改动，使用前先核对文件列表。要精确选择时使用文件路径。
+也可以 `git add -- upper_board/` 暂存云台目录内全部修改、增加和删除；这会包含该目录所有未被忽略的改动，使用前先核对文件列表。要精确选择时使用文件路径。
 
 只撤出暂存、保留工作区内容的命令为：
 
 ```powershell
-git restore --staged -- NSE-AI-Roboat/application/chassis/chassis.c
+git restore --staged -- lower_board/application/chassis/chassis.c
 ```
 
 ## 6. 分支与历史的范围

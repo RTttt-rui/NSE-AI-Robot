@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
-FOLDER=ROOT/"NSE-AI-Roboat/modules/powercontrol"
+FOLDER=ROOT/"lower_board/modules/powercontrol"
 CODE=r'''
 #include "power_manager.h"
 #include <cassert>

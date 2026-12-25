@@ -8,7 +8,7 @@
             "args": [
                 "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", "${workspaceFolder}/../scripts/build.ps1",
-                "-Project", "chassis", "-Jobs", "8"
+                "-Project", "lower", "-Jobs", "8"
             ],
             "problemMatcher": ["$gcc"],
             "group": { "kind": "build", "isDefault": true },
