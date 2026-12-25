@@ -105,6 +105,9 @@ int32_t yaw_home_travel_debug;
 float yaw_remote_input;
 float yaw_remote_speed_ref;
 uint8_t yaw_remote_speed_active;
+/* 大Yaw视觉协同观测：当前模式(YAW_VISION_ASSIST_*)与实际速度环参考。 */
+uint8_t yaw_vision_assist_mode_debug;
+float yaw_vision_speed_ref_debug;
 /* 仅切入编码器随动档后的本次机械回中使用；用于Watch观察。 */
 uint8_t yaw_mode_return_active;
 float yaw_mode_return_speed_limit;
@@ -284,6 +287,8 @@ void GimbalInit()
     yaw_remote_input = 0.0f;
     yaw_remote_speed_ref = 0.0f;
     yaw_remote_speed_active = 0U;
+    yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+    yaw_vision_speed_ref_debug = 0.0f;
     yaw_mode_return_active = 0U;
     yaw_mode_return_speed_limit = YAW_ENCODER_HOLD_MAX_SPEED_RAD_S;
 
@@ -539,6 +544,8 @@ void GimbalTask()
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
         yaw_remote_speed_active = 0U;
+        yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+        yaw_vision_speed_ref_debug = 0.0f;
         yaw_was_online = 0U;
     }
 
@@ -621,6 +628,8 @@ void GimbalTask()
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
         yaw_remote_speed_active = 0U;
+        yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+        yaw_vision_speed_ref_debug = 0.0f;
         yaw_was_online = 0U;
         break;
 
@@ -629,6 +638,8 @@ void GimbalTask()
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
         yaw_remote_speed_active = 0U;
+        yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+        yaw_vision_speed_ref_debug = 0.0f;
         if (!yaw_control_ready || rezero_fault)
             LKMotorStop(yaw_motor);
         else if (rezero_hold_only)
@@ -688,6 +699,8 @@ void GimbalTask()
                  * 这里只使用IMU角速度反馈，不使用IMU Yaw角度自稳。
                  */
                 yaw_remote_input = gimbal_cmd_recv.yaw_speed_cmd;
+                yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+                yaw_vision_speed_ref_debug = 0.0f;
 
                 if (yaw_remote_input > -LK_YAW_REMOTE_DEADBAND &&
                     yaw_remote_input < LK_YAW_REMOTE_DEADBAND)
@@ -743,6 +756,11 @@ void GimbalTask()
             yaw_motor->angle_PID.MaxOut = LK_YAW_STARTUP_SPEED_LIMIT_RAD_S;
             yaw_motor->speed_PID.Kp = LK_YAW_SPEED_KP;
 
+            /* 其他模式保持原来的“IMU速度控制、回中后IMU角度保持”。
+             * 来源bda395c：原人工摇杆/位置保持控制段保留在下方#if 0区对照；
+             * 当前生效实现在#else区：人工打杆优先，其次大Yaw视觉协同速度环，最后原位置保持。 */
+            yaw_remote_input = gimbal_cmd_recv.yaw_speed_cmd;
+#if 0 /* bda395c */
             /* 其他模式保持原来的“IMU速度控制、回中后IMU角度保持”。 */
             yaw_remote_input = gimbal_cmd_recv.yaw_speed_cmd;
 
@@ -796,6 +814,89 @@ void GimbalTask()
                     __set_PRIMASK(primask);
                 }
             }
+#else
+            if (yaw_remote_input <= -LK_YAW_REMOTE_DEADBAND ||
+                yaw_remote_input >= LK_YAW_REMOTE_DEADBAND)
+            {
+                float new_speed_ref = yaw_remote_input *
+                                      (LK_YAW_REMOTE_MAX_SPEED_RAD_S /
+                                       LK_YAW_REMOTE_INPUT_MAX);
+                new_speed_ref = GimbalClamp(new_speed_ref,
+                                            -LK_YAW_REMOTE_MAX_SPEED_RAD_S,
+                                            LK_YAW_REMOTE_MAX_SPEED_RAD_S);
+
+                if (!yaw_remote_speed_active ||
+                    yaw_remote_speed_ref * new_speed_ref < 0.0f)
+                    LKMotorStop(yaw_motor);
+
+                yaw_remote_speed_ref = new_speed_ref;
+                yaw_remote_speed_active = 1U;
+                yaw_requested_ref = yaw_imu_control_angle;
+                yaw_applied_ref = yaw_requested_ref;
+                yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+                yaw_vision_speed_ref_debug = 0.0f;
+
+                {
+                    uint32_t primask = __get_PRIMASK();
+                    __disable_irq();
+                    LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
+                    LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                    LKMotorEnable(yaw_motor);
+                    __set_PRIMASK(primask);
+                }
+            }
+            else if ((gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_FOLLOW ||
+                      gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_SCAN) &&
+                     isfinite(gimbal_cmd_recv.vision_yaw_speed_rad_s))
+            {
+                float max_speed = gimbal_cmd_recv.vision_yaw_assist_active == YAW_VISION_ASSIST_SCAN ?
+                    YAW_VISION_SCAN_SPEED_RAD_S : YAW_VISION_FOLLOW_MAX_SPEED_RAD_S;
+                float new_speed_ref = GimbalClamp(gimbal_cmd_recv.vision_yaw_speed_rad_s,
+                                                  -max_speed, max_speed);
+                if (!yaw_remote_speed_active ||
+                    yaw_remote_speed_ref * new_speed_ref < 0.0f)
+                    LKMotorStop(yaw_motor);
+
+                yaw_remote_speed_ref = new_speed_ref;
+                yaw_remote_speed_active = 1U;
+                yaw_requested_ref = yaw_imu_control_angle;
+                yaw_applied_ref = yaw_imu_control_angle;
+                yaw_vision_assist_mode_debug = gimbal_cmd_recv.vision_yaw_assist_active;
+                yaw_vision_speed_ref_debug = new_speed_ref;
+
+                {
+                    uint32_t primask = __get_PRIMASK();
+                    __disable_irq();
+                    LKMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+                    LKMotorOuterLoop(yaw_motor, SPEED_LOOP);
+                    LKMotorSetRef(yaw_motor, yaw_remote_speed_ref);
+                    LKMotorEnable(yaw_motor);
+                    __set_PRIMASK(primask);
+                }
+            }
+            else
+            {
+                if (yaw_remote_speed_active)
+                {
+                    LKMotorStop(yaw_motor);
+                    yaw_applied_ref = GimbalLimitYawReference(yaw_imu_control_angle);
+                    yaw_requested_ref = yaw_applied_ref;
+                    yaw_remote_speed_active = 0U;
+                }
+
+                yaw_remote_speed_ref = 0.0f;
+                yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+                yaw_vision_speed_ref_debug = 0.0f;
+                {
+                    uint32_t primask = __get_PRIMASK();
+                    __disable_irq();
+                    LKMotorOuterLoop(yaw_motor, ANGLE_LOOP);
+                    LKMotorSetRef(yaw_motor, yaw_applied_ref);
+                    LKMotorEnable(yaw_motor);
+                    __set_PRIMASK(primask);
+                }
+            }
+#endif
         }
         break;
 
@@ -806,6 +907,8 @@ void GimbalTask()
         yaw_remote_input = 0.0f;
         yaw_remote_speed_ref = 0.0f;
         yaw_remote_speed_active = 0U;
+        yaw_vision_assist_mode_debug = YAW_VISION_ASSIST_OFF;
+        yaw_vision_speed_ref_debug = 0.0f;
         break;
     }
 

@@ -132,7 +132,15 @@ void BPEncodeUpper(uint8_t o[BP_UPPER_SIZE], const BPUpper *s)
 }
 int BPDecodeUpper(BPUpper *s, const uint8_t *p, size_t n)
 {
+    /* 来源bda395c：原校验仅允许status低6位(0x3F)，新增BP_U_VISION_TARGET(0x40)后
+     * 会误拒合法目标位；原if校验保留在#else上方对照，当前使用BP_U_STATUS_MASK(0x7F)，bit7仍拒绝。
+     * 当前生效实现见下方if。 */
+#if 0 /* bda395c */
     if (!s || !p || n != BP_UPPER_SIZE || p[0] != BP_VERSION || !get32(p + 4) || (p[1] & ~63u) || p[36] ||
+        (p[39] > RZ_DONE || (!!get32(p + 20) != !!p[39])) || (p[37] > 3 || p[37] == 2) || p[38] > 3)
+        return 0;
+#endif
+    if (!s || !p || n != BP_UPPER_SIZE || p[0] != BP_VERSION || !get32(p + 4) || (p[1] & ~BP_U_STATUS_MASK) || p[36] ||
         (p[39] > RZ_DONE || (!!get32(p + 20) != !!p[39])) || (p[37] > 3 || p[37] == 2) || p[38] > 3)
         return 0;
     memset(s, 0, sizeof(*s));

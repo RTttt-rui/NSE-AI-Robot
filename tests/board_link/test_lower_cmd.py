@@ -24,8 +24,8 @@ def function(name):
 enums = "\n".join(re.search(r"typedef enum\s*\{[^}]*\}\s*" + name + r";",
                             definitions).group(0)
                   for name in ("gimbal_mode_e", "chassis_mode_e"))
-constants = "\n".join(line for line in definitions.splitlines()
-                      if re.match(r"#define YAW_FOLLOW_(?:REMOTE|MAX_SPEED)", line))
+constants = "\n".join(line for line in definitions.split("/* =============================================================================")[0].splitlines()
+                      if re.match(r"#define YAW_(?:FOLLOW_(?:REMOTE|MAX_SPEED)|VISION_)", line))
 switches = "\n".join(line for line in remote.splitlines()
                      if re.match(r"#define (?:RC_SW_|switch_is_)", line))
 
@@ -54,6 +54,8 @@ typedef struct {
     uint8_t chassis_follow_active;
     uint32_t reset_id;
     uint8_t reset_phase;
+    float vision_yaw_speed_rad_s;
+    uint8_t vision_yaw_assist_active;
 } Gimbal_Ctrl_Cmd_s;
 typedef struct {
     struct { float Gyro[3]; } gimbal_imu_data;
@@ -93,6 +95,7 @@ static BPLower sent;
 static uint32_t tick;
 static uint8_t rc_online=1, link_online=1, nav_online=1, nav_status=NAVIGATION_STATUS_OK;
 static uint8_t local_homed=1, upper_homed=1, upper_motors_online=1;
+static uint8_t upper_vision_target;
 static uint16_t upper_fault;
 static RefereeBoardStatus referee={.valid=BP_REF_STATE|BP_REF_HEAT,.heat_limit=100};
 static uint16_t remote_seq;
@@ -133,6 +136,7 @@ static void BoardLinkSendLower(BPLower *out) {
     peer.fault=upper_fault;
     if(upper_arm.safe_seen) peer.status|=BP_U_SAFE_SEEN;
     if(enabled) peer.status|=BP_U_ENABLED;
+    if(upper_vision_target) peer.status|=BP_U_VISION_TARGET;
     peer.ack_arm_epoch=upper_arm.epoch;
 }
 typedef enum { INS_REZERO_IDLE=0, INS_REZERO_SAMPLING, INS_REZERO_PREPARED, INS_REZERO_DONE, INS_REZERO_FAILED } INSRezeroState;
@@ -303,6 +307,43 @@ int main(void) {
     receiver.rc.switch_left=RC_SW_DOWN;run(200);assert_stopped();run(100);
     driving();step();assert_local_driving();
     assert(arm.phase==0 && !(sent.flags&(BP_ENABLE|BP_FIRE_PERMIT)));
+    /* 新增：左中自瞄与上板健康/归中/使能时，右拨杆三档均激活大Yaw协同且不覆盖手动恢复。
+     * big_yaw_vision_assist.py负责真实GimbalTask执行；本文件验证CMD协同状态机边界。 */
+    link_online=1;rearm();
+    receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_UP;
+    upper_vision_target=1;peer.mode=BP_MODE_VISION;peer.small_yaw_cdeg=3000;
+    run(20);
+    assert(local_arm.enabled && arm.phase==2 && upper_arm.enabled);
+    for(unsigned r=0;r<3;r++) {
+        receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=rights[r];centered();
+        step();
+        assert(gimbal_cmd_send.gimbal_mode==GIMBAL_GYRO_MODE);
+        assert(gimbal_cmd_send.chassis_follow_active==0);
+        assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_FOLLOW);
+        assert(gimbal_cmd_send.vision_yaw_speed_rad_s>0.15f &&
+               gimbal_cmd_send.vision_yaw_speed_rad_s<=0.80f);
+    }
+    // 切回左下手动立即撤销协同，并恢复右上随动原行为。
+    receiver.rc.switch_left=RC_SW_DOWN;receiver.rc.switch_right=RC_SW_UP;centered();step();
+    assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_OFF);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s,0);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE &&
+           gimbal_cmd_send.chassis_follow_active==1);
+    receiver.rc.switch_left=RC_SW_MID;receiver.rc.switch_right=RC_SW_UP;centered();step();
+    assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_FOLLOW);
+    // 上板未归中立即撤销协同；恢复归中后重新激活。
+    upper_homed=0;peer.status&=~BP_U_HOMED;step();
+    assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_OFF);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE &&
+           gimbal_cmd_send.chassis_follow_active==1);
+    upper_homed=1;run(10);
+    assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_FOLLOW);
+    // 上板断链立即撤销协同并恢复右上随动行为。
+    link_online=0;step();
+    assert(gimbal_cmd_send.vision_yaw_assist_active==YAW_VISION_ASSIST_OFF);
+    near(gimbal_cmd_send.vision_yaw_speed_rad_s,0);
+    assert(gimbal_cmd_send.gimbal_mode==GIMBAL_FREE_MODE &&
+           gimbal_cmd_send.chassis_follow_active==1);
     puts("PASS: production lower independent startup/control, upper loss/fault/reboot isolation, "
          "local stop/RC/CAN1/homing gates and deliberate upper rearm");
 }
@@ -311,7 +352,8 @@ int main(void) {
 parts = ['#include "board_protocol.h"', '#include "nse_board_config.h"', '#include "stability_control.h"', '#include "chassis_kinematics.h"', '#include "chassis_jscope.h"', 'NSEHealthSnapshot nse_health;',
          enums, constants, switches, stubs]
 parts += [function(name) for name in ("CalcOffsetAngle", "RemoteControlSet",
-                                    "NavigationControlSet", "ControlSourceIdleSet", "RobotCMDTask")]
+                                    "NavigationControlSet", "ControlSourceIdleSet",
+                                    "BigYawVisionAssistUpdate", "RobotCMDTask")]
 parts.append(tests)
 with tempfile.TemporaryDirectory(prefix="nse_lower_cmd_") as directory:
     cfile = Path(directory) / "lower_cmd.c"

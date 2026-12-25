@@ -93,6 +93,13 @@ int main(void)
     assert(BPDecodeUpper(&ud, bytes, 40));
     assert(ud.pitch_cdeg == -3000 && ud.loader_cycles == 70000);
     assert(ud.reset_id == u.reset_id && ud.reset_phase == RZ_STILL);
+    u.status = BP_U_STATUS_MASK;
+    BPEncodeUpper(bytes, &u);
+    assert(BPDecodeUpper(&ud, bytes, 40));
+    assert(ud.status == BP_U_STATUS_MASK && (ud.status & BP_U_VISION_TARGET) == BP_U_VISION_TARGET);
+    bytes[1] = 0x80u;
+    assert(!BPDecodeUpper(&ud, bytes, 40));
+    bytes[1] = u.status;
     bytes[36] = 1;
     assert(!BPDecodeUpper(&ud, bytes, 40));
     assert(BPCRC8((const uint8_t *)"123456789", 9) == 0xa2);

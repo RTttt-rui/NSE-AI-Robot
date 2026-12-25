@@ -18,20 +18,38 @@ names = [
     "GIMBAL_YAW_ABS_MIN_ANGLE", "GIMBAL_YAW_ABS_MAX_ANGLE",
     "GIMBAL_PITCH_ABS_MIN_ANGLE", "GIMBAL_PITCH_ABS_MAX_ANGLE",
 ]
+extra_names = ["GIMBAL_YAW_CENTER_ECD", "GIMBAL_YAW_ENCODER_TO_IMU_DIR"]
 configured = "\n".join(
     re.search(r"^#define " + name + r"\s+.*$", header, re.M).group(0)
-    for name in names
+    for name in names + extra_names
 )
 asymmetric = "\n".join(
     f"#define {name} {value}f"
     for name, value in zip(names, (-45.0, 70.0, -20.0, 25.0))
 )
+asymmetric += "\n#define GIMBAL_YAW_CENTER_ECD 2700u\n#define GIMBAL_YAW_ENCODER_TO_IMU_DIR 1.0f"
 stubs = r'''
 #include <assert.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
-/* 来源ef61d93旧stub无加速度；现验证两轴速度前馈与Yaw加速度前馈的边界方向。 */
-static struct { float yaw, pitch, yaw_speed_feedforward, pitch_speed_feedforward, yaw_target_acceleration; } gimbal_cmd_send;
+/* 来源ef61d93旧stub无加速度；现验证两轴速度前馈与Yaw加速度前馈的边界方向，并适配自瞄动态机械中心。 */
+enum { GIMBAL_GYRO_MODE = 2, GIMBAL_VISION_MODE = 3 };
+static struct {
+    int gimbal_mode;
+    float yaw, pitch, yaw_speed_feedforward, pitch_speed_feedforward, yaw_target_acceleration;
+} gimbal_cmd_send;
+static struct {
+    uint8_t yaw_homed;
+    float yaw_motor_single_round_angle;
+    struct { float YawTotalAngle; } gimbal_imu_data;
+} gimbal_fetch_data;
+static float GimbalYawWrapDegrees(float angle) {
+    angle = fmodf(angle, 360.0f);
+    if (angle > 180.0f) angle -= 360.0f;
+    if (angle < -180.0f) angle += 360.0f;
+    return angle;
+}
 static float LimitFloat(float x, float lo, float hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }
@@ -73,6 +91,31 @@ int main(void) {
         GimbalLimitCommand();
         assert(gimbal_cmd_send.yaw >= lo && gimbal_cmd_send.yaw <= hi);
     }
+    // 自瞄下大Yaw旋转至+180°/-540°时，小Yaw围绕当前机械中心±60°限位，而非上电零位。
+    gimbal_cmd_send.gimbal_mode = GIMBAL_VISION_MODE;
+    gimbal_fetch_data.yaw_homed = 1;
+    const float mech_center_raw = GIMBAL_YAW_CENTER_ECD * (360.0f / 8192.0f);
+    gimbal_fetch_data.yaw_motor_single_round_angle = mech_center_raw;
+    const float centers[2] = {180.0f, -540.0f};
+    for (int i = 0; i < 2; ++i) {
+        gimbal_fetch_data.gimbal_imu_data.YawTotalAngle = centers[i];
+        check(centers[i] + hi + 30.0f, pm, 12, 8, centers[i] + hi, pm, 0, 8);
+        check(centers[i] + hi, pm, -12, -8, centers[i] + hi, pm, -12, -8);
+        check(centers[i] + lo - 30.0f, pm, -12, -8, centers[i] + lo, pm, 0, -8);
+        check(centers[i] + lo, pm, 12, 8, centers[i] + lo, pm, 12, 8);
+        gimbal_cmd_send.yaw = centers[i] + hi;
+        gimbal_cmd_send.yaw_target_acceleration = 100;
+        GimbalLimitCommand();
+        assert(gimbal_cmd_send.yaw_target_acceleration == 0);
+        gimbal_cmd_send.yaw = centers[i] + hi;
+        gimbal_cmd_send.yaw_target_acceleration = -100;
+        GimbalLimitCommand();
+        assert(gimbal_cmd_send.yaw_target_acceleration == -100);
+    }
+    // 小Yaw机械偏转时中心随编码器反馈换算，而非固定取IMU总角。
+    gimbal_fetch_data.gimbal_imu_data.YawTotalAngle = 180.0f;
+    gimbal_fetch_data.yaw_motor_single_round_angle = mech_center_raw + 15.0f;
+    check(180.0f + hi, pm, 12, 8, 165.0f + hi, pm, 0, 8);
     puts("gimbal command limits passed");
 }
 '''

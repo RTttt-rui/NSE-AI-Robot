@@ -57,6 +57,44 @@ static float LimitFloat(float value, float min, float max)
  */
 static void GimbalLimitCommand(void)
 {
+    float yaw_limit_center = 0.0f;
+    /* 新实现：自瞄模式且已归中时，大Yaw可任意多圈旋转，小Yaw机械中心随IMU总角移动；
+     * 由当前反馈计算小Yaw机械中心在相对IMU坐标系下的位置并围绕其±60°钳位。 */
+    if (gimbal_cmd_send.gimbal_mode == GIMBAL_VISION_MODE && gimbal_fetch_data.yaw_homed)
+    {
+        float small_yaw_mech_deg = GimbalYawWrapDegrees(
+            gimbal_fetch_data.yaw_motor_single_round_angle -
+            GIMBAL_YAW_CENTER_ECD * (360.0f / 8192.0f)) * GIMBAL_YAW_ENCODER_TO_IMU_DIR;
+        float center = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle - small_yaw_mech_deg;
+        if (isfinite(center))
+            yaw_limit_center = center;
+    }
+    const float yaw_min = yaw_limit_center + GIMBAL_YAW_ABS_MIN_ANGLE;
+    const float yaw_max = yaw_limit_center + GIMBAL_YAW_ABS_MAX_ANGLE;
+    gimbal_cmd_send.yaw = LimitFloat(gimbal_cmd_send.yaw, yaw_min, yaw_max);
+    gimbal_cmd_send.pitch =
+        LimitFloat(gimbal_cmd_send.pitch, GIMBAL_PITCH_ABS_MIN_ANGLE, GIMBAL_PITCH_ABS_MAX_ANGLE);
+
+    if ((gimbal_cmd_send.yaw >= yaw_max && gimbal_cmd_send.yaw_speed_feedforward > 0.0f) ||
+        (gimbal_cmd_send.yaw <= yaw_min && gimbal_cmd_send.yaw_speed_feedforward < 0.0f))
+        gimbal_cmd_send.yaw_speed_feedforward = 0.0f;
+    if ((gimbal_cmd_send.pitch >= GIMBAL_PITCH_ABS_MAX_ANGLE &&
+         gimbal_cmd_send.pitch_speed_feedforward > 0.0f) ||
+        (gimbal_cmd_send.pitch <= GIMBAL_PITCH_ABS_MIN_ANGLE &&
+         gimbal_cmd_send.pitch_speed_feedforward < 0.0f))
+        gimbal_cmd_send.pitch_speed_feedforward = 0.0f;
+    /* 新增角加速度前馈同样不能在软件目标边界继续向外推动。 */
+    if ((gimbal_cmd_send.yaw >= yaw_max && gimbal_cmd_send.yaw_target_acceleration > 0.0f) ||
+        (gimbal_cmd_send.yaw <= yaw_min && gimbal_cmd_send.yaw_target_acceleration < 0.0f))
+        gimbal_cmd_send.yaw_target_acceleration = 0.0f;
+}
+
+/* 来源bda395c：原GimbalLimitCommand完整保留作对照。
+ * 停用原因：仅围绕上电零位±60°钳位，大Yaw旋转超过60°后会把小Yaw错误拉回；
+ * 当前生效实现见上方GimbalLimitCommand。 */
+#if 0 /* bda395c */
+static void GimbalLimitCommand(void)
+{
     gimbal_cmd_send.yaw = LimitFloat(gimbal_cmd_send.yaw, GIMBAL_YAW_ABS_MIN_ANGLE, GIMBAL_YAW_ABS_MAX_ANGLE);
     gimbal_cmd_send.pitch =
         LimitFloat(gimbal_cmd_send.pitch, GIMBAL_PITCH_ABS_MIN_ANGLE, GIMBAL_PITCH_ABS_MAX_ANGLE);
@@ -74,6 +112,7 @@ static void GimbalLimitCommand(void)
         (gimbal_cmd_send.yaw <= GIMBAL_YAW_ABS_MIN_ANGLE && gimbal_cmd_send.yaw_target_acceleration < 0.0f))
         gimbal_cmd_send.yaw_target_acceleration = 0.0f;
 }
+#endif
 
 /**
  * @brief 低频打印视觉下发到电控的控制数据。
@@ -758,6 +797,9 @@ void RobotCMDTask(void)
     out.vision_seq = (uint16_t)telemetry_vision_seq;
     if (VisionIsOnline() && vision_seen && vision_age <= VISION_CONTROL_TIMEOUT_MS)
         out.status |= BP_U_VISION;
+    if (enabled && input.mode == BP_MODE_VISION && gimbal_fetch_data.yaw_homed &&
+        gimbal_cmd_send.vision_control_valid)
+        out.status |= BP_U_VISION_TARGET;
     out.small_yaw_cdeg = (int16_t)(GimbalYawWrapDegrees(gimbal_fetch_data.yaw_motor_single_round_angle -
                                                         GIMBAL_YAW_CENTER_ECD * (360.0f / 8192.0f)) *
                                    100.0f);

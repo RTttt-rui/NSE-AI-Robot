@@ -216,6 +216,85 @@ static void ControlSourceIdleSet()
     chassis_cmd_send.wz = 0.0f;
 }
 
+/* 大Yaw视觉协同：小Yaw偏差>25°柔和跟随，回拉至±5°内停止；无目标300ms后按1圈/2s扫描。 */
+static void BigYawVisionAssistUpdate(int eligible, const BPUpper *peer, uint32_t now)
+{
+    static uint8_t follow_active;
+    static uint8_t no_target_timing;
+    static uint32_t no_target_since_ms;
+
+    if (!eligible || !peer)
+    {
+        follow_active = 0U;
+        no_target_timing = 0U;
+        gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
+        gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
+        return;
+    }
+
+    gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+    gimbal_cmd_send.chassis_follow_active = 0U;
+    gimbal_cmd_send.yaw_speed_cmd = 0.0f;
+
+    if ((peer->status & BP_U_VISION_TARGET) != 0u)
+    {
+        no_target_timing = 0U;
+        float small_yaw_deg = (float)peer->small_yaw_cdeg * 0.01f;
+        if (!isfinite(small_yaw_deg) || fabsf(small_yaw_deg) > YAW_VISION_SMALL_YAW_MAX_VALID_DEG)
+        {
+            follow_active = 0U;
+            gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
+            gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
+            return;
+        }
+        float abs_angle = fabsf(small_yaw_deg);
+        if (!follow_active)
+        {
+            if (abs_angle > YAW_VISION_FOLLOW_ENTER_DEG)
+                follow_active = 1U;
+        }
+        else if (abs_angle <= YAW_VISION_FOLLOW_EXIT_DEG)
+        {
+            follow_active = 0U;
+        }
+        if (follow_active)
+        {
+            float mag = abs_angle * YAW_VISION_FOLLOW_KP;
+            if (mag < YAW_VISION_FOLLOW_MIN_SPEED_RAD_S)
+                mag = YAW_VISION_FOLLOW_MIN_SPEED_RAD_S;
+            if (mag > YAW_VISION_FOLLOW_MAX_SPEED_RAD_S)
+                mag = YAW_VISION_FOLLOW_MAX_SPEED_RAD_S;
+            float sign = small_yaw_deg >= 0.0f ? 1.0f : -1.0f;
+            gimbal_cmd_send.vision_yaw_speed_rad_s = sign * mag * YAW_VISION_FOLLOW_DIR;
+            gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_FOLLOW;
+        }
+        else
+        {
+            gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
+            gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
+        }
+    }
+    else
+    {
+        follow_active = 0U;
+        if (!no_target_timing)
+        {
+            no_target_timing = 1U;
+            no_target_since_ms = now;
+        }
+        if ((uint32_t)(now - no_target_since_ms) >= YAW_VISION_SCAN_DELAY_MS)
+        {
+            gimbal_cmd_send.vision_yaw_speed_rad_s = YAW_VISION_SCAN_SPEED_RAD_S * YAW_VISION_SCAN_DIR;
+            gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_SCAN;
+        }
+        else
+        {
+            gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
+            gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
+        }
+    }
+}
+
 /* 首先生成本地运动请求，最终统一由下面授权门覆盖，避免某个输入分支绕过停机。 */
 void RobotCMDTask(void)
 {
@@ -307,6 +386,8 @@ void RobotCMDTask(void)
         INSRezeroCancel(previous_rezero_id);
     CalcOffsetAngle();
     gimbal_cmd_send.chassis_follow_active = 0;
+    gimbal_cmd_send.vision_yaw_assist_active = YAW_VISION_ASSIST_OFF;
+    gimbal_cmd_send.vision_yaw_speed_rad_s = 0.0f;
     chassis_cmd_send.follow_wz_feedforward = 0;
     if (rc_ok)
     {
@@ -369,6 +450,14 @@ void RobotCMDTask(void)
         gimbal_cmd_send.reset_id = 0;
         gimbal_cmd_send.reset_phase = RZ_IDLE;
     }
+
+    int vision_assist_eligible =
+        rc_ok && local_arm.enabled && out.mode == BP_MODE_VISION &&
+        link && arm.phase == 2 &&
+        (peer.status & (BP_U_HEALTHY | BP_U_HOMED | BP_U_ENABLED)) ==
+            (BP_U_HEALTHY | BP_U_HOMED | BP_U_ENABLED) &&
+        peer.mode == BP_MODE_VISION && !NSERezeroActive(rezero.phase);
+    BigYawVisionAssistUpdate(vision_assist_eligible, link ? &peer : NULL, now);
 
     PubPushMessage(chassis_cmd_pub, &chassis_cmd_send);
     PubPushMessage(gimbal_cmd_pub, &gimbal_cmd_send);

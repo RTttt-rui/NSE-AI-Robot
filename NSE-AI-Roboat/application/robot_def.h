@@ -71,6 +71,23 @@
 #define YAW_FOLLOW_MAX_SPEED_RAD_S 2.0f  // 参考6e96341，随动时云台/底盘共同目标角速度上限
 #define YAW_FOLLOW_MAX_SPEED_DEG_S (YAW_FOLLOW_MAX_SPEED_RAD_S * 57.2957795f)
 
+/* 下板大Yaw视觉协同：小Yaw偏差超过25°柔和跟随，回拉至±5°内停止；无目标300ms后按1圈/2s扫描。 */
+#define YAW_VISION_ASSIST_OFF    0U
+#define YAW_VISION_ASSIST_FOLLOW 1U
+#define YAW_VISION_ASSIST_SCAN   2U
+
+#define YAW_VISION_FOLLOW_ENTER_DEG 25.0f
+#define YAW_VISION_FOLLOW_EXIT_DEG 5.0f
+#define YAW_VISION_FOLLOW_KP 0.025f
+#define YAW_VISION_FOLLOW_MIN_SPEED_RAD_S 0.15f
+#define YAW_VISION_FOLLOW_MAX_SPEED_RAD_S 0.80f
+#define YAW_VISION_FOLLOW_DIR (1.0f)
+#define YAW_VISION_SCAN_PERIOD_S 2.0f
+#define YAW_VISION_SCAN_SPEED_RAD_S (6.2831853f / YAW_VISION_SCAN_PERIOD_S)
+#define YAW_VISION_SCAN_DIR (1.0f)
+#define YAW_VISION_SCAN_DELAY_MS 300u
+#define YAW_VISION_SMALL_YAW_MAX_VALID_DEG 180.0f
+
 // 以下参数仅保留给旧DJI云台代码参考。
 #define YAW_CHASSIS_ALIGN_ANGLE_DEG 0.0f
 #define YAW_ECD_GREATER_THAN_4096 0
@@ -278,6 +295,8 @@ typedef struct
     uint32_t reset_id; // 本地CMD到云台任务的幂等复位事务号
     uint8_t reset_phase; // NSERezeroPhase；复位权限与普通工作授权分离
     gimbal_mode_e gimbal_mode;  // 云台控制模式
+    float vision_yaw_speed_rad_s;  // 大Yaw视觉协同角速度命令，rad/s
+    uint8_t vision_yaw_assist_active;  // YAW_VISION_ASSIST_*
 } Gimbal_Ctrl_Cmd_s;
 
 typedef struct

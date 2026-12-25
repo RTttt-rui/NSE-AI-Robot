@@ -10,7 +10,7 @@ header = (ROOT / "application/robot_def.h").read_text(encoding="utf-8").split("/
 function = re.search(r"^static void GimbalSetYawRelativeRef\([^\n]*\)\s*\{.*?^\}", source, re.M | re.S).group(0)
 names = ("GIMBAL_YAW_ABS_MIN_ANGLE", "GIMBAL_YAW_ABS_MAX_ANGLE", "VISION_YAW_SPEED_FF_CODE_PER_RAD_S",
          "VISION_YAW_ACC_FF_CODE_PER_RAD_S2", "VISION_YAW_FRICTION_POS_CODE", "VISION_YAW_FRICTION_NEG_CODE",
-         "VISION_YAW_FRICTION_TRANSITION_RAD_S")
+         "VISION_YAW_FRICTION_TRANSITION_RAD_S", "GIMBAL_YAW_CENTER_ECD", "GIMBAL_YAW_ENCODER_TO_IMU_DIR")
 constants = "\n".join(re.search(r"^#define " + name + r"\s+.*$", header, re.M).group(0) for name in names)
 stubs = r'''
 #include <assert.h>
@@ -27,7 +27,15 @@ static struct { int state; float imu_zero_deg; } yaw_home;
 static struct { int gimbal_mode,vision_control_valid; float yaw_speed_feedforward,yaw_target_acceleration;
                 uint32_t vision_rx_tick_ms; } gimbal_cmd_recv;
 typedef struct { float angle_zero_deg,target_acceleration; uint32_t vision_rx_tick_ms; uint8_t vision_valid; } DJIMotorTraceContext;
-static struct { DJIMotorTraceContext trace_context; float reference; } motor,*yaw_motor=&motor;
+static struct { DJIMotorTraceContext trace_context; float reference; uint32_t feed_cnt; struct { uint16_t ecd; } measure; } motor,*yaw_motor=&motor;
+typedef struct { uint16_t center_ecd; float encoder_to_imu_dir; } TestGimbalYawHomeConfig;
+static const TestGimbalYawHomeConfig yaw_home_config = { GIMBAL_YAW_CENTER_ECD, GIMBAL_YAW_ENCODER_TO_IMU_DIR };
+static int32_t GimbalYawEncoderDelta(uint16_t ecd, uint16_t center) {
+    int32_t delta = (int32_t)ecd - (int32_t)center;
+    if (delta > 4096) delta -= 8192;
+    if (delta < -4096) delta += 8192;
+    return delta;
+}
 static float gimbal_yaw_voltage_ff_k=.5f, gimbal_yaw_acc_ff_k=1.1333333f, gimbal_yaw_friction_ff_k=1;
 static float yaw_speed_feedforward,yaw_velocity_voltage_feedforward,yaw_acceleration_feedforward;
 static float yaw_friction_feedforward,yaw_model_feedforward;
@@ -88,12 +96,34 @@ int main(void) {
     sample(0,3,50);near(yaw_model_feedforward,0);assert(!yaw_motor->trace_context.vision_valid);
     yaw_home.state=YAW_HOME_READY;gimbal_cmd_recv.vision_control_valid=0;
     sample(0,3,50);near(yaw_model_feedforward,0);assert(!yaw_motor->trace_context.vision_valid);
+
+    // 编码器边界分支：大Yaw旋转+180°但小Yaw机械居中时不得误切正向视觉前馈。
+    gimbal_cmd_recv.vision_control_valid=1;
+    yaw_motor->feed_cnt=1;
+    yaw_motor->measure.ecd=GIMBAL_YAW_CENTER_ECD;
+    sample(180,3,50);
+    near(yaw_speed_feedforward,3);near(yaw_acceleration_feedforward,8500);
+    assert(yaw_model_feedforward>0);
+    // 小Yaw编码器到达右边界：抑制向外正前馈，保留向内负前馈。
+    yaw_motor->measure.ecd=(uint16_t)(GIMBAL_YAW_CENTER_ECD+1479); // 约+65deg
+    sample(180,3,50);
+    near(yaw_speed_feedforward,0);near(yaw_acceleration_feedforward,0);near(yaw_model_feedforward,0);
+    sample(180,-3,-50);
+    near(yaw_speed_feedforward,-3);near(yaw_acceleration_feedforward,-8500);
+    assert(yaw_model_feedforward<0);
+    // 左边界：抑制向外负前馈，保留向内正前馈。
+    yaw_motor->measure.ecd=(uint16_t)(GIMBAL_YAW_CENTER_ECD-1479); // 约-65deg
+    sample(180,-3,-50);
+    near(yaw_speed_feedforward,0);near(yaw_acceleration_feedforward,0);near(yaw_model_feedforward,0);
+    sample(180,3,50);
+    near(yaw_speed_feedforward,3);near(yaw_acceleration_feedforward,8500);
+    assert(yaw_model_feedforward>0);
     puts("PASS: production Yaw FF uses actual relative limits, preserves inward/unlimited interior motion, rejects nonfinite feedback and retains mode/context gates");
 }
 '''
 with tempfile.TemporaryDirectory(prefix="nse_yaw_boundary_ff_") as directory:
     temp = Path(directory)
     cfile, exe = temp/"test.c",temp/"test.exe"
-    cfile.write_text(stubs+"\n"+constants+"\n"+function+"\n"+cases,encoding="utf-8")
+    cfile.write_text(constants+"\n"+stubs+"\n"+function+"\n"+cases,encoding="utf-8")
     subprocess.run(["gcc","-std=c11","-O2","-Wall","-Wextra","-Werror",str(cfile),"-lm","-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True,timeout=20)

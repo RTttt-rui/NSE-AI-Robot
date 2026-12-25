@@ -40,6 +40,8 @@
 #define BP_U_STOP 0x08u
 #define BP_U_VISION 0x10u
 #define BP_U_SAFE_SEEN 0x20u
+#define BP_U_VISION_TARGET 0x40u /* 自瞄模式且视觉控制有效、正跟踪有效目标；区别于无目标扫描。 */
+#define BP_U_STATUS_MASK 0x7Fu
 #define BP_MODE_STOP 0u
 #define BP_MODE_MANUAL 1u
 #define BP_MODE_RESERVED 2u /* 原键鼠模式取消；收包时明确拒收。 */

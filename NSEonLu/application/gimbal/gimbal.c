@@ -921,7 +921,19 @@ static void GimbalSetYawRelativeRef(float relative_deg)
     if (valid)
     {
         taskENTER_CRITICAL();
+        /* 来源bda395c：原取值仅按IMU多圈相对角：
+         *   float actual_relative_deg = gimba_IMU_data->YawTotalAngle - yaw_home.imu_zero_deg;
+         * 停用原因：大Yaw任意多圈旋转后IMU相对角不再对应小Yaw真实机械边界；
+         * 当前优先在临界区内读取小Yaw电机编码器相对机械中心的真实机械角，无效时退回原取值。 */
+#if 0 /* bda395c */
         float actual_relative_deg = gimba_IMU_data->YawTotalAngle - yaw_home.imu_zero_deg;
+#else
+        float actual_relative_deg =
+            (yaw_motor != NULL && yaw_motor->feed_cnt != 0u && yaw_motor->measure.ecd < 8192u) ?
+            (float)GimbalYawEncoderDelta(yaw_motor->measure.ecd, yaw_home_config.center_ecd) *
+                (360.0f / 8192.0f) * yaw_home_config.encoder_to_imu_dir :
+            gimba_IMU_data->YawTotalAngle - yaw_home.imu_zero_deg;
+#endif
         taskEXIT_CRITICAL();
         if (!isfinite(actual_relative_deg))
         {
